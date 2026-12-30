@@ -63,7 +63,6 @@ test('shows totals for an account with one link and one click', async ({ page, r
     })).toHaveAttribute('href', `/analytics/${link.id}`);
     await expect(page.getByRole('heading', { name: 'Clicks over time' })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Account menu' }).click();
     await expect(page.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('href', '/overview');
 });

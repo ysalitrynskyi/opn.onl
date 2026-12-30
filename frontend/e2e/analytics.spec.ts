@@ -321,7 +321,7 @@ test.describe('Analytics Page', () => {
     test('should navigate back to dashboard', async ({ page, clicked: { link } }) => {
         await page.getByRole('link', { name: 'Back to Dashboard' }).click();
         await expect(page).toHaveURL(/\/dashboard$/);
-        await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
+        await expect(page.getByRole('heading', { name: /^(\d+ links?|No links yet|Links)$/, level: 1 })).toBeVisible();
         await expect(page.locator(`a[href="/analytics/${link.id}"]`)).toHaveText('6');
     });
 });

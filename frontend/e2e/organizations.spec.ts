@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { adminToken, api, clientIpHeader, createLink, createUser, signIn, type TestUser } from './support/api';
+import { addressField } from './support/dashboard';
 
 /**
  * Organizations as the product shows them.
@@ -191,8 +192,7 @@ test.describe('Teams page', () => {
         const [owner, member] = await Promise.all([createUser(request), createUser(request)]);
         await signIn(page, owner);
         await page.goto('/dashboard');
-        await expect(page.getByRole('heading', { name: 'Create new link' })).toBeVisible(LAZY_PAGE);
-        await page.getByRole('button', { name: 'Account menu' }).click();
+        await expect(addressField(page)).toBeVisible(LAZY_PAGE);
         await page.getByRole('link', { name: 'Teams' }).click();
         await expect(page).toHaveURL('/organizations');
         await expect(page.getByRole('heading', { level: 1, name: 'Teams' })).toBeVisible();
@@ -273,15 +273,16 @@ test.describe('Teams page', () => {
         await expect(page.getByText(link.title)).toBeVisible(LAZY_PAGE);
         await expect(page.getByText(`You can view the links in ${org.name}. Editors and admins can add and change them.`)).toBeVisible();
 
-        await expect(page.getByPlaceholder('https://example.com/long-url')).toHaveCount(0);
+        await expect(addressField(page)).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Import' })).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Manage' })).toHaveCount(0);
         await expect(page.getByRole('checkbox', { name: `Select link ${link.code}` })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: `Edit link ${link.code}` })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: `Delete link ${link.code}` })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: `Pin link ${link.code}` })).toHaveCount(0);
+        await page.getByRole('button', { name: `More for ${link.code}` }).click();
+        await expect(page.getByRole('menuitem', { name: `Share link ${link.code}` })).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: /^(Edit|Delete|Pin|Clone) link/ })).toHaveCount(0);
+        await page.keyboard.press('Escape');
         // What a viewer may do is still there.
         await expect(page.getByRole('button', { name: `Copy short URL for ${link.code}` })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
     });
 });

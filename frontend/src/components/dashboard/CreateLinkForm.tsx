@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { API_ENDPOINTS, SessionExpiredError, authFetch, responseError, shortLinkBase, shortLinkHost, type CheckCodeResponse } from '../../config/api';
 import logger from '../../utils/logger';
 import { savePendingUrl } from '../../utils/pendingUrl';
-import { withScheme } from '../../utils/withScheme';
+import { addressProblem, withScheme } from '../../utils/withScheme';
 import { localIsoDate } from '../../utils/localIsoDate';
 import type { AppSettings } from './types';
 import { swatchColor, type CatalogItem } from './linkScope';
@@ -165,6 +165,12 @@ export default function CreateLinkForm({
         setCreatedCopied(false);
         onError('');
         const address = withScheme(newUrl);
+        const problem = addressProblem(address);
+        if (problem) {
+            onError(problem);
+            setCreating(false);
+            return;
+        }
 
         // Validate alias length if provided
         if (alias) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { splitAddress } from './rulerText';
-import { withScheme } from '../utils/withScheme';
+import { addressProblem, withScheme } from '../utils/withScheme';
 import { appShell } from '../utils/appShell';
 
 describe('splitAddress', () => {
@@ -34,6 +34,19 @@ describe('withScheme', () => {
     ])('%s becomes %s', (typed, sent) => {
         expect(withScheme(typed)).toBe(sent);
     });
+});
+
+describe('addressProblem', () => {
+    it.each(['not-a-valid-url', 'two words', 'https://', 'http://nowhere/page'])('stops %s', (typed) => {
+        expect(addressProblem(withScheme(typed))).toMatch(/not a web address/);
+    });
+
+    it.each(['example.org', 'https://пример.рф/x', 'http://10.0.0.1/', 'http://[::1]/', 'http://localhost:8080/a', 'ftp://ftp.gnu.org/'])(
+        'leaves %s to the server',
+        (typed) => {
+            expect(addressProblem(withScheme(typed))).toBe('');
+        },
+    );
 });
 
 describe('appShell', () => {

@@ -11,6 +11,7 @@ import {
     signIn,
     type TestUser,
 } from './support/api';
+import { addressField, chooseRowAction, linkRows, moreOptions, shortenButton } from './support/dashboard';
 
 /**
  * Edge cases of the dashboard against the real backend: what the create form
@@ -34,26 +35,26 @@ test.beforeEach(async ({ page }) => {
 const SHORT_HOST = new URL(WEB_URL).host;
 
 function urlInput(page: Page): Locator {
-    return page.getByPlaceholder('https://example.com/long-url');
+    return addressField(page);
 }
 
 function createButton(page: Page): Locator {
-    return page.getByRole('button', { name: 'Create', exact: true });
+    return shortenButton(page);
 }
 
 function dashboardHeading(page: Page): Locator {
-    return page.getByRole('heading', { name: 'Dashboard', level: 1 });
+    return page.getByRole('heading', { name: /^(\d+ links?|No links yet|Links)$/, level: 1 });
 }
 
 /** The dashboard row of the link with this short code. */
 function linkRow(page: Page, code: string): Locator {
     const shortLink = page.getByRole('link', { name: `${SHORT_HOST}/${code}`, exact: true });
-    return page.locator('div.group').filter({ has: shortLink });
+    return linkRows(page).filter({ has: shortLink });
 }
 
 /** The M/D/YYYY expiry badge; the created date in the same row is "Mon D". */
 function expiryBadge(row: Locator): Locator {
-    return row.getByText(/^\d{1,2}\/\d{1,2}\/\d{4}$/);
+    return row.getByText(/^(Ends|Ended) \d{1,2}\/\d{1,2}\/\d{4}$/);
 }
 
 async function openDashboard(page: Page, user: TestUser): Promise<void> {
@@ -109,7 +110,7 @@ function forgedJwt(userId: number): string {
 // ============= Input validation =============
 
 test.describe('Create form input', () => {
-    test('a value that is not a URL is stopped by the browser and never sent', async ({ page, request }) => {
+    test('a value that is not an address is stopped in the page and never sent', async ({ page, request }) => {
         const user = await createUser(request);
         const sent = recordCreateRequests(page);
         await openDashboard(page, user);
@@ -117,8 +118,8 @@ test.describe('Create form input', () => {
         await urlInput(page).fill('not-a-valid-url');
         await createButton(page).click();
 
-        await expect(urlInput(page)).toHaveJSProperty('validity.typeMismatch', true);
         await expect(urlInput(page)).toHaveValue('not-a-valid-url');
+        await expect(page.getByRole('alert')).toHaveText('This is not a web address. It looks like example.org/page.');
         await expect(page.getByText('No links yet')).toBeVisible();
         expect(sent).toEqual([]);
     });
@@ -139,13 +140,13 @@ test.describe('Create form input', () => {
         const user = await createUser(request);
         await openDashboard(page, user);
 
-        // type="url" accepts any absolute URL; only the backend limits schemes.
+        // Only the backend limits schemes.
         await urlInput(page).fill('ftp://ftp.gnu.org/gnu/');
         await createButton(page).click();
 
         await expect(page.getByRole('alert')).toHaveText('URL must use http or https protocol');
         await expect(urlInput(page)).toHaveValue('ftp://ftp.gnu.org/gnu/');
-        await expect(page.getByText('0 links', { exact: true })).toBeVisible();
+        await expect(page.getByText('No links yet')).toBeVisible();
     });
 
     test('a URL over 2048 characters is refused with the length limit', async ({ page, request }) => {
@@ -157,11 +158,11 @@ test.describe('Create form input', () => {
         await createButton(page).click();
 
         await expect(page.getByRole('alert')).toHaveText('URL is too long (max 2048 characters)');
-        await expect(page.getByText('0 links', { exact: true })).toBeVisible();
+        await expect(page.getByText('No links yet')).toBeVisible();
         expect(await linksOf(page, user)).toEqual([]);
     });
 
-    test('a long URL within the limit is shortened and shown truncated', async ({ page, request }) => {
+    test('a long URL within the limit is shortened and cut to one line', async ({ page, request }) => {
         const user = await createUser(request);
         await openDashboard(page, user);
 
@@ -173,10 +174,10 @@ test.describe('Create form input', () => {
         const [link] = await linksOf(page, user);
         expect(link.original_url).toBe(longUrl);
 
-        // The row shows the first 50 characters after the scheme; the full URL
+        // The row cuts it off with an ellipsis where the line ends; the full URL
         // stays reachable through the anchor's href and title.
         const destination = linkRow(page, String(link.code)).getByTitle(longUrl, { exact: true });
-        await expect(destination).toHaveText('www.iana.org/' + 'a'.repeat(37) + '...');
+        expect(await destination.evaluate((a) => a.scrollWidth > a.clientWidth && a.clientHeight < 40)).toBe(true);
         await expect(destination).toHaveAttribute('href', longUrl);
         await expect(urlInput(page)).toHaveValue('');
     });
@@ -323,8 +324,10 @@ test.describe('Links request slow or failing', () => {
         await page.route(isLinkListUrl, (route) =>
             route.request().method() === 'GET' ? route.abort('failed') : route.continue(),
         );
-        await openDashboard(page, user);
+        await signIn(page, user);
+        await page.goto('/dashboard');
 
+        await expect(page.getByRole('heading', { level: 1, name: 'Your links did not load' })).toBeVisible();
         await expect(page.getByRole('alert')).toHaveText('Failed to load links. Please try again.');
         await expect(page.getByText('No links yet')).toHaveCount(0);
     });
@@ -336,8 +339,10 @@ test.describe('Links request slow or failing', () => {
                 ? route.fulfill({ status: 500, json: { error: 'Database error' } })
                 : route.continue(),
         );
-        await openDashboard(page, user);
+        await signIn(page, user);
+        await page.goto('/dashboard');
 
+        await expect(page.getByRole('heading', { level: 1, name: 'Your links did not load' })).toBeVisible();
         await expect(page.getByRole('alert')).toHaveText('Database error');
         await expect(page.getByText('No links yet')).toHaveCount(0);
     });
@@ -354,8 +359,10 @@ test.describe('Links request slow or failing', () => {
                   })
                 : route.continue(),
         );
-        await openDashboard(page, user);
+        await signIn(page, user);
+        await page.goto('/dashboard');
 
+        await expect(page.getByRole('heading', { level: 1, name: 'Your links did not load' })).toBeVisible();
         await expect(page.getByRole('alert')).toHaveText('Failed to load links. Please try again.');
         await expect(page.getByText('No links yet')).toHaveCount(0);
     });
@@ -376,7 +383,7 @@ test.describe('Expiry and schedule', () => {
         await expect(row.getByText('Expired', { exact: true })).toBeVisible();
         await expect(row.getByTitle('Link has expired')).toBeVisible();
         await expect(row.getByText('Inactive', { exact: true })).toHaveCount(0);
-        await expect(expiryBadge(row)).toHaveText('1/1/2020');
+        await expect(expiryBadge(row)).toHaveText('Ended 1/1/2020');
         await expect(page.getByText('0 active', { exact: true })).toBeVisible();
     });
 
@@ -390,7 +397,7 @@ test.describe('Expiry and schedule', () => {
         await openDashboard(page, user);
 
         const row = linkRow(page, link.code);
-        await expect(expiryBadge(row)).toHaveText(expiresAt.toLocaleDateString('en-US', { timeZone: 'UTC' }));
+        await expect(expiryBadge(row)).toHaveText(`Ends ${expiresAt.toLocaleDateString('en-US', { timeZone: 'UTC' })}`);
         await expect(row.getByText('Inactive', { exact: true })).toHaveCount(0);
         await expect(row.getByText('Expired', { exact: true })).toHaveCount(0);
         await expect(page.getByText('1 active', { exact: true })).toBeVisible();
@@ -426,7 +433,7 @@ test.describe('Expiry and schedule', () => {
             await openDashboard(page, user);
 
             await urlInput(page).fill('https://www.iana.org/domains/int');
-            await page.getByRole('button', { name: 'Advanced options' }).click();
+            await moreOptions(page).click();
             await page.getByLabel('Expiration', { exact: true }).fill('2030-01-15');
             // The form states the expiry in the user's zone (time defaults to 23:59)...
             await expect(page.getByText(/→ Expires: 1\/15\/2030, 11:59:00\sPM/)).toBeVisible();
@@ -436,7 +443,7 @@ test.describe('Expiry and schedule', () => {
             expect(JSON.parse(sent[0]).expires_at).toBe('2030-01-16T04:59:00.000Z');
 
             const [link] = await linksOf(page, user);
-            await expect(expiryBadge(linkRow(page, String(link.code)))).toHaveText('1/15/2030');
+            await expect(expiryBadge(linkRow(page, String(link.code)))).toHaveText('Ends 1/15/2030');
         });
     });
 });
@@ -449,14 +456,12 @@ test.describe('Unusual data', () => {
         await openDashboard(page, user);
 
         await expect(page.getByRole('heading', { name: 'No links yet' })).toBeVisible();
-        await expect(page.getByText('Create your first shortened link above.')).toBeVisible();
-        await expect(page.getByText('0 links', { exact: true })).toBeVisible();
-        await expect(page.getByText('0 clicks', { exact: true })).toBeVisible();
-        // Folders are created from this bar, including before the first link.
-        await expect(page.getByRole('searchbox', { name: 'Search links' })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Manage' })).toBeVisible();
+        await expect(page.getByText(/^Paste a long address at the top/)).toBeVisible();
+        // Nothing to search or sort yet.
+        await expect(page.getByRole('searchbox', { name: 'Search links' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Import a list' })).toBeVisible();
 
-        await page.getByRole('button', { name: 'Start shortening' }).click();
+        await page.getByRole('button', { name: 'Make the first one' }).click();
         await expect(urlInput(page)).toBeFocused();
     });
 
@@ -470,7 +475,7 @@ test.describe('Unusual data', () => {
         expect(created.links).toHaveLength(100);
 
         await openDashboard(page, user);
-        const rows = page.getByRole('button', { name: 'Edit link' });
+        const rows = linkRows(page);
         const previous = page.getByRole('button', { name: 'Previous page' });
         const next = page.getByRole('button', { name: 'Next page' });
 
@@ -511,7 +516,7 @@ test.describe('Unusual data', () => {
         await expect(page.getByText('Showing 100 of 130 links')).toBeVisible();
         await expect(page.getByText('1 / 5', { exact: true })).toBeVisible();
         // Clicks are the account's, from /auth/me, not the sum of the loaded page.
-        await expect(page.getByText('0 clicks', { exact: true })).toBeVisible();
+        await expect(page.getByText('0 clicks in all', { exact: true })).toBeVisible();
 
         await page.getByRole('button', { name: 'Load more' }).click();
 
@@ -527,9 +532,8 @@ test.describe('Unusual data', () => {
         await openDashboard(page, user);
 
         const row = linkRow(page, link.code);
-        await expect(row.locator(`a[href="/analytics/${link.id}"]`)).toHaveText('0');
-        await expect(row.getByText('0.0/day avg')).toBeVisible();
-        await expect(page.getByText('0 clicks', { exact: true })).toBeVisible();
+        await expect(row.locator(`a[href="/analytics/${link.id}"]`)).toHaveText('0before: 0');
+        await expect(page.getByText('0 clicks in all', { exact: true })).toBeVisible();
     });
 
     test('a very high click count is grouped with separators', async ({ page, request }) => {
@@ -544,11 +548,13 @@ test.describe('Unusual data', () => {
             for (const l of links) if (l.id === link.id) l.click_count = 9_999_999;
             await route.fulfill({ response, json: links });
         });
+        // Without the comparison the row shows the clicks since the start.
+        await page.route((url) => url.pathname === '/links/sparklines', (route) => route.fulfill({ json: { sparklines: [] } }));
         await openDashboard(page, user);
 
         const row = linkRow(page, link.code);
-        await expect(row.locator(`a[href="/analytics/${link.id}"]`)).toHaveText('9,999,999');
-        await expect(page.getByText('9,999,999 clicks', { exact: true })).toBeVisible();
+        await expect(row.locator(`a[href="/analytics/${link.id}"]`)).toHaveText('9,999,999clicks');
+        await expect(page.getByText('9,999,999 clicks in all', { exact: true })).toBeVisible();
     });
 
     test('a link with twenty tags shows two and a count of the rest', async ({ page, request }) => {
@@ -628,7 +634,7 @@ test.describe('Create form state', () => {
 
         await urlInput(page).fill('https://www.iana.org/reports');
         await createButton(page).click({ clickCount: 3 });
-        await expect(createButton(page)).toBeDisabled();
+        await expect(page.getByRole('button', { name: 'Shortening…' })).toBeDisabled();
         release();
 
         await expect(page.getByText('1 link', { exact: true })).toBeVisible();
@@ -654,7 +660,7 @@ test.describe('Create form state', () => {
         await createButton(page).click();
 
         await expect.poll(() => pending).toBe(1);
-        await expect(createButton(page)).toBeDisabled();
+        await expect(page.getByRole('button', { name: 'Shortening…' })).toBeDisabled();
         await expect(urlInput(page)).toHaveValue('https://www.iana.org/performance');
 
         release();
@@ -676,11 +682,15 @@ test.describe('Create form state', () => {
 
         await page.setViewportSize({ width: 375, height: 800 });
         expect(await horizontalOverflow()).toBe(0);
-        const deleteButton = (await linkRow(page, link.code).getByRole('button', { name: 'Delete link' }).boundingBox())!;
-        expect(deleteButton.x + deleteButton.width).toBeLessThanOrEqual(375); // row actions stay on screen
+        await linkRow(page, link.code).getByRole('button', { name: `More for ${link.code}` }).click();
+        const menu = (await linkRow(page, link.code).getByRole('menu').boundingBox())!;
+        expect(menu.x).toBeGreaterThanOrEqual(0);
+        expect(menu.x + menu.width).toBeLessThanOrEqual(375); // the row's menu stays on screen
+        await page.keyboard.press('Escape');
         let input = (await urlInput(page).boundingBox())!;
         let button = (await createButton(page).boundingBox())!;
-        expect(button.y).toBeGreaterThanOrEqual(input.y + input.height); // stacked under the URL
+        expect(input.width).toBeGreaterThan(180); // enough to see what was pasted
+        expect(button.x + button.width).toBeLessThanOrEqual(375);
 
         await page.setViewportSize({ width: 1280, height: 800 });
         expect(await horizontalOverflow()).toBe(0);
@@ -695,11 +705,8 @@ test.describe('Create form state', () => {
         await page.setViewportSize({ width: 768, height: 900 });
         await expect(createButton(page)).toBeVisible();
 
-        // Beside four controls the field shrank to a few characters here.
         const input = (await urlInput(page).boundingBox())!;
-        let button = (await createButton(page).boundingBox())!;
         expect(input.width).toBeGreaterThan(400);
-        expect(button.y).toBeGreaterThanOrEqual(input.y + input.height); // the controls share the next line
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 
         // A literal private address is refused with a sentence before any connection is made.
@@ -710,9 +717,9 @@ test.describe('Create form state', () => {
         await expect(status).not.toBeEmpty();
 
         const after = (await urlInput(page).boundingBox())!;
-        button = (await createButton(page).boundingBox())!;
+        const button = (await createButton(page).boundingBox())!;
         const answer = (await status.boundingBox())!;
-        expect(after.width).toBe(input.width);
+        expect(after.width).toBeGreaterThanOrEqual(input.width);
         expect(answer.y).toBeGreaterThanOrEqual(button.y + button.height); // under the row, not in it
     });
 });
@@ -725,7 +732,7 @@ test.describe('Changes from elsewhere while editing', () => {
         const link = await createLink(request, user.token, { original_url: 'https://www.iana.org/domains/arpa' });
         await openDashboard(page, user);
 
-        await linkRow(page, link.code).getByRole('button', { name: 'Edit link' }).click();
+        await chooseRowAction(linkRow(page, link.code), 'Edit link');
         const dialog = page.getByRole('dialog');
         await expect(dialog.getByLabel('Destination URL')).toHaveValue('https://www.iana.org/domains/arpa');
 
@@ -741,7 +748,7 @@ test.describe('Changes from elsewhere while editing', () => {
         await expect(dialog).toHaveCount(0);
 
         const row = linkRow(page, link.code);
-        await expect(row.getByText('Protected', { exact: true })).toBeVisible();
+        await expect(row.getByText('Asks for a password', { exact: true })).toBeVisible();
         await expect(row.getByTitle(moved, { exact: true })).toBeVisible();
         const [stored] = await linksOf(page, user);
         expect(stored.original_url).toBe(moved);
@@ -753,7 +760,7 @@ test.describe('Changes from elsewhere while editing', () => {
         const link = await createLink(request, user.token, { original_url: 'https://www.iana.org/domains/root/db' });
         await openDashboard(page, user);
 
-        await linkRow(page, link.code).getByRole('button', { name: 'Edit link' }).click();
+        await chooseRowAction(linkRow(page, link.code), 'Edit link');
         const dialog = page.getByRole('dialog');
         await expect(dialog).toBeVisible();
         // The dialog reads the link's routing rules as it opens. A delete that
@@ -811,7 +818,7 @@ test.describe('Missing browser capabilities', () => {
 
         await page.goto('/');
 
-        await expect(page.getByRole('heading', { level: 1, name: /Short links that\s*answer to you/ })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: 'Make a long address short.' })).toBeVisible();
         await expect(page.getByText('Something went wrong')).toHaveCount(0);
     });
 });

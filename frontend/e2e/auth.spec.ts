@@ -1,5 +1,6 @@
 import { test as base, expect, type APIRequestContext, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
 import { API_URL, TEST_PASSWORD, api, clientIpHeader, createUser, uniqueEmail, type TestUser } from './support/api';
+import { addressField } from './support/dashboard';
 
 /**
  * The dashboard, overview, settings, organizations, analytics and admin pages are lazy routes, compiled
@@ -135,8 +136,8 @@ test.describe('Signing in against the real backend', () => {
         expect((await login).status()).toBe(200);
 
         await expect(page).toHaveURL('/dashboard');
-        await expect(page.getByRole('heading', { name: 'Create new link' })).toBeVisible(LAZY_PAGE);
-        await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+        await expect(addressField(page)).toBeVisible(LAZY_PAGE);
+        await expect(page.getByRole('banner').getByRole('button', { name: 'Log out' })).toBeVisible();
 
         // The session the page stored is a working one for this account.
         const me = await api(request, 'get', '/auth/me', (await storedToken(page))!);
@@ -173,7 +174,7 @@ test.describe('Signing in against the real backend', () => {
 
         await page.getByRole('button', { name: 'Continue to dashboard' }).click();
         await expect(page).toHaveURL('/dashboard');
-        await expect(page.getByRole('heading', { name: 'Create new link' })).toBeVisible(LAZY_PAGE);
+        await expect(addressField(page)).toBeVisible(LAZY_PAGE);
     });
 
     test('signs out from the account menu', async ({ page, account }) => {
@@ -186,9 +187,8 @@ test.describe('Signing in against the real backend', () => {
             localStorage.setItem('is_admin', 'false');
         }, account.token);
         await page.goto('/dashboard');
-        await expect(page.getByRole('heading', { name: 'Create new link' })).toBeVisible(LAZY_PAGE);
+        await expect(addressField(page)).toBeVisible(LAZY_PAGE);
 
-        await page.getByRole('button', { name: 'Account menu' }).click();
         await page.getByRole('button', { name: 'Log out' }).click();
 
         await expect(page).toHaveURL('/login');
@@ -278,7 +278,7 @@ test.describe('Registering against the real backend', () => {
 
         await page.getByRole('button', { name: 'Continue to dashboard' }).click();
         await expect(page).toHaveURL('/dashboard');
-        await expect(page.getByRole('heading', { name: 'Create new link' })).toBeVisible(LAZY_PAGE);
+        await expect(addressField(page)).toBeVisible(LAZY_PAGE);
     });
 
     test('refuses an email that is already registered', async ({ page, account }) => {

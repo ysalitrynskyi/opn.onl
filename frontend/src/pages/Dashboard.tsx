@@ -1286,13 +1286,13 @@ export default function Dashboard() {
                     </div>
                 )}
 
-                {links.length === 0 && accountTotal === 0 && !scopeFiltered && !searchQuery && !error && (
+                {links.length === 0 && accountTotal === 0 && !scopeFiltered && !searchQuery && (
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         className="py-12"
                     >
-                        <h2 className="text-2xl">No links yet</h2>
+                        {firstRun ? <h1 className="text-2xl">No links yet</h1> : <h2 className="text-2xl">No links yet</h2>}
                         <p className="mt-2 max-w-[34em] text-lg text-muted">
                             Paste a long address at the top and press Shorten. The short link then waits here with its QR code and its clicks.
                         </p>

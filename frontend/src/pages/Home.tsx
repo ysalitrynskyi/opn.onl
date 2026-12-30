@@ -5,7 +5,7 @@ import { API_ENDPOINTS, SessionExpiredError, authFetch, shortLinkHost } from '..
 import SEO from '../components/SEO';
 import Ruler from '../components/Ruler';
 import { savePendingUrl } from '../utils/pendingUrl';
-import { withScheme } from '../utils/withScheme';
+import { addressProblem, withScheme } from '../utils/withScheme';
 import { safeLocalStorage } from '../utils/storage';
 
 // https://opn.onl/ as a QR code, 25 x 25, error correction M.
@@ -40,9 +40,11 @@ export default function Home() {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         const address = withScheme(url);
-        setLoading(true);
-        setError('');
+        const problem = addressProblem(address);
+        setError(problem);
         setShortUrl('');
+        if (problem) return;
+        setLoading(true);
 
         const token = safeLocalStorage.getItem('token');
         if (!token) {

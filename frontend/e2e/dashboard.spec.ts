@@ -18,6 +18,7 @@ import {
     signIn,
     type TestUser,
 } from './support/api';
+import { addressField, chooseRowAction, moreOptions, shortenButton } from './support/dashboard';
 
 /**
  * The dashboard (/dashboard) against the real backend: a signed-in user's
@@ -79,12 +80,12 @@ function shortText(code: string): string {
 
 /** The destination as the dashboard prints it. */
 function destinationText(url: string): string {
-    return url.replace(/^https?:\/\//, '').substring(0, 50) + (url.length > 60 ? '...' : '');
+    return url.replace(/^https?:\/\//, '');
 }
 
 /** A link's row in the list, found through its analytics link (which carries the id). */
 function linkRow(page: Page, link: { id: number }) {
-    return page.locator('div.group', { has: page.locator(`a[href="/analytics/${link.id}"]`) });
+    return page.locator('.link-row', { has: page.locator(`a[href="/analytics/${link.id}"]`) });
 }
 
 function isApiCall(res: Response, method: string, path: string): boolean {
@@ -135,7 +136,7 @@ test.describe('Dashboard Page', () => {
     test('should display dashboard header', async ({ page, owner }) => {
         await signIn(page, owner);
         await openDashboard(page);
-        await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
+        await expect(page.getByRole('heading', { name: /^(\d+ links?|No links yet|Links)$/, level: 1 })).toBeVisible();
         await expect(page).toHaveURL(/\/dashboard$/);
     });
 
@@ -155,7 +156,7 @@ test.describe('Dashboard Page', () => {
         await openDashboard(page);
         await expect(page.getByText('3 links', { exact: true })).toBeVisible();
         await expect(page.getByText('2 active', { exact: true })).toBeVisible();
-        await expect(page.getByText('4 clicks', { exact: true })).toBeVisible();
+        await expect(page.getByText('4 clicks in all', { exact: true })).toBeVisible();
         await expect(linkRow(page, scheduled).getByText('Not started', { exact: true })).toBeVisible();
         const startsLabel = await page.evaluate((iso: string) => {
             return `Starts ${new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
@@ -190,8 +191,8 @@ test.describe('Dashboard Page', () => {
 
         await signIn(page, owner);
         await openDashboard(page);
-        await expect(page.locator(`a[href="/analytics/${clicked.id}"]`)).toHaveText('2');
-        await expect(page.locator(`a[href="/analytics/${unclicked.id}"]`)).toHaveText('0');
+        await expect(page.locator(`a[href="/analytics/${clicked.id}"]`)).toHaveText(/^2before: 0$/);
+        await expect(page.locator(`a[href="/analytics/${unclicked.id}"]`)).toHaveText(/^0before: 0$/);
     });
 
     test('should raise the open row when the short link is visited, without reloading', async ({ page, request }) => {
@@ -202,13 +203,13 @@ test.describe('Dashboard Page', () => {
         await openDashboard(page);
         // A click is broadcast only to streams that are already open.
         await expect(page.getByRole('status', { name: 'Live', exact: true })).toBeVisible();
-        await expect(page.getByRole('link', { name: `0 clicks, analytics for ${link.code}`, exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: `0 clicks in 30 days, 0 in the 30 days before, 0 in all. Analytics for ${link.code}`, exact: true })).toBeVisible();
 
         const visit = await request.get(`${API_URL}/${link.code}`, { maxRedirects: 0, headers: clientIpHeader() });
         expect(visit.status()).toBe(307);
 
-        await expect(page.getByRole('link', { name: `1 click, analytics for ${link.code}`, exact: true })).toBeVisible();
-        await expect(page.getByText('1 click', { exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: `1 click in 30 days, 0 in the 30 days before, 1 in all. Analytics for ${link.code}`, exact: true })).toBeVisible();
+        await expect(page.getByText('1 click in all', { exact: true })).toBeVisible();
         await expect(page).toHaveURL(/\/dashboard$/);
     });
 
@@ -221,9 +222,9 @@ test.describe('Dashboard Page', () => {
 
         await signIn(page, owner);
         await openDashboard(page);
-        await expect(linkRow(page, locked).getByText('Protected', { exact: true })).toBeVisible();
+        await expect(linkRow(page, locked).getByText('Asks for a password', { exact: true })).toBeVisible();
         await expect(linkRow(page, open)).toBeVisible();
-        await expect(linkRow(page, open).getByText('Protected', { exact: true })).toHaveCount(0);
+        await expect(linkRow(page, open).getByText('Asks for a password', { exact: true })).toHaveCount(0);
     });
 
     test('should show expiration badge', async ({ page, request, owner }) => {
@@ -248,12 +249,12 @@ test.describe('Dashboard Page', () => {
             await openDashboard(page);
 
             const picked = dayFromNow(45);
-            await page.getByPlaceholder('https://example.com/long-url').fill(uniqueDestination());
-            await page.getByRole('button', { name: 'Advanced options' }).click();
+            await addressField(page).fill(uniqueDestination());
+            await moreOptions(page).click();
             // The time defaults to 23:59 local, the end of the picked day.
             await page.getByLabel('Expiration', { exact: true }).fill(picked);
             const created = page.waitForResponse((res) => isApiCall(res, 'POST', '/links'));
-            await page.getByRole('button', { name: 'Create', exact: true }).click();
+            await shortenButton(page).click();
             const res = await created;
             expect(res.status()).toBe(201);
             const link: CreatedLink = await res.json();
@@ -269,19 +270,21 @@ test.describe('Dashboard Page', () => {
     test('should have create link form', async ({ page, owner }) => {
         await signIn(page, owner);
         await openDashboard(page);
-        await expect(page.getByRole('heading', { name: 'Create new link' })).toBeVisible();
-        const url = page.getByPlaceholder('https://example.com/long-url');
+        const url = addressField(page);
         await expect(url).toBeVisible();
-        await expect(url).toHaveAttribute('type', 'url');
+        await expect(url).toHaveAttribute('inputmode', 'url');
         await expect(url).toHaveAttribute('required', '');
-        await expect(page.getByPlaceholder(/^alias \(\d+-\d+ chars\)$/)).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeEnabled();
+        await expect(shortenButton(page)).toBeEnabled();
+        // The ending and the options wait until there is an address.
+        await expect(page.getByLabel(/^Custom alias/)).toBeHidden();
+        await url.fill('https://www.iana.org/');
+        await expect(page.getByLabel(/^Custom alias/)).toBeVisible();
     });
 
     test('should toggle advanced options', async ({ page, owner }) => {
         await signIn(page, owner);
         await openDashboard(page);
-        const toggle = page.getByRole('button', { name: 'Advanced options' });
+        const toggle = moreOptions(page);
         const fields = [
             page.getByLabel('Title (private unless the link is on your bio page)'),
             page.getByLabel('Notes'),
@@ -292,6 +295,7 @@ test.describe('Dashboard Page', () => {
             page.getByLabel('Click limit'),
             page.getByRole('button', { name: 'Add UTM parameters' }),
         ];
+        await addressField(page).fill('https://www.iana.org/');
         for (const field of fields) await expect(field).toBeHidden();
 
         await toggle.click();
@@ -320,7 +324,7 @@ test.describe('Dashboard Page', () => {
         await expect(page.getByRole('link', { name: shortText(bravo.code), exact: true })).toHaveCount(0);
 
         await search.fill(`zulu${tag}`);
-        await expect(page.getByText(`No links found matching "zulu${tag}"`)).toBeVisible();
+        await expect(page.getByText(`No link matches “zulu${tag}”.`)).toBeVisible();
         await expect(page.getByRole('link', { name: shortText(alpha.code), exact: true })).toHaveCount(0);
     });
 
@@ -364,7 +368,7 @@ test.describe('Dashboard Page', () => {
         await signIn(page, owner);
         await openDashboard(page);
         const download = page.waitForEvent('download');
-        await page.getByRole('button', { name: 'Export CSV' }).click();
+        await page.getByRole('button', { name: 'Export', exact: true }).click();
         const file = await download;
         expect(file.suggestedFilename()).toBe('opn_onl_links.csv');
 
@@ -383,10 +387,10 @@ test.describe('Dashboard Page', () => {
         await signIn(page, owner);
         await openDashboard(page);
         const destination = uniqueDestination();
-        const url = page.getByPlaceholder('https://example.com/long-url');
+        const url = addressField(page);
         await url.fill(destination);
         const created = page.waitForResponse((res) => isApiCall(res, 'POST', '/links'));
-        await page.getByRole('button', { name: 'Create', exact: true }).click();
+        await shortenButton(page).click();
         const res = await created;
         expect(res.status()).toBe(201);
         const link: CreatedLink = await res.json();
@@ -404,10 +408,10 @@ test.describe('Dashboard Page', () => {
         await openDashboard(page);
         const destination = uniqueDestination();
         const alias = `e2e${randomUUID().slice(0, 8)}`;
-        await page.getByPlaceholder('https://example.com/long-url').fill(destination);
-        await page.getByPlaceholder(/^alias \(/).fill(alias);
+        await addressField(page).fill(destination);
+        await page.getByLabel(/^Custom alias/).fill(alias);
         const created = page.waitForResponse((res) => isApiCall(res, 'POST', '/links'));
-        await page.getByRole('button', { name: 'Create', exact: true }).click();
+        await shortenButton(page).click();
         const res = await created;
         expect(res.status()).toBe(201);
         expect((await res.json()).code).toBe(alias);
@@ -423,11 +427,11 @@ test.describe('Dashboard Page', () => {
         await signIn(page, owner);
         await openDashboard(page);
         const destination = uniqueDestination();
-        await page.getByPlaceholder('https://example.com/long-url').fill(destination);
-        await page.getByRole('button', { name: 'Advanced options' }).click();
+        await addressField(page).fill(destination);
+        await moreOptions(page).click();
         await page.getByLabel('Click limit').fill('1');
         const created = page.waitForResponse((res) => isApiCall(res, 'POST', '/links'));
-        await page.getByRole('button', { name: 'Create', exact: true }).click();
+        await shortenButton(page).click();
         const res = await created;
         expect(res.status()).toBe(201);
         const link: CreatedLink & { max_clicks: number } = await res.json();
@@ -446,12 +450,11 @@ test.describe('Dashboard - Empty State', () => {
         const newcomer = await createUser(request);
         await signIn(page, newcomer);
         await openDashboard(page);
-        await expect(page.getByText('0 links', { exact: true })).toBeVisible();
         await expect(page.getByRole('heading', { name: 'No links yet' })).toBeVisible();
-        await expect(page.getByText('Create your first shortened link above.')).toBeVisible();
+        await expect(page.getByText(/^Paste a long address at the top/)).toBeVisible();
 
-        await page.getByRole('button', { name: 'Start shortening' }).click();
-        await expect(page.getByPlaceholder('https://example.com/long-url')).toBeFocused();
+        await page.getByRole('button', { name: 'Make the first one' }).click();
+        await expect(addressField(page)).toBeFocused();
     });
 });
 
@@ -474,10 +477,10 @@ test.describe('Dashboard - Link Actions', () => {
         const qrLoaded = page.waitForResponse(
             (res) => new URL(res.url()).pathname === `/links/${link.id}/qr` && res.request().method() === 'GET',
         );
-        await linkRow(page, link).getByRole('button', { name: 'Show QR code' }).click();
+        await chooseRowAction(linkRow(page, link), 'Show QR code');
         const dialog = page.getByRole('dialog');
         await expect(dialog.getByRole('heading', { name: 'QR code' })).toBeVisible();
-        await expect(dialog.getByText(link.code, { exact: true })).toBeVisible();
+        await expect(dialog.getByText(shortText(link.code), { exact: true })).toBeVisible();
         expect((await qrLoaded).status()).toBe(200);
         const qr = dialog.getByRole('img', { name: 'QR Code' });
         await expect(qr).toBeVisible();
@@ -485,7 +488,7 @@ test.describe('Dashboard - Link Actions', () => {
     });
 
     test('should edit a link destination', async ({ page, request }) => {
-        await linkRow(page, link).getByRole('button', { name: 'Edit link' }).click();
+        await chooseRowAction(linkRow(page, link), 'Edit link');
         const dialog = page.getByRole('dialog');
         await expect(dialog.getByRole('heading', { name: 'Edit link' })).toBeVisible();
         const destination = dialog.getByLabel('Destination URL');
@@ -506,7 +509,7 @@ test.describe('Dashboard - Link Actions', () => {
     });
 
     test('should keep notes entered in the edit dialog after reload', async ({ page }) => {
-        await linkRow(page, link).getByRole('button', { name: 'Edit link' }).click();
+        await chooseRowAction(linkRow(page, link), 'Edit link');
         const dialog = page.getByRole('dialog');
         const notes = 'Shown only to me after a reload';
         await dialog.getByLabel('Notes').fill(notes);
@@ -515,10 +518,13 @@ test.describe('Dashboard - Link Actions', () => {
         expect((await saved).status()).toBe(200);
         await expect(dialog).toBeHidden();
 
+        // A second full load within a second: the dev server sends every request
+        // twice, which can pass the real 20-per-second limit of one address.
+        await page.setExtraHTTPHeaders(clientIpHeader());
         const listed = page.waitForResponse((res) => isApiCall(res, 'GET', '/links'));
         await page.reload();
         await listed;
-        await linkRow(page, link).getByRole('button', { name: 'Edit link' }).click();
+        await chooseRowAction(linkRow(page, link), 'Edit link');
         await expect(page.getByRole('dialog').getByLabel('Notes')).toHaveValue(notes);
     });
 });

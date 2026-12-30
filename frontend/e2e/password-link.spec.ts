@@ -89,7 +89,7 @@ test.describe('Password prompt page', () => {
     test('offers a way back to the homepage', async ({ page }) => {
         await page.getByRole('button', { name: 'Go to homepage' }).click();
         await expect(page).toHaveURL('/');
-        await expect(page.getByRole('heading', { level: 1 })).toContainText('Short links that');
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText('Make a long address short.');
     });
 });
 

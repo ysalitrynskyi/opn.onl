@@ -10,6 +10,7 @@ import {
     uniqueEmail,
     type TestUser,
 } from './support/api';
+import { addressField } from './support/dashboard';
 
 /**
  * The dashboard is a lazy route, compiled by the dev server on first use; that
@@ -61,8 +62,8 @@ test.describe('Home page', () => {
 
     test('leads with the hero', async ({ page }) => {
         await expect(page).toHaveTitle('opn.onl - Open Source URL Shortener');
-        await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Short links that\s*answer to you\.$/);
-        await expect(page.getByText('A privacy-first URL shortener you actually own.')).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText('Make a long address short.');
+        await expect(page.getByText('opn.onl is an open-source link shortener.')).toBeVisible();
     });
 
     // A family name nobody registered is not an error in any browser: the page
@@ -74,26 +75,19 @@ test.describe('Home page', () => {
                     [...document.fonts].filter((face) => face.status === 'loaded').map((face) => face.family.replace(/"/g, '')),
                 ),
             )
-            .toEqual(expect.arrayContaining(['Bricolage Grotesque Variable', 'Hanken Grotesk Variable']));
+            .toEqual(expect.arrayContaining(['Archivo Variable']));
     });
 
     test('shows the shortener form', async ({ page }) => {
         const input = page.getByRole('textbox', { name: 'URL to shorten' });
         await expect(input).toBeVisible();
-        await expect(input).toHaveAttribute('placeholder', 'https://your-very-long-link.com/…');
+        await expect(input).toHaveAttribute('placeholder', 'Paste a long address');
         await expect(page.getByRole('button', { name: 'Shorten' })).toBeEnabled();
     });
 
     test('lists the core features', async ({ page }) => {
-        for (const title of [
-            'Rust-fast redirects',
-            'Privacy by default',
-            'Honest analytics',
-            'Branded QR codes',
-            'Password & limits',
-            'Expiring links',
-        ]) {
-            await expect(page.getByRole('heading', { level: 3, name: title })).toBeVisible();
+        for (const name of ['Its own ending', 'A password', 'A start and an end date', 'A click limit', 'A QR code', 'Statistics']) {
+            await expect(page.getByRole('term').filter({ hasText: new RegExp(`^${name}$`) })).toBeVisible();
         }
     });
 
@@ -142,7 +136,7 @@ test.describe('Home page', () => {
     test('footer links reach About and Contact', async ({ page }) => {
         await page.getByRole('contentinfo').getByRole('link', { name: 'About' }).click();
         await expect(page).toHaveURL('/about');
-        await expect(page.getByRole('heading', { level: 1, name: 'About opn.onl' })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: 'Open source, and yours.' })).toBeVisible();
 
         await page.getByRole('contentinfo').getByRole('link', { name: 'Contact' }).click();
         await expect(page).toHaveURL('/contact');
@@ -175,7 +169,7 @@ test.describe('Home page shortener with a real account', () => {
         await expect(result).toBeVisible();
         await expect(result).toHaveAttribute('href', link.short_url);
         expect(link.short_url.endsWith(`/${link.code}`)).toBe(true);
-        await expect(page.getByRole('button', { name: 'Copy' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
 
         // The link now belongs to this account and points where the user asked.
         const mine = await api(request, 'get', '/links', account.token);
@@ -192,7 +186,7 @@ test.describe('Home page shortener with a real account', () => {
         await page.getByRole('button', { name: 'Shorten' }).click();
 
         await expect(page.getByRole('alert')).toHaveText('Links to local/internal hosts are not allowed');
-        await expect(page.getByRole('button', { name: 'Copy' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(0);
     });
 
     test('a URL pasted while signed out is waiting in the dashboard after sign-up', async ({ page }) => {
@@ -214,7 +208,7 @@ test.describe('Home page shortener with a real account', () => {
 
         await page.getByRole('button', { name: 'Continue to dashboard' }).click();
         await expect(page).toHaveURL('/dashboard');
-        await expect(page.getByPlaceholder('https://example.com/long-url')).toHaveValue(url, LAZY_PAGE);
+        await expect(addressField(page)).toHaveValue(url, LAZY_PAGE);
     });
 });
 
@@ -226,7 +220,8 @@ test.describe('Home page on a phone', () => {
 
         await expect(page.getByRole('button', { name: 'Toggle menu' })).toBeVisible();
         await expect(page.getByRole('banner').getByRole('link', { name: 'Features' })).toBeHidden();
-        await expect(page.getByRole('banner').getByRole('link', { name: 'Sign up' })).toBeHidden();
+        // The one thing a visitor came for stays in sight.
+        await expect(page.getByRole('banner').getByRole('link', { name: 'Sign up' })).toBeVisible();
     });
 
     test('opens the menu and navigates from it', async ({ page }) => {
