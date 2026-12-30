@@ -191,6 +191,44 @@ async fn clicks_are_bucketed_by_utc_calendar_day() {
 }
 
 #[tokio::test]
+async fn clicks_are_compared_with_the_thirty_days_before() {
+    let (server, db) = spawn_real_app().await;
+    let owner = person(&db).await;
+
+    for _ in 0..3 {
+        let today = Utc::now().date_naive();
+        let link = insert_link(&db, owner.id, None).await;
+        let other = insert_link(&db, owner.id, None).await;
+
+        // Both edges of the last 30 days: today and the first instant of the
+        // day 29 days ago.
+        insert_click(&db, link, at(today, 0, 0, 0, 0)).await;
+        insert_click(&db, link, at(today, 10, 12, 0, 0)).await;
+        insert_click(&db, link, at(today, 29, 0, 0, 0)).await;
+        // Both edges of the 30 days before those.
+        insert_click(&db, link, at(today, 30, 23, 59, 59)).await;
+        insert_click(&db, link, at(today, 59, 0, 0, 0)).await;
+        // One second too old for either.
+        insert_click(&db, link, at(today, 60, 23, 59, 59)).await;
+        insert_click(&db, other, at(today, 45, 9, 0, 0)).await;
+
+        let body = sparklines(&server, &owner.token, &format!("{link},{other}")).await;
+        if Utc::now().date_naive() != today {
+            continue;
+        }
+
+        let mine = entry(&body, link).expect("owned link is returned");
+        assert_eq!(mine["last_30_days"], 3);
+        assert_eq!(mine["previous_30_days"], 2);
+        let theirs = entry(&body, other).expect("second link is returned");
+        assert_eq!(theirs["last_30_days"], 0);
+        assert_eq!(theirs["previous_30_days"], 1);
+        return;
+    }
+    panic!("the UTC day rolled over on every attempt");
+}
+
+#[tokio::test]
 async fn link_without_clicks_gets_a_zero_filled_series() {
     let (server, db) = spawn_real_app().await;
     let owner = person(&db).await;
@@ -202,6 +240,8 @@ async fn link_without_clicks_gets_a_zero_filled_series() {
     assert_eq!(series(quiet), vec![0; 7]);
     assert_eq!(quiet["total"], 0);
     assert_eq!(quiet["labels"].as_array().unwrap().len(), 7);
+    assert_eq!(quiet["last_30_days"], 0);
+    assert_eq!(quiet["previous_30_days"], 0);
 }
 
 #[tokio::test]

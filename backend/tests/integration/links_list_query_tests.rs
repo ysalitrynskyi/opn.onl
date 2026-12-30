@@ -248,3 +248,59 @@ async fn openapi_documents_links_limit_default_and_max() {
         "limit must document the default and the 1000 maximum, got {limit}"
     );
 }
+
+/// The order is the server's, so it holds across pages the client has not
+/// loaded. A pinned link leads in every order.
+#[tokio::test]
+async fn list_can_be_ordered_by_clicks_and_by_age() {
+    let (server, db) = spawn_real_app().await;
+    let (token, user_id) = register_verified(&server, &db).await;
+
+    let mut ids = Vec::new();
+    for (clicks, pinned) in [(5, false), (50, false), (0, false), (1, true)] {
+        let id = insert_link(&db, user_id, "https://iana.org/ordered").await;
+        links::ActiveModel {
+            id: Set(id),
+            click_count: Set(clicks),
+            is_pinned: Set(pinned),
+            ..Default::default()
+        }
+        .update(&db)
+        .await
+        .expect("set clicks");
+        ids.push(i64::from(id));
+    }
+    let [five, fifty, none, pinned] = ids[..] else {
+        unreachable!()
+    };
+
+    for (sort, expected) in [
+        ("clicks_desc", vec![pinned, fifty, five, none]),
+        ("clicks_asc", vec![pinned, none, five, fifty]),
+        ("created_asc", vec![pinned, five, fifty, none]),
+        ("created_desc", vec![pinned, none, fifty, five]),
+    ] {
+        // Two pages of two, the way the dashboard loads a long list.
+        let mut listed = Vec::new();
+        for offset in ["0", "2"] {
+            let res = server
+                .get("/links")
+                .add_query_param("sort", sort)
+                .add_query_param("limit", "2")
+                .add_query_param("offset", offset)
+                .authorization_bearer(&token)
+                .await;
+            assert_eq!(res.status_code(), 200, "{sort}: {}", res.text());
+            let page: Vec<Value> = res.json();
+            listed.extend(page.iter().map(|link| link["id"].as_i64().unwrap()));
+        }
+        assert_eq!(listed, expected, "{sort}");
+    }
+
+    let res = server
+        .get("/links")
+        .add_query_param("sort", "random")
+        .authorization_bearer(&token)
+        .await;
+    assert_eq!(res.status_code(), 400, "an unknown order is refused");
+}
