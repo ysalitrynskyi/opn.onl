@@ -253,7 +253,11 @@ export default function CreateLinkForm({
                 setShowAdvanced(false);
                 onCreated();
             } else {
-                onError(await responseError(res, 'Failed to create link'));
+                const message = await responseError(res, 'Failed to create link');
+                // The verification email opens a new tab; the address is
+                // waiting in the form there.
+                if (res.status === 403 && /verify your email/i.test(message)) savePendingUrl(newUrl);
+                onError(message);
             }
         } catch (error) {
             logger.error('Failed to create link', error);

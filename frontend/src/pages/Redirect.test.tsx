@@ -55,7 +55,7 @@ describe('Redirect interstitial', () => {
         render(<Redirect />);
 
         expect(await screen.findByText('example.com')).toBeInTheDocument();
-        expect(screen.getByText(/looks safe/i)).toBeInTheDocument();
+        expect(screen.getByText(/is not a safety check/i)).toBeInTheDocument();
         expect(screen.getByRole('link', { name: /continue/i })).toHaveAttribute(
             'href',
             expect.stringContaining('confirm=1'),

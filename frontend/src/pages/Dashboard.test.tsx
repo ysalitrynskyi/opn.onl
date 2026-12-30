@@ -1,4 +1,5 @@
 import { StrictMode } from 'react';
+import { mockStoredToken, storedPendingUrl } from '../test/storage';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act } from '@testing-library/react';
 import { fireEvent, render, screen, wait, waitFor, within } from '../test/test-utils';
@@ -13,11 +14,11 @@ const isLinkList = (url: string) => url.split('?')[0].endsWith('/links');
 describe('Dashboard Page', () => {
   beforeEach(() => {
     vi.mocked(global.fetch).mockReset();
-    vi.mocked(localStorage.getItem).mockReturnValue(mockToken);
+    mockStoredToken(mockToken);
   });
 
   it('redirects to login if not authenticated', async () => {
-    vi.mocked(localStorage.getItem).mockReturnValue(null);
+    mockStoredToken(null);
     render(<Dashboard />);
     
     // Component should attempt to navigate to login
@@ -92,7 +93,7 @@ describe('Dashboard Page', () => {
   });
 
   it('prefills the create field from a pending homepage URL and then forgets it', async () => {
-    sessionStorage.setItem('opn.pendingUrl', 'https://example.com/long');
+    localStorage.setItem('opn.pendingUrl', JSON.stringify({ url: 'https://example.com/long', savedAt: Date.now() }));
     vi.mocked(global.fetch).mockImplementation((url) => {
       if (typeof url === 'string' && url.includes('/settings')) {
         return mockFetchResponse({
@@ -115,12 +116,12 @@ describe('Dashboard Page', () => {
         'https://example.com/long'
       );
     });
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBeNull();
+    expect(storedPendingUrl()).toBeNull();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('drops an invalid pending URL without showing an error', async () => {
-    sessionStorage.setItem('opn.pendingUrl', 'javascript:alert(1)');
+    localStorage.setItem('opn.pendingUrl', JSON.stringify({ url: 'javascript:alert(1)', savedAt: Date.now() }));
     vi.mocked(global.fetch).mockImplementation((url) => {
       if (typeof url === 'string' && url.includes('/settings')) {
         return mockFetchResponse({
@@ -137,7 +138,7 @@ describe('Dashboard Page', () => {
     await waitFor(() => {
       expect(screen.getByPlaceholderText(/example.com/i)).toHaveValue('');
     });
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBeNull();
+    expect(storedPendingUrl()).toBeNull();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -171,7 +172,7 @@ describe('Dashboard Page', () => {
   });
 
   it('keeps the URL being created when the session ended while the page was open', async () => {
-    sessionStorage.clear();
+    localStorage.clear();
     vi.mocked(global.fetch).mockImplementation((_url, init) => {
       if (init?.method === 'POST') {
         return mockFetchError('Invalid or expired credentials', 401) as any;
@@ -186,7 +187,7 @@ describe('Dashboard Page', () => {
     expect(await screen.findByText(/session expired\. please log in again/i)).toBeInTheDocument();
     expect(screen.queryByText(/network error/i)).not.toBeInTheDocument();
     expect(localStorage.removeItem).toHaveBeenCalledWith('token');
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBe('https://test.com/long');
+    expect(storedPendingUrl()).toBe('https://test.com/long');
   });
 
   it('uses the local calendar date as the create expiration minimum, not UTC', async () => {

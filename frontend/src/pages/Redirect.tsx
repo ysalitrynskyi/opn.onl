@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
-import { ExternalLink, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight } from 'lucide-react';
-import { API_ENDPOINTS } from '../config/api';
+import { ExternalLink, ShieldAlert, ShieldQuestion, ArrowRight } from 'lucide-react';
+import { API_ENDPOINTS, shortLinkHost } from '../config/api';
 import SEO from '../components/SEO';
 import ReportLinkDialog from '../components/ReportLinkDialog';
 
@@ -116,14 +116,12 @@ export default function Redirect() {
         const verdict = interstitial.verdict;
         const safe = verdict === 'safe';
         const danger = verdict === 'malicious' || verdict === 'suspicious';
-        const VerdictIcon = safe ? ShieldCheck : danger ? ShieldAlert : ShieldQuestion;
-        const verdictTone = safe
-            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-            : danger
-                ? 'bg-red-50 border-red-200 text-red-800'
-                : 'bg-slate-50 border-slate-200 text-slate-700';
+        const VerdictIcon = danger ? ShieldAlert : ShieldQuestion;
+        const verdictTone = danger
+            ? 'bg-red-50 border-red-200 text-red-800'
+            : 'bg-slate-50 border-slate-200 text-slate-700';
         const verdictLabel = safe
-            ? "Looks safe — we have nothing bad on record for this destination."
+            ? "Not on this site's blocklist. That is not a safety check, so read the address before you continue."
             : danger
                 ? 'Caution: this destination is flagged on our blocklist.'
                 : "We couldn't verify this destination. Proceed only if you trust it.";
@@ -135,7 +133,7 @@ export default function Redirect() {
                 <div className="max-w-lg w-full">
                     <div className="bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
                         <div className="bg-gradient-to-r from-primary-600 to-primary-700 px-6 py-5">
-                            <h1 className="text-xl font-bold text-white">You're leaving opn.onl</h1>
+                            <h1 className="text-xl font-bold text-white">You're leaving {shortLinkHost()}</h1>
                             <p className="text-primary-100 text-sm mt-1">
                                 {interstitial.hidden ? 'This link keeps its destination private' : 'Review the destination before continuing'}
                             </p>

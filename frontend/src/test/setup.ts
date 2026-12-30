@@ -25,6 +25,7 @@ const localStorageMock = {
   },
   key: vi.fn((index: number) => Object.keys(localStorageStore)[index] || null),
 };
+Object.defineProperty(window, '__storedLocally', { value: (key: string) => localStorageStore[key] ?? null });
 Object.defineProperty(window, 'localStorage', { value: localStorageMock });
 
 // Mock window.matchMedia

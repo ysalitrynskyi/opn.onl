@@ -1,10 +1,12 @@
-import { safeSessionStorage } from './storage';
+import { safeLocalStorage } from './storage';
 
 const PENDING_URL_KEY = 'opn.pendingUrl';
 const MAX_PENDING_URL_LENGTH = 2048;
+/** Long enough to find a verification email, short enough not to surprise. */
+export const PENDING_URL_TTL_MS = 24 * 60 * 60 * 1000;
 
-function isUsablePendingUrl(url: string): boolean {
-    if (!url || url.length > MAX_PENDING_URL_LENGTH) return false;
+function isUsablePendingUrl(url: unknown): url is string {
+    if (typeof url !== 'string' || !url || url.length > MAX_PENDING_URL_LENGTH) return false;
     try {
         const parsed = new URL(url);
         return parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -13,29 +15,41 @@ function isUsablePendingUrl(url: string): boolean {
     }
 }
 
+function readPendingUrl(raw: string): string | null {
+    try {
+        const { url, savedAt } = JSON.parse(raw) as { url?: unknown; savedAt?: unknown };
+        const age = typeof savedAt === 'number' ? Date.now() - savedAt : Infinity;
+        if (age < 0 || age > PENDING_URL_TTL_MS) return null;
+        return isUsablePendingUrl(url) ? url : null;
+    } catch {
+        return null;
+    }
+}
+
 // Strict Mode remounts with fresh state and re-runs the dashboard effect.
 // Keep the last take in memory until the next microtask so the second
-// effect still sees it after sessionStorage is cleared.
+// effect still sees it after storage is cleared.
 let leftover: string | null = null;
 
-/** Homepage shorten while logged out. sessionStorage survives the auth
- *  flow's full-page reloads; router location state does not. With storage
- *  blocked the URL is simply not carried over. */
+/** Homepage shorten while logged out. localStorage, not sessionStorage: the
+ *  link in the verification email opens a new tab, and a new tab starts with
+ *  an empty sessionStorage. The address stays in this browser, is forgotten
+ *  when the dashboard reads it, and expires after a day. With storage blocked
+ *  the URL is simply not carried over. */
 export function savePendingUrl(url: string): void {
     const trimmed = url.trim();
     if (!isUsablePendingUrl(trimmed)) return;
     leftover = null;
-    safeSessionStorage.setItem(PENDING_URL_KEY, trimmed);
+    safeLocalStorage.setItem(PENDING_URL_KEY, JSON.stringify({ url: trimmed, savedAt: Date.now() }));
 }
 
-/** Read-and-forget. Invalid values are dropped so they cannot resurface
- *  later in the tab, and the dashboard never shows an error for them. */
+/** Read-and-forget. Invalid and expired values are dropped so they cannot
+ *  resurface later, and the dashboard never shows an error for them. */
 export function takePendingUrl(): string | null {
-    const raw = safeSessionStorage.getItem(PENDING_URL_KEY);
+    const raw = safeLocalStorage.getItem(PENDING_URL_KEY);
     if (raw !== null) {
-        safeSessionStorage.removeItem(PENDING_URL_KEY);
-        const trimmed = raw.trim();
-        leftover = isUsablePendingUrl(trimmed) ? trimmed : null;
+        safeLocalStorage.removeItem(PENDING_URL_KEY);
+        leftover = readPendingUrl(raw);
         queueMicrotask(() => {
             leftover = null;
         });

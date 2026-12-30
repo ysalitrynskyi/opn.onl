@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { mockStoredToken, storedPendingUrl } from '../test/storage';
 import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '../test/test-utils';
@@ -8,7 +9,7 @@ import { mockFetchResponse, mockFetchError, mockToken, mockLink } from '../test/
 describe('Home Page', () => {
   beforeEach(() => {
     vi.mocked(global.fetch).mockReset();
-    vi.mocked(localStorage.getItem).mockReturnValue(null);
+    mockStoredToken(null);
   });
 
   it('renders hero section', () => {
@@ -83,7 +84,7 @@ describe('Home Page', () => {
   });
 
   it('redirects to register when not logged in and form submitted', async () => {
-    vi.mocked(localStorage.getItem).mockReturnValue(null);
+    mockStoredToken(null);
     
     const { user } = render(<Home />);
     
@@ -98,9 +99,9 @@ describe('Home Page', () => {
     expect(input).toHaveValue('https://example.com/test');
   });
 
-  it('stashes the pasted URL in sessionStorage when a logged-out visitor shortens', async () => {
-    vi.mocked(localStorage.getItem).mockReturnValue(null);
-    sessionStorage.clear();
+  it('stashes the pasted URL in this browser when a logged-out visitor shortens', async () => {
+    mockStoredToken(null);
+    localStorage.clear();
 
     const { user } = render(<Home />);
 
@@ -108,11 +109,11 @@ describe('Home Page', () => {
     await user.type(input, 'https://example.com/long');
     await user.click(screen.getByRole('button', { name: /shorten/i }));
 
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBe('https://example.com/long');
+    expect(storedPendingUrl()).toBe('https://example.com/long');
   });
 
   it('creates link when logged in', async () => {
-    vi.mocked(localStorage.getItem).mockReturnValue(mockToken);
+    mockStoredToken(mockToken);
     vi.mocked(global.fetch).mockResolvedValue(mockFetchResponse(mockLink) as any);
 
     const { user } = render(<Home />);
@@ -137,8 +138,8 @@ describe('Home Page', () => {
     // A returning visitor whose token has expired or been revoked. The server
     // now answers 401 (it used to hand back an ownerless link), authFetch
     // clears the token and sends them to /login.
-    sessionStorage.clear();
-    vi.mocked(localStorage.getItem).mockReturnValue(mockToken);
+    localStorage.clear();
+    mockStoredToken(mockToken);
     vi.mocked(global.fetch).mockResolvedValue(
       mockFetchError('Invalid or expired credentials', 401) as any
     );
@@ -150,12 +151,12 @@ describe('Home Page', () => {
     expect(await screen.findByText(/session expired\. please log in again/i)).toBeInTheDocument();
     expect(screen.queryByText(/network error/i)).not.toBeInTheDocument();
     expect(localStorage.removeItem).toHaveBeenCalledWith('token');
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBe('https://example.com/test');
+    expect(storedPendingUrl()).toBe('https://example.com/test');
   });
 
   it('does not stash the URL when the request fails for another reason', async () => {
-    sessionStorage.clear();
-    vi.mocked(localStorage.getItem).mockReturnValue(mockToken);
+    localStorage.clear();
+    mockStoredToken(mockToken);
     vi.mocked(global.fetch).mockRejectedValue(new TypeError('Failed to fetch'));
 
     const { user } = render(<Home />);
@@ -163,11 +164,11 @@ describe('Home Page', () => {
     await user.click(screen.getByRole('button', { name: /shorten/i }));
 
     expect(await screen.findByText(/network error/i)).toBeInTheDocument();
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBeNull();
+    expect(storedPendingUrl()).toBeNull();
   });
 
   it('shows the rate-limit message, not the generic error', async () => {
-    vi.mocked(localStorage.getItem).mockReturnValue(mockToken);
+    mockStoredToken(mockToken);
     vi.mocked(global.fetch).mockResolvedValue({
       ok: false,
       status: 429,
@@ -189,7 +190,7 @@ describe('Home Page', () => {
   });
 
   it('shows error on API failure', async () => {
-    vi.mocked(localStorage.getItem).mockReturnValue(mockToken);
+    mockStoredToken(mockToken);
     vi.mocked(global.fetch).mockResolvedValue(mockFetchError('Invalid URL') as any);
 
     const { user } = render(<Home />);

@@ -63,8 +63,9 @@ export default function Docs() {
                     </p>
                     <div className="bg-slate-900 rounded-xl p-4 overflow-x-auto">
                         <code className="text-green-400 text-sm">
-                            # Create a short link (no authentication required)<br/>
+                            # Create a short link with an API key (Settings, API Keys)<br/>
                             curl -X POST {API_BASE}/links \<br/>
+                            &nbsp;&nbsp;-H "Authorization: Bearer opn_your_api_key" \<br/>
                             &nbsp;&nbsp;-H "Content-Type: application/json" \<br/>
                             &nbsp;&nbsp;-d '{`{"original_url": "https://example.com/very-long-url"}`}'
                         </code>

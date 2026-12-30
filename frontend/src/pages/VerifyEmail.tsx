@@ -5,6 +5,7 @@ import { CheckCircle, XCircle, Loader2 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { API_ENDPOINTS } from '../config/api';
 import { stripQueryFromAddressBar } from '../utils/addressBar';
+import { safeLocalStorage } from '../utils/storage';
 
 export default function VerifyEmail() {
   const [searchParams] = useSearchParams();
@@ -13,6 +14,8 @@ export default function VerifyEmail() {
   // Read once: the query is cleared from the address bar below, and nothing
   // may read it again (StrictMode runs the effects twice in development).
   const [token] = useState(() => searchParams.get('token'));
+  // The link usually opens in the browser that signed up, still signed in.
+  const [signedIn] = useState(() => safeLocalStorage.getItem('token') !== null);
   const viewStatus = token ? status : 'error';
   const viewMessage = token ? message : 'Invalid verification link. No token provided.';
 
@@ -95,10 +98,10 @@ export default function VerifyEmail() {
               <h1 className="font-display text-2xl font-bold text-ink">Email verified</h1>
               <p className="mt-2 leading-relaxed text-muted">{viewMessage}</p>
               <Link
-                to="/login"
+                to={signedIn ? '/dashboard' : '/login'}
                 className="mt-6 flex w-full items-center justify-center rounded-xl bg-primary-600 py-3 font-semibold text-white transition-colors hover:bg-primary-700"
               >
-                Continue to login
+                {signedIn ? 'Go to your links' : 'Continue to login'}
               </Link>
             </>
           )}

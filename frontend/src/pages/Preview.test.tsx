@@ -59,7 +59,7 @@ describe('Preview page', () => {
         render(<Preview />);
 
         expect(await screen.findByRole('link', { name: /visit link/i })).toBeInTheDocument();
-        expect(screen.getByText(/looks safe/i)).toBeInTheDocument();
+        expect(screen.getByText(/is not a safety check/i)).toBeInTheDocument();
         expect(screen.queryByText(/no longer active/i)).not.toBeInTheDocument();
     });
 

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mockStoredToken, storedPendingUrl } from '../test/storage';
 import { render, screen, waitFor } from '../test/test-utils';
 import Home from './Home';
 import Register from './Register';
@@ -223,7 +224,7 @@ describe('Register Page', () => {
   });
 
   it('carries a logged-out shorten URL through registration onto the dashboard', async () => {
-    sessionStorage.clear();
+    localStorage.clear();
 
     const home = render(<Home />);
     await home.user.type(
@@ -231,7 +232,7 @@ describe('Register Page', () => {
       'https://example.com/long'
     );
     await home.user.click(screen.getByRole('button', { name: /shorten/i }));
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBe('https://example.com/long');
+    expect(storedPendingUrl()).toBe('https://example.com/long');
     home.unmount();
 
     vi.mocked(global.fetch).mockResolvedValue(
@@ -246,10 +247,10 @@ describe('Register Page', () => {
     await waitFor(() => {
       expect(localStorage.setItem).toHaveBeenCalledWith('token', mockToken);
     });
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBe('https://example.com/long');
+    expect(storedPendingUrl()).toBe('https://example.com/long');
     register.unmount();
 
-    vi.mocked(localStorage.getItem).mockReturnValue(mockToken);
+    mockStoredToken(mockToken);
     vi.mocked(global.fetch).mockImplementation((url) => {
       if (typeof url === 'string' && url.includes('/settings')) {
         return mockFetchResponse({
@@ -268,7 +269,7 @@ describe('Register Page', () => {
         'https://example.com/long'
       );
     });
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBeNull();
+    expect(storedPendingUrl()).toBeNull();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

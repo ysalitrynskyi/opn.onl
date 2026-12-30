@@ -277,7 +277,9 @@ export default function Privacy() {
                             title="Cookies & Local Storage"
                         >
                             <p className="mb-4">
-                                We use your browser's local storage to keep you signed in (your session token).
+                                We use your browser's local storage to keep you signed in (your session token). If you paste an address on the
+                                home page before signing up, it is kept there too, for up to a day, so it is waiting after
+                                you sign up.
                                 We do not use advertising cookies or cross-site tracking.
                                 {analytics.known && !analytics.enabled && ' We do not use third-party analytics or tracking pixels on this site.'}
                             </p>

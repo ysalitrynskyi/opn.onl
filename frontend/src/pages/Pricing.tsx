@@ -10,7 +10,7 @@ const plans = [
         description: "Perfect for personal use and small projects",
         icon: <Heart className="h-6 w-6" />,
         features: [
-            "Unlimited short links",
+            "Short links with no monthly quota",
             "Custom aliases",
             "Branded QR codes (PNG/SVG)",
             "Burn-after-reading links",
@@ -46,8 +46,7 @@ const plans = [
         ],
         cta: "Get Started",
         ctaLink: "/register",
-        highlighted: true,
-        badge: "Most Popular"
+        highlighted: true
     },
     {
         name: "Self-Hosted",
@@ -59,7 +58,7 @@ const plans = [
             "Deploy anywhere",
             "Runs on your own domain",
             "Complete data ownership",
-            "No usage limits",
+            "You set the limits",
             "Modify as needed",
             "Community support",
             "AGPL-3.0 licensed"
@@ -74,7 +73,7 @@ const plans = [
 const faqs = [
     {
         q: "Is opn.onl really free?",
-        a: "Yes! opn.onl is 100% free and open source. We believe URL shortening should be accessible to everyone. There are no hidden fees, premium tiers, or usage limits."
+        a: "Yes! opn.onl is 100% free and open source. We believe URL shortening should be accessible to everyone. There are no paid plans. To stop abuse, one address can create up to 100 links an hour."
     },
     {
         q: "How do you make money?",
@@ -95,7 +94,7 @@ export default function Pricing() {
         <div className="pb-24">
             <SEO
                 title="Pricing"
-                description="opn.onl is free and open source — every feature, no usage limits. Self-host it or use the hosted version."
+                description="opn.onl is free and open source — every feature included. Self-host it or use the hosted version."
                 url="/pricing"
             />
             {/* Hero */}
@@ -137,13 +136,6 @@ export default function Pricing() {
                                     : 'bg-white border border-slate-200 shadow-sm'
                             } p-8`}
                         >
-                            {plan.badge && (
-                                <div className="absolute -top-4 left-1/2 -translate-x-1/2">
-                                    <span className="bg-amber-400 text-amber-900 text-xs font-bold px-3 py-1 rounded-full">
-                                        {plan.badge}
-                                    </span>
-                                </div>
-                            )}
 
                             <div className={`h-12 w-12 rounded-xl flex items-center justify-center mb-6 ${
                                 plan.highlighted ? 'bg-white/20' : 'bg-slate-100'

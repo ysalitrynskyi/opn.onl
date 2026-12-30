@@ -22,7 +22,7 @@ const values = [
     {
         icon: <Globe className="h-6 w-6" />,
         title: "Accessibility",
-        description: "Great tools should be available to everyone. That's why opn.onl is free, without usage limits or premium tiers."
+        description: "Great tools should be available to everyone. That's why opn.onl is free and has no paid plans."
     }
 ];
 

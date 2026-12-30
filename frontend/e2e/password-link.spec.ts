@@ -73,7 +73,6 @@ test.describe('Password prompt page', () => {
         await expect(page.getByText('This link is protected. Enter the password to continue.')).toBeVisible();
         await expect(page.getByLabel('Password')).toHaveAttribute('placeholder', 'Enter the link password');
         await expect(page.getByLabel('Password')).toBeFocused();
-        await expect(page.getByText(/connection is secure/i)).toBeVisible();
     });
 
     test('enables Continue only while a password is typed', async ({ page }) => {

@@ -46,7 +46,7 @@ const faqs = [
         questions: [
             {
                 q: "Is opn.onl free to use?",
-                a: "Yes! opn.onl is completely free to use for personal and commercial purposes. There are no hidden fees, premium tiers, or usage limits. We're an open source project committed to keeping URL shortening accessible to everyone."
+                a: "Yes! opn.onl is completely free to use for personal and commercial purposes. There are no paid plans. To stop abuse, one address can create up to 100 links an hour. We're an open source project committed to keeping URL shortening accessible to everyone."
             },
             {
                 q: "Do I need an account to shorten links?",
@@ -87,7 +87,7 @@ const faqs = [
             },
             {
                 q: "Will visitors see a warning before leaving opn.onl?",
-                a: "Optionally. The safe-link interstitial shows a \"you're leaving to X — looks safe ✓\" preview with a reputation check before redirecting. You enable it per link, so your normal links still redirect instantly."
+                a: "Optionally. The safe-link interstitial shows where the link goes and whether that address is on the instance's blocklist. It does not scan the page behind the link. You enable it per link, so your normal links still redirect instantly."
             },
             {
                 q: "Can one short link go to different destinations?",

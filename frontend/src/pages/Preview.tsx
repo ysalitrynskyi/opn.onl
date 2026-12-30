@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link as RouterLink } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ExternalLink, Lock, Clock, MousePointer, Globe, AlertTriangle, ArrowRight, EyeOff, ShieldCheck, ShieldAlert, ShieldQuestion } from 'lucide-react';
+import { ExternalLink, Lock, Clock, MousePointer, Globe, AlertTriangle, ArrowRight, EyeOff, ShieldAlert, ShieldQuestion } from 'lucide-react';
 import { API_ENDPOINTS, shortLinkHost } from '../config/api';
 import SEO from '../components/SEO';
 import ReportLinkDialog from '../components/ReportLinkDialog';
@@ -245,14 +245,12 @@ export default function Preview() {
                             const v = preview.reputation.verdict;
                             const safe = v === 'safe';
                             const danger = v === 'malicious' || v === 'suspicious';
-                            const Icon = safe ? ShieldCheck : danger ? ShieldAlert : ShieldQuestion;
-                            const tone = safe
-                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                                : danger
-                                    ? 'bg-red-50 border-red-200 text-red-800'
-                                    : 'bg-slate-50 border-slate-200 text-slate-700';
+                            const Icon = danger ? ShieldAlert : ShieldQuestion;
+                            const tone = danger
+                                ? 'bg-red-50 border-red-200 text-red-800'
+                                : 'bg-slate-50 border-slate-200 text-slate-700';
                             const label = safe
-                                ? `You're heading to ${preview.domain} — looks safe ✓`
+                                ? `You're heading to ${preview.domain}. It is not on this site's blocklist, which is not a safety check.`
                                 : danger
                                     ? `${preview.domain} is flagged on our blocklist`
                                     : `We couldn't verify ${preview.domain} — proceed only if you trust it`;
@@ -295,7 +293,7 @@ export default function Preview() {
                     {/* Footer */}
                     <div className="px-6 py-4 bg-slate-50 border-t border-slate-200">
                         <p className="text-xs text-slate-500 text-center">
-                            Add <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">+</code> to any opn.onl link to see this preview
+                            Add <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">+</code> to any {shortLinkHost()} link to see this preview
                         </p>
                     </div>
                 </div>

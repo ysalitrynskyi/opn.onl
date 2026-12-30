@@ -17,6 +17,7 @@ export default function Home() {
     const [copied, setCopied] = useState(false);
     const [error, setError] = useState('');
     const navigate = useNavigate();
+    const signedIn = safeLocalStorage.getItem('token') !== null;
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -180,7 +181,12 @@ export default function Home() {
                                         </motion.div>
                                     )}
 
-                                    <p className="mt-4 text-sm text-faint">
+                                    {!signedIn && (
+                                        <p className="mt-4 text-sm text-muted">
+                                            You need a free account to create links. The address you paste here stays in this browser while you sign up.
+                                        </p>
+                                    )}
+                                    <p className="mt-2 text-sm text-faint">
                                         By shortening a link you accept our{' '}
                                         <Link to="/terms" className="text-muted underline decoration-line2 underline-offset-2 hover:text-ink">Terms</Link>{' '}and{' '}
                                         <Link to="/privacy" className="text-muted underline decoration-line2 underline-offset-2 hover:text-ink">Privacy Policy</Link>.
@@ -284,7 +290,7 @@ export default function Home() {
                             <div className="p-8 sm:p-12 lg:p-14">
                                 <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary-300">Your server, your rules</p>
                                 <h2 className="mt-4 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-                                    Up and running in one command.
+                                    Run it with Docker Compose.
                                 </h2>
                                 <p className="mt-4 text-white/70 leading-relaxed max-w-[48ch]">
                                     Bring your own domain and host the whole stack — backend, frontend, database and
@@ -305,6 +311,7 @@ export default function Home() {
 <span className="text-white/60"># clone & launch</span>{'\n'}
 <span className="text-primary-300">git</span> clone https://github.com/ysalitrynskyi/opn.onl{'\n'}
 <span className="text-primary-300">cd</span> opn.onl{'\n'}
+<span className="text-primary-300">cp</span> .env.example .env  <span className="text-white/60"># set the passwords and secrets in it</span>{'\n'}
 <span className="text-primary-300">docker</span> compose up -d{'\n\n'}
 <span className="text-emerald-400">✓</span> <span className="text-white/60">api, web, postgres, redis — live</span>
                                 </pre>

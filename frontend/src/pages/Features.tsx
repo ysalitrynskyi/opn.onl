@@ -81,7 +81,7 @@ const features = [
     {
         icon: <ShieldCheck className="h-6 w-6" />,
         title: "Safe-Link Interstitial",
-        description: "Turn it on per link: show a \"you're leaving to X — looks safe ✓\" check with a reputation signal before redirecting — on the links where it matters, without slowing the ones where it doesn't.",
+        description: "Turn it on per link: visitors first see where the link goes and whether that address is on the instance's blocklist, then choose to continue. Other links redirect at once.",
         color: "text-teal-600",
         bgColor: "bg-teal-100"
     },
@@ -244,7 +244,7 @@ export default function Features() {
                                 {[
                                     'Privacy-first, first-party analytics',
                                     'Your data stays yours forever',
-                                    'All features free, no limits',
+                                    'All features free',
                                     'Open source and transparent',
                                     'Self-host option available'
                                 ].map((item, i) => (
