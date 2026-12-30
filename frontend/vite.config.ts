@@ -6,6 +6,7 @@ import PuppeteerRenderer from '@prerenderer/renderer-puppeteer'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { normalizeSiteUrl } from './src/utils/siteUrl.ts'
+import { appShell } from './src/utils/appShell'
 import { buildSitemap, sitemapPages, withSitemapDirective } from './src/utils/sitemap.ts'
 
 // Static routes to prerender (no auth required, mostly static content)
@@ -113,6 +114,24 @@ export default defineConfig(({ mode }) => {
           writeFileSync(robotsPath, withSitemapDirective(robots, siteUrl))
         },
       },
+      // The print of the headings and the text, asked for with the page instead of
+      // after the stylesheet has arrived.
+      {
+        name: 'preload-font',
+        apply: 'build' as const,
+        transformIndexHtml: {
+          order: 'post' as const,
+          handler(_html: string, { bundle }: { bundle?: object }) {
+            const font = Object.keys(bundle ?? {}).find((name) => /archivo-latin-wdth-normal-.*\.woff2$/.test(name))
+            if (!font) throw new Error('preload-font: the Archivo font is not in the build')
+            return [{
+              tag: 'link',
+              attrs: { rel: 'preload', as: 'font', type: 'font/woff2', href: `/${font}`, crossorigin: '' },
+              injectTo: 'head' as const,
+            }]
+          },
+        },
+      },
       // Safety net: guarantee dist/index.html exists after the prerenderer runs.
       // Runs post-writeBundle (all files already on disk); if the prerenderer
       // dropped the root route's index.html, write the captured home render back.
@@ -128,6 +147,7 @@ export default defineConfig(({ mode }) => {
           order: 'post' as const,
           handler() {
             const indexPath = join(resolvedOutDir, 'index.html')
+            if (homeHtml) writeFileSync(join(resolvedOutDir, 'app.html'), appShell(homeHtml, siteUrl))
             if (existsSync(indexPath)) return
             if (!homeHtml) {
               throw new Error(

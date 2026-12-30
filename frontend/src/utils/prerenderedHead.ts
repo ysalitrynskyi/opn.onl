@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 /**
  * Attribute carried by every <head> tag the SEO component renders.
  */
