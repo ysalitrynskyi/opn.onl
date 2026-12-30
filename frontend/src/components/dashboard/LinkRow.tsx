@@ -111,7 +111,7 @@ export default function LinkRow({
                     href={mainUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="font-display text-xl font-extrabold tracking-tight text-ink [font-stretch:92%] [overflow-wrap:anywhere] underline-offset-4 hover:text-primary-600 hover:underline"
+                    className="-my-2 inline-block py-2 font-display text-xl font-extrabold tracking-tight text-ink [font-stretch:92%] [overflow-wrap:anywhere] underline-offset-4 hover:text-primary-600 hover:underline"
                     aria-label={mainUrl.replace(/^https?:\/\//, '')}
                 >
                     /{name}
@@ -126,7 +126,7 @@ export default function LinkRow({
                         href={link.original_url}
                         target="_blank"
                         rel="noreferrer"
-                        className="min-w-0 truncate text-muted underline-offset-4 hover:text-ink hover:underline"
+                        className="-my-2 min-w-0 truncate py-2 text-muted underline-offset-4 hover:text-ink hover:underline"
                         title={link.original_url}
                     >
                         {destination}
@@ -134,7 +134,7 @@ export default function LinkRow({
                     <button
                         type="button"
                         onClick={() => onCopySource(link)}
-                        className="-my-2 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-faint hover:bg-primary-50 hover:text-primary-600"
+                        className="-my-2.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-faint hover:bg-primary-50 hover:text-primary-600"
                         title="Copy source URL"
                         aria-label={`Copy source URL for ${name}`}
                     >
@@ -172,9 +172,6 @@ export default function LinkRow({
 
             <Link
                 to={`/analytics/${link.id}`}
-                aria-label={compared
-                    ? `${recent.toLocaleString()} ${pluralize(recent, 'click')} in 30 days, ${previous.toLocaleString()} in the 30 days before, ${link.click_count.toLocaleString()} in all. Analytics for ${name}`
-                    : `${link.click_count.toLocaleString()} ${pluralize(link.click_count, 'click')}, analytics for ${name}`}
                 className="group flex min-h-11 items-center gap-2 self-start tabular-nums [grid-area:clicks] lg:block lg:pt-1.5 lg:text-right"
             >
                 <span
@@ -183,10 +180,12 @@ export default function LinkRow({
                 >
                     {compared && <Trend recent={recent} previous={previous} />}
                     {(compared ? recent : link.click_count).toLocaleString()}
-                </span>
+                </span>{' '}
+                {compared && <span className="sr-only">{pluralize(recent, 'click')} in 30 days, </span>}
                 <span className="text-[0.95rem] text-muted lg:block">
                     {compared ? `before: ${previous.toLocaleString()}` : pluralize(link.click_count, 'click')}
                 </span>
+                <span className="sr-only">{compared && `, ${link.click_count.toLocaleString()} in all`}, analytics for {name}</span>
             </Link>
 
             <div className="flex justify-end [grid-area:act]">

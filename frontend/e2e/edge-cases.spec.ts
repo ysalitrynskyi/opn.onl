@@ -532,7 +532,7 @@ test.describe('Unusual data', () => {
         await openDashboard(page, user);
 
         const row = linkRow(page, link.code);
-        await expect(row.locator(`a[href="/analytics/${link.id}"]`)).toHaveText('0before: 0');
+        await expect(row.locator(`a[href="/analytics/${link.id}"]`)).toHaveText(/^0 clicks in 30 days, before: 0/);
         await expect(page.getByText('0 clicks in all', { exact: true })).toBeVisible();
     });
 
@@ -553,7 +553,7 @@ test.describe('Unusual data', () => {
         await openDashboard(page, user);
 
         const row = linkRow(page, link.code);
-        await expect(row.locator(`a[href="/analytics/${link.id}"]`)).toHaveText('9,999,999clicks');
+        await expect(row.locator(`a[href="/analytics/${link.id}"]`)).toHaveText(/^9,999,999 clicks/);
         await expect(page.getByText('9,999,999 clicks in all', { exact: true })).toBeVisible();
     });
 

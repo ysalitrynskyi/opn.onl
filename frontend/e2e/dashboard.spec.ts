@@ -191,8 +191,8 @@ test.describe('Dashboard Page', () => {
 
         await signIn(page, owner);
         await openDashboard(page);
-        await expect(page.locator(`a[href="/analytics/${clicked.id}"]`)).toHaveText(/^2before: 0$/);
-        await expect(page.locator(`a[href="/analytics/${unclicked.id}"]`)).toHaveText(/^0before: 0$/);
+        await expect(page.locator(`a[href="/analytics/${clicked.id}"]`)).toHaveText(/^2 clicks in 30 days, before: 0/);
+        await expect(page.locator(`a[href="/analytics/${unclicked.id}"]`)).toHaveText(/^0 clicks in 30 days, before: 0/);
     });
 
     test('should raise the open row when the short link is visited, without reloading', async ({ page, request }) => {
@@ -203,12 +203,12 @@ test.describe('Dashboard Page', () => {
         await openDashboard(page);
         // A click is broadcast only to streams that are already open.
         await expect(page.getByRole('status', { name: 'Live', exact: true })).toBeVisible();
-        await expect(page.getByRole('link', { name: `0 clicks in 30 days, 0 in the 30 days before, 0 in all. Analytics for ${link.code}`, exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: new RegExp(`^0 clicks in 30 days, before: 0 ?, 0 in all, analytics for ${link.code}$`) })).toBeVisible();
 
         const visit = await request.get(`${API_URL}/${link.code}`, { maxRedirects: 0, headers: clientIpHeader() });
         expect(visit.status()).toBe(307);
 
-        await expect(page.getByRole('link', { name: `1 click in 30 days, 0 in the 30 days before, 1 in all. Analytics for ${link.code}`, exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: new RegExp(`^1 click in 30 days, before: 0 ?, 1 in all, analytics for ${link.code}$`) })).toBeVisible();
         await expect(page.getByText('1 click in all', { exact: true })).toBeVisible();
         await expect(page).toHaveURL(/\/dashboard$/);
     });

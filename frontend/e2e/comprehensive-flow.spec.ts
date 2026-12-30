@@ -140,7 +140,7 @@ test('a visitor signs up, is verified, signs in, shortens a link and sees its cl
         const origin = new URL(page.url()).origin;
         const shortLink = linkRows(page).getByRole('link', { name: `${new URL(origin).host}/${link.code}`, exact: true });
         await expect(shortLink).toHaveAttribute('href', `${origin}/${link.code}`);
-        await expect(page.locator(`a[href="/analytics/${link.id}"]`)).toHaveText('0');
+        await expect(page.locator(`a[href="/analytics/${link.id}"]`)).toHaveText(/^0 clicks in 30 days, before: 0/);
         await expect(urlInput).toHaveValue('');
         await expect(page.getByText('No links yet')).toBeHidden();
     });
@@ -171,7 +171,7 @@ test('a visitor signs up, is verified, signs in, shortens a link and sees its cl
         const listed = linkListLoaded();
         await page.reload();
         expect((await listed).status()).toBe(200);
-        await expect(page.locator(`a[href="/analytics/${link.id}"]`)).toHaveText(/^1before: 0$/);
+        await expect(page.locator(`a[href="/analytics/${link.id}"]`)).toHaveText(/^1 click in 30 days, before: 0/);
         await expect(page.getByText('1 click in all', { exact: true })).toBeVisible();
     });
 

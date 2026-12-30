@@ -418,7 +418,7 @@ describe('Dashboard Page', () => {
       ]) {
         expect(rowAction(name)).toBeInTheDocument();
       }
-      expect(screen.getByRole('link', { name: `42 clicks, analytics for ${code}` })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: new RegExp(`^42 clicks ?, analytics for ${code}$`) })).toBeInTheDocument();
     }
   });
 
