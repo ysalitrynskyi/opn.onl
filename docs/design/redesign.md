@@ -41,6 +41,8 @@ destination, QR code, team link, API key, bio page, password recovery, self-host
   glass, dot grids or pale gradients.
 - Plain, short words. No invented numbers, no faults of other products.
 - Movement explains something, stops for `prefers-reduced-motion` and never delays reading or a click.
+- A page is finished when it has passed the [device tests](device-tests.md), not when it fits a
+  narrow window.
 
 ## Directions drawn
 
