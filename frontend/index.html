@@ -124,8 +124,8 @@
     <!-- The title, description, robots, canonical, Open Graph and Twitter tags
          come from src/components/SEO.tsx, per page. Do not add static copies
          here: every prerendered page is this file plus the tags SEO renders,
-         so a static tag becomes a second, contradicting one (and on app
-         routes, which are served the prerendered home page, a home-page tag). -->
+         so a static tag becomes a second, contradicting one. App routes are
+         served app.html, which src/utils/appShell.ts makes from this file. -->
 
     <!-- Web App Manifest -->
     <link rel="manifest" href="/manifest.json" />

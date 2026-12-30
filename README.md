@@ -356,7 +356,7 @@ Authenticate any request with `Authorization: Bearer <token>` — either a **JWT
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/links` | List your links, or with `?org_id=` every link of that organization (members only). Pinned links first, then newest first. Filters: `folder_id`, `tag_id`, `search`. Pages with `limit` (default and maximum 1000) and `offset`; the body is a JSON array and the `X-Total-Count` response header carries how many links match, ignoring `limit`/`offset` |
+| GET | `/links` | List your links, or with `?org_id=` every link of that organization (members only). Pinned links first, then in the order of `sort`: `created_desc` (default), `created_asc`, `clicks_desc` or `clicks_asc`. Filters: `folder_id`, `tag_id`, `search`. Pages with `limit` (default and maximum 1000) and `offset`; the body is a JSON array and the `X-Total-Count` response header carries how many links match, ignoring `limit`/`offset` |
 | POST | `/links` | Create new link (`custom_alias` sets the code). Needs a sign-in token or API key: without an `Authorization` header the answer is a 401, unless `ALLOW_ANONYMOUS_LINKS` is on, which creates an anonymous link; a header that does not authenticate (expired, revoked or unknown token) is a 401 either way |
 | GET | `/links/{id}` | Get one link, in the same shape as an item of `GET /links`. Organization links: any current member. A missing, deleted or someone else's link is a `403` |
 | PUT | `/links/{id}` | Update link. The short code cannot be changed. Only the fields you send change; `null` counts as not sent, so clear a field with its flag: `remove_expiration`, `remove_starts_at`, `remove_max_clicks`, `remove_password`, `remove_folder`. An empty `title` or `notes` clears it. A burn-after-reading link always has a click cap (1 unless you set another): turning burn off removes the cap it implied, and `remove_max_clicks` on a burn link turns burn off |
@@ -365,6 +365,7 @@ Authenticate any request with `Authorization: Bearer <token>` — either a **JWT
 | GET | `/links/{id}/qr` | Get QR code image. Optional query: `color` (hex), `bg` (hex), `logo` (`true`), `format` (`png`\|`svg`), `size` (256–1024) |
 | GET / PUT | `/links/{id}/rules` | List or replace smart-routing rules (requires `ENABLE_CONDITIONAL_ROUTING`) |
 | GET | `/links/{id}/stats` | Get link analytics |
+| GET | `/links/sparklines` | Daily clicks of the links in `?ids=1,2,3`, with `last_30_days` and `previous_30_days` for each. Links you may not read are left out |
 | POST | `/links/bulk` | Create multiple links |
 | POST | `/links/bulk/delete` | Delete multiple links |
 | POST | `/links/bulk/update` | Update multiple links: `folder_id` or `remove_folder`, `expires_at` or `remove_expiration`. Links you may not edit are skipped, and so are links whose new `expires_at` would not be after their own `starts_at` |

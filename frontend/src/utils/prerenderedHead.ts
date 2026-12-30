@@ -10,10 +10,9 @@ export const SEO_TAG_ATTRIBUTE = 'data-seo';
  * The production build prerenders each marketing page, so its HTML already
  * holds the title, description, canonical and social tags of the route it was
  * rendered for. App routes (dashboard, settings, short-link pages, 404) are
- * served the prerendered home page as their SPA shell, so they arrive with the
- * home page's tags. createRoot does not adopt any of these: the client render
- * adds its own set next to them, which left two descriptions and two titles on
- * every page, and the home canonical on noindex app pages.
+ * served app.html, which holds a general set (see appShell.ts). createRoot does
+ * not adopt any of these: the client render adds its own set next to them,
+ * which left two descriptions and two titles on every page.
  *
  * Call this once, before the first render. The SEO component then renders the
  * only set the page keeps.
