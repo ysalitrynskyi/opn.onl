@@ -1,21 +1,19 @@
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Link } from 'react-router-dom';
 import {
-    Copy, Trash2, BarChart2, QrCode, Lock, Clock, Edit2, Check,
-    Link2, Share2, Pin, CopyPlus, Eye,
+    ArrowDownRight, ArrowUpRight, Ban, CalendarDays, Check, Clock, Copy, CopyPlus, Edit2, Eye,
+    Link2, Lock, MousePointerClick, Pin, QrCode, Share2, Trash2,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { shortLinkBase } from '../../config/api';
-import Sparkline from '../Sparkline';
-import MiniStats from './MiniStats';
+import RowMenu, { type RowMenuItem } from './RowMenu';
 import { pluralize } from '../../utils/plural';
 import { swatchColor } from './linkScope';
-import { clickCapReached, clickLimitLabel, formatBadgeDay, rowStatus } from './linkStatus';
+import { clickCapReached, clickLimitLabel, formatBadgeDay, rowStatus, type RowStatus } from './linkStatus';
 import type { LinkData, SparklineSeries } from './types';
 
 interface LinkRowProps {
     link: LinkData;
-    linkNumber: number;
     sparkline?: SparklineSeries;
     copied: boolean;
     sourceCopied: boolean;
@@ -43,7 +41,6 @@ interface LinkRowProps {
 
 export default function LinkRow({
     link,
-    linkNumber,
     sparkline,
     copied,
     sourceCopied,
@@ -65,250 +62,187 @@ export default function LinkRow({
     ref,
 }: LinkRowProps) {
     const mainUrl = `${shortLinkBase()}/${link.code}`;
-    const apiUrl = link.api_url || link.short_url; // Use api_url from backend
-    // Read at every render, so a reload of the list moves the badges on.
+    // Read at every render, so a reload of the list moves the states on.
     const status = rowStatus(link);
-    const reason = status.badge;
-    const capReached = clickCapReached(link);
+    const states = rowStates(link, status);
+    const recent = sparkline?.recent;
+    const previous = sparkline?.previous;
+    const compared = recent !== undefined && previous !== undefined;
+    const destination = link.original_url.replace(/^https?:\/\//, '');
+    const name = link.code;
 
-    const neutralBadge = 'inline-flex items-center gap-1 rounded border border-line px-2 py-0.5 text-xs font-medium text-muted';
-    const dangerBadge = 'inline-flex items-center gap-1 rounded border border-danger/30 bg-danger/5 px-2 py-0.5 text-xs font-medium text-danger';
+    const actions: RowMenuItem[] = [
+        { text: 'QR code', label: `Show QR code for ${name}`, icon: <QrCode aria-hidden="true" />, onSelect: () => onQr(link) },
+        ...(readOnly ? [] : [
+            { text: 'Edit', label: `Edit link ${name}`, icon: <Edit2 aria-hidden="true" />, onSelect: () => onEdit(link), editId: link.id },
+        ]),
+        { text: 'Share', label: `Share link ${name}`, icon: <Share2 aria-hidden="true" />, onSelect: () => onShare(link) },
+        { text: 'Preview the page', label: `Preview destination for ${name}`, icon: <Eye aria-hidden="true" />, onSelect: () => onPreview(link) },
+        ...(readOnly ? [] : [
+            { text: link.is_pinned ? 'Unpin' : 'Keep on top', label: `${link.is_pinned ? 'Unpin' : 'Pin'} link ${name}`, icon: <Pin aria-hidden="true" />, onSelect: () => onPin(link) },
+            { text: 'Duplicate', label: `Clone link ${name}`, icon: <CopyPlus aria-hidden="true" />, onSelect: () => onClone(link), disabled: cloning },
+            { text: 'Delete', label: `Delete link ${name}`, icon: <Trash2 aria-hidden="true" />, onSelect: () => onDelete(link.id), danger: true },
+        ]),
+    ];
 
     return (
         <motion.div
             ref={ref}
-            layout
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            className={`group py-5 transition-colors hover:bg-primary-50/40 ${selected ? 'bg-primary-50/50' : ''}`}
+            layout="position"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className={`link-row pb-2 pt-4 lg:py-5 ${selected ? 'bg-primary-50' : ''}`}
         >
-            <div className="flex items-start gap-3">
-                {!readOnly && (
+            {!readOnly && (
+                <label className="flex h-11 w-7 cursor-pointer items-center [grid-area:pick]">
                     <input
                         type="checkbox"
                         checked={selected}
                         onChange={() => onToggleSelect(link.id)}
-                        aria-label={`Select link ${link.code}`}
-                        className="mt-1.5 h-4 w-4 shrink-0 rounded border-line2 text-primary-600 focus:ring-primary-500"
+                        aria-label={`Select link ${name}`}
+                        className="h-5 w-5 accent-primary-600"
                     />
-                )}
-                <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-start justify-between gap-4">
-                    <div className="space-y-1 min-w-0 flex-1">
-                        {/* Link number and title */}
-                        <div className="flex items-center gap-2 mb-1">
-                            <span className="font-mono text-xs font-semibold text-faint">
-                                #{linkNumber}
-                            </span>
-                            {link.is_pinned && (
-                                <Pin className="h-3 w-3 text-primary-600 fill-current" aria-label="Pinned" />
-                            )}
-                            {link.title && (
-                                <span className="text-sm font-medium text-ink truncate">
-                                    {link.title}
-                                </span>
-                            )}
-                        </div>
+                </label>
+            )}
 
-                        {/* Primary short URL → Destination */}
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <a
-                                href={mainUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="font-mono text-lg font-bold text-primary-600 hover:underline"
-                            >
-                                {mainUrl.replace(/^https?:\/\//, '')}
-                            </a>
-                            <button
-                                onClick={() => onCopy(link)}
-                                className="rounded p-1 text-faint transition-colors hover:bg-primary-50 hover:text-primary-600"
-                                title="Copy short URL"
-                                aria-label={`Copy short URL for ${link.code}`}
-                            >
-                                {copied ? (
-                                    <Check className="h-4 w-4 text-success" />
-                                ) : (
-                                    <Copy className="h-4 w-4" />
-                                )}
-                            </button>
-                            <span className="text-faint" aria-hidden="true">→</span>
-                            <a
-                                href={link.original_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="truncate max-w-[300px] font-mono text-sm text-muted transition-colors hover:text-ink hover:underline"
-                                title={link.original_url}
-                            >
-                                {link.original_url.replace(/^https?:\/\//, '').substring(0, 50)}{link.original_url.length > 60 ? '...' : ''}
-                            </a>
-                            <button
-                                onClick={() => onCopySource(link)}
-                                className="rounded p-1 text-faint transition-colors hover:bg-line hover:text-ink"
-                                title="Copy source URL"
-                                aria-label={`Copy source URL for ${link.code}`}
-                            >
-                                {sourceCopied ? (
-                                    <Check className="h-4 w-4 text-success" />
-                                ) : (
-                                    <Link2 className="h-4 w-4" />
-                                )}
-                            </button>
-                            {link.has_password && (
-                                <span className={neutralBadge}>
-                                    <Lock className="h-3 w-3" />
-                                    Protected
-                                </span>
-                            )}
-                            {link.expires_at && (
-                                <span className={neutralBadge}>
-                                    <Clock className="h-3 w-3" />
-                                    {new Date(link.expires_at).toLocaleDateString()}
-                                </span>
-                            )}
-                            {link.max_clicks != null && (
-                                <span className={`${capReached ? dangerBadge : neutralBadge} tabular-nums`}>
-                                    {clickLimitLabel(link.click_count, link.max_clicks)}
-                                </span>
-                            )}
-                            {status.startsLater && link.starts_at && (
-                                <span className={neutralBadge}>
-                                    <Clock className="h-3 w-3" />
-                                    Starts {formatBadgeDay(link.starts_at)}
-                                </span>
-                            )}
-                            {reason ? (
-                                <span className={dangerBadge} title={reason.reason}>
-                                    {reason.label}
-                                </span>
-                            ) : status.inactiveUnexplained && (
-                                <span className={dangerBadge}>
-                                    Inactive
-                                </span>
-                            )}
-                        </div>
-                        {/* API URL */}
-                        <p className="font-mono text-xs text-faint">
-                            API: <a href={apiUrl} target="_blank" rel="noreferrer" className="underline decoration-line2 underline-offset-2 hover:text-muted hover:decoration-current">{apiUrl}</a>
-                        </p>
-                        {(folder || (link.tags?.length ?? 0) > 0) && (
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                {folder && <LabelChip name={folder.name} color={folder.color} />}
-                                {(link.tags ?? []).slice(0, VISIBLE_TAGS).map(tag => (
-                                    <LabelChip key={tag.id} name={tag.name} color={tag.color} />
-                                ))}
-                                {(link.tags?.length ?? 0) > VISIBLE_TAGS && (
-                                    <span
-                                        className="text-xs text-faint"
-                                        title={(link.tags ?? []).slice(VISIBLE_TAGS).map(tag => tag.name).join(', ')}
-                                    >
-                                        +{(link.tags?.length ?? 0) - VISIBLE_TAGS}
-                                    </span>
-                                )}
-                            </div>
-                        )}
-                        {/* Mini stats */}
-                        <MiniStats link={link} />
-                    </div>
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3.5 self-start pt-2 [grid-area:name]">
+                <a
+                    href={mainUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-display text-xl font-extrabold tracking-tight text-ink [font-stretch:92%] [overflow-wrap:anywhere] underline-offset-4 hover:text-primary-600 hover:underline"
+                    aria-label={mainUrl.replace(/^https?:\/\//, '')}
+                >
+                    /{name}
+                </a>
+                {link.title && <span className="order-last min-w-0 truncate font-medium text-ink max-lg:basis-full lg:order-none">{link.title}</span>}
+                {link.is_pinned && <Pin className="h-4 w-4 self-center fill-current text-primary-600" aria-label="Pinned" role="img" />}
+            </div>
 
-                    <div className="flex items-center gap-2 sm:gap-3">
-                        {/* Sparkline Chart */}
-                        {sparkline && (
-                            <div className="hidden sm:block">
-                                <Sparkline
-                                    data={sparkline.data}
-                                    labels={sparkline.labels}
-                                    width={70}
-                                    height={24}
-                                />
-                            </div>
-                        )}
-                        <Link
-                            to={`/analytics/${link.id}`}
-                            aria-label={`${link.click_count.toLocaleString()} ${pluralize(link.click_count, 'click')}, analytics for ${link.code}`}
-                            className="inline-flex items-center gap-1.5 text-sm font-medium text-muted transition-colors hover:text-primary-600"
-                        >
-                            <BarChart2 className="h-4 w-4" />
-                            <span
-                                key={clickFlash}
-                                className={`font-mono font-bold tabular-nums${clickFlash ? ' text-primary-600 animate-live-click' : ''}`}
-                            >
-                                {link.click_count.toLocaleString()}
-                            </span>
-                        </Link>
-                        <div className="flex items-center gap-0.5">
-                            <button
-                                onClick={() => onPreview(link)}
-                                className="rounded-md p-2 text-faint transition-colors hover:bg-line hover:text-ink"
-                                title="Preview destination"
-                                aria-label={`Preview destination for ${link.code}`}
-                            >
-                                <Eye className="h-4 w-4" />
-                            </button>
-                            {!readOnly && (
-                                <>
-                                    <button
-                                        onClick={() => onPin(link)}
-                                        className={`rounded-md p-2 transition-colors hover:bg-line ${link.is_pinned ? 'text-primary-600' : 'text-faint hover:text-ink'}`}
-                                        title={link.is_pinned ? 'Unpin' : 'Pin'}
-                                        aria-label={`${link.is_pinned ? 'Unpin' : 'Pin'} link ${link.code}`}
-                                    >
-                                        <Pin className={`h-4 w-4 ${link.is_pinned ? 'fill-current' : ''}`} />
-                                    </button>
-                                    <button
-                                        onClick={() => onClone(link)}
-                                        disabled={cloning}
-                                        className="rounded-md p-2 text-faint transition-colors hover:bg-line hover:text-ink disabled:cursor-wait disabled:opacity-50"
-                                        title="Clone"
-                                        aria-label={`Clone link ${link.code}`}
-                                    >
-                                        <CopyPlus className="h-4 w-4" />
-                                    </button>
-                                </>
-                            )}
-                            <button
-                                onClick={() => onShare(link)}
-                                className="rounded-md p-2 text-faint transition-colors hover:bg-line hover:text-ink"
-                                title="Share"
-                                aria-label={`Share link ${link.code}`}
-                            >
-                                <Share2 className="h-4 w-4" />
-                            </button>
-                            <button
-                                onClick={() => onQr(link)}
-                                className="rounded-md p-2 text-faint transition-colors hover:bg-line hover:text-ink"
-                                title="QR Code"
-                                aria-label={`Show QR code for ${link.code}`}
-                            >
-                                <QrCode className="h-4 w-4" />
-                            </button>
-                            {!readOnly && (
-                                <>
-                                    <button
-                                        onClick={() => onEdit(link)}
-                                        data-edit-link={link.id}
-                                        className="rounded-md p-2 text-faint transition-colors hover:bg-line hover:text-ink"
-                                        title="Edit"
-                                        aria-label={`Edit link ${link.code}`}
-                                    >
-                                        <Edit2 className="h-4 w-4" />
-                                    </button>
-                                    <button
-                                        onClick={() => onDelete(link.id)}
-                                        className="rounded-md p-2 text-faint transition-colors hover:bg-danger/5 hover:text-danger"
-                                        title="Delete"
-                                        aria-label={`Delete link ${link.code}`}
-                                    >
-                                        <Trash2 className="h-4 w-4" />
-                                    </button>
-                                </>
-                            )}
-                        </div>
-                    </div>
+            <div className="min-w-0 [grid-area:about]">
+                <div className="flex min-w-0 items-center gap-1">
+                    <a
+                        href={link.original_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="min-w-0 truncate text-muted underline-offset-4 hover:text-ink hover:underline"
+                        title={link.original_url}
+                    >
+                        {destination}
+                    </a>
+                    <button
+                        type="button"
+                        onClick={() => onCopySource(link)}
+                        className="-my-2 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-faint hover:bg-primary-50 hover:text-primary-600"
+                        title="Copy source URL"
+                        aria-label={`Copy source URL for ${name}`}
+                    >
+                        {sourceCopied ? <Check className="h-4 w-4 text-success" /> : <Link2 className="h-4 w-4" />}
+                    </button>
                 </div>
+                {(folder || (link.tags?.length ?? 0) > 0) && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+                        {folder && <LabelChip name={folder.name} color={folder.color} />}
+                        {(link.tags ?? []).slice(0, VISIBLE_TAGS).map(tag => (
+                            <LabelChip key={tag.id} name={tag.name} color={tag.color} />
+                        ))}
+                        {(link.tags?.length ?? 0) > VISIBLE_TAGS && (
+                            <span
+                                className="text-sm text-muted"
+                                title={(link.tags ?? []).slice(VISIBLE_TAGS).map(tag => tag.name).join(', ')}
+                            >
+                                +{(link.tags?.length ?? 0) - VISIBLE_TAGS}
+                            </span>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {states.length > 0 && (
+                <ul className="flex flex-wrap gap-x-5 gap-y-1 self-center [grid-area:state] lg:block lg:space-y-1 lg:self-start lg:pt-2.5">
+                    {states.map(state => (
+                        <li key={state.text} title={state.title} className={`flex items-center gap-2 text-[0.95rem] font-semibold [&>svg]:h-[1.15rem] [&>svg]:w-[1.15rem] [&>svg]:shrink-0 ${state.stopped ? 'text-danger' : 'text-ink'}`}>
+                            {state.icon}
+                            {state.text}
+                        </li>
+                    ))}
+                </ul>
+            )}
+
+            <Link
+                to={`/analytics/${link.id}`}
+                aria-label={compared
+                    ? `${recent.toLocaleString()} ${pluralize(recent, 'click')} in 30 days, ${previous.toLocaleString()} in the 30 days before, ${link.click_count.toLocaleString()} in all. Analytics for ${name}`
+                    : `${link.click_count.toLocaleString()} ${pluralize(link.click_count, 'click')}, analytics for ${name}`}
+                className="group flex min-h-11 items-center gap-2 self-start tabular-nums [grid-area:clicks] lg:block lg:pt-1.5 lg:text-right"
+            >
+                <span
+                    key={clickFlash}
+                    className={`text-lg font-bold underline-offset-4 group-hover:text-primary-600 group-hover:underline lg:text-xl ${clickFlash ? 'animate-live-click text-primary-600' : 'text-ink'}`}
+                >
+                    {compared && <Trend recent={recent} previous={previous} />}
+                    {(compared ? recent : link.click_count).toLocaleString()}
+                </span>
+                <span className="text-[0.95rem] text-muted lg:block">
+                    {compared ? `before: ${previous.toLocaleString()}` : pluralize(link.click_count, 'click')}
+                </span>
+            </Link>
+
+            <div className="flex justify-end [grid-area:act]">
+                <button
+                    type="button"
+                    onClick={() => onCopy(link)}
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink hover:bg-primary-50 hover:text-primary-600"
+                    title="Copy short URL"
+                    aria-label={`Copy short URL for ${name}`}
+                >
+                    {copied ? <Check className="h-[1.4rem] w-[1.4rem] text-success" /> : <Copy className="h-[1.4rem] w-[1.4rem]" />}
+                </button>
+                <RowMenu label={`More for ${name}`} items={actions} />
             </div>
         </motion.div>
     );
+}
+
+/** The direction is said in words on the link itself; the arrow is for the eye. */
+function Trend({ recent, previous }: { recent: number; previous: number }) {
+    if (recent === previous) return null;
+    const Icon = recent > previous ? ArrowUpRight : ArrowDownRight;
+    return <Icon className={`mr-1 inline h-5 w-5 align-[-0.15em] ${recent > previous ? 'text-primary-600' : 'text-muted'}`} strokeWidth={2.5} aria-hidden="true" />;
+}
+
+interface RowState {
+    text: string;
+    icon: ReactNode;
+    title?: string;
+    /** The link does not open at the moment. */
+    stopped?: boolean;
+}
+
+/** What is special about a link, in words. An ordinary open link has nothing to say. */
+function rowStates(link: LinkData, status: RowStatus): RowState[] {
+    const states: RowState[] = [];
+    if (status.badge) {
+        const Icon = status.badge.label === 'Not started' ? Clock : Ban;
+        states.push({ text: status.badge.label, icon: <Icon aria-hidden="true" />, title: status.badge.reason, stopped: status.badge.label !== 'Not started' });
+    } else if (status.inactiveUnexplained) {
+        states.push({ text: 'Inactive', icon: <Ban aria-hidden="true" />, stopped: true });
+    }
+    if (status.startsLater && link.starts_at) {
+        states.push({ text: `Starts ${formatBadgeDay(link.starts_at)}`, icon: <CalendarDays aria-hidden="true" /> });
+    }
+    if (link.expires_at) {
+        const past = status.badge?.label === 'Expired';
+        states.push({ text: `${past ? 'Ended' : 'Ends'} ${new Date(link.expires_at).toLocaleDateString()}`, icon: <CalendarDays aria-hidden="true" /> });
+    }
+    if (link.max_clicks != null) {
+        states.push({ text: clickLimitLabel(link.click_count, link.max_clicks), icon: <MousePointerClick aria-hidden="true" />, stopped: clickCapReached(link) });
+    }
+    if (link.has_password) {
+        states.push({ text: 'Asks for a password', icon: <Lock aria-hidden="true" /> });
+    }
+    return states;
 }
 
 // A row shows two tags and a count of the rest, so a heavily tagged link
@@ -318,8 +252,8 @@ const VISIBLE_TAGS = 2;
 function LabelChip({ name, color }: { name: string; color?: string | null }) {
     const swatch = swatchColor(color);
     return (
-        <span className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-xs text-muted">
-            {swatch && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: swatch }} aria-hidden="true" />}
+        <span className="inline-flex items-center gap-1.5 text-sm text-muted">
+            {swatch && <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: swatch }} aria-hidden="true" />}
             {name}
         </span>
     );

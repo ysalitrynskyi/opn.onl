@@ -1,3 +1,4 @@
+import { rowAction, findRowAction } from '../test/rowMenu';
 import { StrictMode } from 'react';
 import { mockStoredToken, storedPendingUrl } from '../test/storage';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -88,7 +89,7 @@ describe('Dashboard Page', () => {
     render(<Dashboard />);
 
     await waitFor(() => {
-      expect(screen.getByPlaceholderText(/example.com/i)).toBeInTheDocument();
+      expect(screen.getByLabelText('Destination URL')).toBeInTheDocument();
     });
   });
 
@@ -112,7 +113,7 @@ describe('Dashboard Page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByPlaceholderText(/example.com/i)).toHaveValue(
+      expect(screen.getByLabelText('Destination URL')).toHaveValue(
         'https://example.com/long'
       );
     });
@@ -136,7 +137,7 @@ describe('Dashboard Page', () => {
     render(<Dashboard />);
 
     await waitFor(() => {
-      expect(screen.getByPlaceholderText(/example.com/i)).toHaveValue('');
+      expect(screen.getByLabelText('Destination URL')).toHaveValue('');
     });
     expect(storedPendingUrl()).toBeNull();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -157,11 +158,11 @@ describe('Dashboard Page', () => {
     const { user } = render(<Dashboard />);
 
     await waitFor(() => {
-      expect(screen.getByPlaceholderText(/example.com/i)).toBeInTheDocument();
+      expect(screen.getByLabelText('Destination URL')).toBeInTheDocument();
     });
 
-    await user.type(screen.getByPlaceholderText(/example.com/i), 'https://test.com');
-    await user.click(screen.getByRole('button', { name: /create/i }));
+    await user.type(screen.getByLabelText('Destination URL'), 'https://test.com');
+    await user.click(screen.getByRole('button', { name: 'Shorten' }));
 
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith(
@@ -181,8 +182,8 @@ describe('Dashboard Page', () => {
     });
 
     const { user } = render(<Dashboard />);
-    await user.type(await screen.findByPlaceholderText(/example.com/i), 'https://test.com/long');
-    await user.click(screen.getByRole('button', { name: /create/i }));
+    await user.type(await screen.findByLabelText('Destination URL'), 'https://test.com/long');
+    await user.click(screen.getByRole('button', { name: 'Shorten' }));
 
     expect(await screen.findByText(/session expired\. please log in again/i)).toBeInTheDocument();
     expect(screen.queryByText(/network error/i)).not.toBeInTheDocument();
@@ -199,7 +200,8 @@ describe('Dashboard Page', () => {
 
     try {
       const { user } = render(<Dashboard />);
-      await user.click(await screen.findByText(/advanced options/i));
+      await user.type(await screen.findByLabelText('Destination URL'), 'https://test.com');
+      await user.click(screen.getByText(/password, dates and more/i));
       expect(screen.getByLabelText(/^expiration$/i)).toHaveAttribute('min', '2026-09-17');
     } finally {
       year.mockRestore();
@@ -216,11 +218,11 @@ describe('Dashboard Page', () => {
 
     const { user } = render(<Dashboard />);
 
-    await waitFor(() => {
-      expect(screen.getByText(/advanced options/i)).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByText(/advanced options/i));
+    const url = await screen.findByLabelText('Destination URL');
+    // Nothing but the one field until there is an address to do it with.
+    expect(screen.queryByText(/password, dates and more/i)).not.toBeInTheDocument();
+    await user.type(url, 'https://test.com');
+    await user.click(screen.getByText(/password, dates and more/i));
 
     await waitFor(() => {
       expect(screen.getByText(/password protection/i)).toBeInTheDocument();
@@ -265,9 +267,9 @@ describe('Dashboard Page', () => {
     render(<Dashboard />);
 
     expect(await screen.findByText('1 link')).toBeInTheDocument();
-    expect(screen.getByText('1 click')).toBeInTheDocument();
+    expect(screen.getByText('1 click in all')).toBeInTheDocument();
     expect(screen.queryByText('1 links')).not.toBeInTheDocument();
-    expect(screen.queryByText('1 clicks')).not.toBeInTheDocument();
+    expect(screen.queryByText('1 clicks in all')).not.toBeInTheDocument();
   });
 
   it('counts a single valid URL and a single imported link in the singular', async () => {
@@ -279,7 +281,7 @@ describe('Dashboard Page', () => {
     });
 
     const { user } = render(<Dashboard />);
-    await user.click(await screen.findByRole('button', { name: /bulk import/i }));
+    await user.click(await screen.findByRole('button', { name: /^import( a list)?$/i }));
     await user.type(screen.getByPlaceholderText(/page1/i), 'https://example.com/a');
     expect(screen.getByText('1 valid URL')).toBeInTheDocument();
 
@@ -308,7 +310,7 @@ describe('Dashboard Page', () => {
     });
 
     const { user } = render(<Dashboard />);
-    await user.click(await screen.findByRole('button', { name: /edit link/i }));
+    await user.click(await findRowAction(/edit link/i));
     await user.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => {
@@ -339,7 +341,7 @@ describe('Dashboard Page', () => {
     });
 
     const { user } = render(<Dashboard />);
-    await user.click(await screen.findByRole('button', { name: /edit link/i }));
+    await user.click(await findRowAction(/edit link/i));
     await user.click(screen.getByRole('button', { name: /save changes/i }));
     return within(await screen.findByRole('dialog')).findByRole('alert');
   }
@@ -395,12 +397,17 @@ describe('Dashboard Page', () => {
     mockDashboardFetch(() => mockFetchResponse([linkA, linkB]));
 
     render(<Dashboard />);
-    await screen.findByRole('button', { name: 'Delete link aaa111' });
+    await screen.findByRole('button', { name: 'More for aaa111' });
 
     for (const code of ['aaa111', 'bbb222']) {
       for (const name of [
         `Copy short URL for ${code}`,
         `Copy source URL for ${code}`,
+        `More for ${code}`,
+      ]) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument();
+      }
+      for (const name of [
         `Preview destination for ${code}`,
         `Pin link ${code}`,
         `Clone link ${code}`,
@@ -409,7 +416,7 @@ describe('Dashboard Page', () => {
         `Edit link ${code}`,
         `Delete link ${code}`,
       ]) {
-        expect(screen.getByRole('button', { name })).toBeInTheDocument();
+        expect(rowAction(name)).toBeInTheDocument();
       }
       expect(screen.getByRole('link', { name: `42 clicks, analytics for ${code}` })).toBeInTheDocument();
     }
@@ -437,9 +444,8 @@ describe('Dashboard Page', () => {
     expect((await screen.findAllByText(/aaa111/i)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/bbb222/i).length).toBeGreaterThan(0);
 
-    const deleteBtns = screen.getAllByRole('button', { name: /delete link/i });
-    await user.click(deleteBtns[0]);
-    await user.click(deleteBtns[1]);
+    await user.click(rowAction('Delete link aaa111'));
+    await user.click(rowAction('Delete link bbb222'));
     expect(deleteResolvers.length).toBe(2);
     deleteResolvers.forEach((resolve) => resolve());
 
@@ -488,14 +494,14 @@ describe('Dashboard Page', () => {
     const { user } = render(<Dashboard />);
     expect((await screen.findAllByText(/aaa111/i)).length).toBeGreaterThan(0);
 
-    await user.type(screen.getByPlaceholderText(/example.com/i), 'https://created.example');
-    await user.click(screen.getByRole('button', { name: /create/i }));
+    await user.type(screen.getByLabelText('Destination URL'), 'https://created.example');
+    await user.click(screen.getByRole('button', { name: 'Shorten' }));
 
     await waitFor(() => {
       expect(linksGets).toBe(2);
     });
 
-    await user.click(screen.getAllByRole('button', { name: /delete link/i })[0]);
+    await user.click(rowAction(/delete link/i));
     await waitFor(() => {
       expect(screen.queryAllByText(/aaa111/i)).toHaveLength(0);
     });
@@ -572,6 +578,8 @@ describe('Dashboard Page', () => {
             link_id: id,
             data: [1, 2, 3],
             labels: ['a', 'b', 'c'],
+            last_30_days: 6,
+            previous_30_days: 4,
           })),
         }) as any;
       }
@@ -610,7 +618,8 @@ describe('Dashboard Page', () => {
       ([url, options]) => isLinkList(String(url)) && !(options as RequestInit | undefined)?.method,
     ).length;
 
-  const sparkSvgs = () => document.querySelectorAll('svg[width="70"]');
+  /** The rows that show their clicks beside those of the 30 days before. */
+  const comparisons = () => screen.queryAllByText('before: 4');
 
   /** Let any request an effect would fire after the last interaction go out. */
   const settle = () => act(() => wait(50));
@@ -620,40 +629,40 @@ describe('Dashboard Page', () => {
     mockSparklineDashboard([linkA, linkB]);
 
     const { user } = render(<Dashboard />);
-    await waitFor(() => expect(sparkSvgs()).toHaveLength(2));
+    await waitFor(() => expect(comparisons()).toHaveLength(2));
     expect(sparklineRequests()).toEqual([[1, 2]]);
 
     // Pinning replaces the links array without changing which links there are.
-    await user.click(screen.getByRole('button', { name: 'Pin link aaa111' }));
-    await screen.findByRole('button', { name: 'Unpin link aaa111' });
+    await user.click(rowAction('Pin link aaa111'));
+    await findRowAction('Unpin link aaa111');
     await settle();
     expect(sparklineRequests()).toEqual([[1, 2]]);
-    expect(sparkSvgs()).toHaveLength(2);
+    expect(comparisons()).toHaveLength(2);
 
     // Saving an edit reloads the list into the same links.
     const loadsBeforeEdit = linkListLoads();
-    await user.click(screen.getByRole('button', { name: 'Edit link aaa111' }));
+    await user.click(rowAction('Edit link aaa111'));
     await user.click(screen.getByRole('button', { name: /save changes/i }));
     await waitFor(() => expect(linkListLoads()).toBe(loadsBeforeEdit + 1));
     await settle();
     expect(sparklineRequests()).toEqual([[1, 2]]);
 
     // Deleting removes a chart and needs no request for the others.
-    await user.click(screen.getByRole('button', { name: 'Delete link bbb222' }));
+    await user.click(rowAction('Delete link bbb222'));
     await waitFor(() => expect(screen.queryAllByText(/bbb222/i)).toHaveLength(0));
     await settle();
     expect(sparklineRequests()).toEqual([[1, 2]]);
-    expect(sparkSvgs()).toHaveLength(1);
+    expect(comparisons()).toHaveLength(1);
   });
 
   it('asks only for the new link after a clone', async () => {
     mockSparklineDashboard([linkA, linkB]);
 
     const { user } = render(<Dashboard />);
-    await waitFor(() => expect(sparkSvgs()).toHaveLength(2));
+    await waitFor(() => expect(comparisons()).toHaveLength(2));
 
-    await user.click(screen.getByRole('button', { name: 'Clone link aaa111' }));
-    await waitFor(() => expect(sparkSvgs()).toHaveLength(3));
+    await user.click(rowAction('Clone link aaa111'));
+    await waitFor(() => expect(comparisons()).toHaveLength(3));
     expect(sparklineRequests()).toEqual([[1, 2], [3]]);
   });
 
@@ -661,13 +670,13 @@ describe('Dashboard Page', () => {
     mockSparklineDashboard([linkA, linkB], (ids) => ids.includes(3));
 
     const { user } = render(<Dashboard />);
-    await waitFor(() => expect(sparkSvgs()).toHaveLength(2));
+    await waitFor(() => expect(comparisons()).toHaveLength(2));
 
-    await user.click(screen.getByRole('button', { name: 'Clone link aaa111' }));
+    await user.click(rowAction('Clone link aaa111'));
     await waitFor(() => expect(sparklineRequests()).toEqual([[1, 2], [3]]));
     expect(await screen.findAllByText(/clone3/i)).not.toHaveLength(0);
     await settle();
-    expect(sparkSvgs()).toHaveLength(2);
+    expect(comparisons()).toHaveLength(2);
   });
 
   it('shows bulk-import API errors from the errors array', async () => {
@@ -686,7 +695,7 @@ describe('Dashboard Page', () => {
     });
 
     const { user } = render(<Dashboard />);
-    await user.click(await screen.findByRole('button', { name: /bulk import/i }));
+    await user.click(await screen.findByRole('button', { name: /^import( a list)?$/i }));
     await user.type(screen.getByPlaceholderText(/page1/i), 'https://example.com/a');
     await user.click(screen.getByRole('button', { name: /import all/i }));
 
@@ -715,7 +724,7 @@ describe('Dashboard Page', () => {
     await user.type(search, 'aaa111');
     expect(search).toHaveValue('aaa111');
 
-    await user.click(screen.getAllByRole('button', { name: /edit link/i })[0]);
+    await user.click(rowAction(/edit link/i));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
     await user.keyboard('{Escape}');
@@ -744,15 +753,13 @@ describe('Dashboard Page', () => {
     });
 
     const { user } = render(<Dashboard />);
-    const pinBtns = await screen.findAllByRole('button', { name: /^pin link /i });
-    expect(pinBtns.length).toBe(2);
-    await user.click(pinBtns[0]);
-    await user.click(pinBtns[1]);
+    await user.click(await findRowAction('Pin link aaa111'));
+    await user.click(rowAction('Pin link bbb222'));
     expect(pinResolvers.length).toBe(2);
     pinResolvers.forEach((resolve) => resolve());
 
     await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: /^unpin link /i }).length).toBe(2);
+      expect(screen.getAllByRole('img', { name: 'Pinned' })).toHaveLength(2);
     });
   });
 
@@ -781,7 +788,7 @@ describe('Dashboard Page', () => {
         <ToastContainer />
       </>,
     );
-    await user.click(await screen.findByRole('button', { name: /clone link/i }));
+    await user.click(await findRowAction(/clone link/i));
 
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith(
@@ -807,7 +814,7 @@ describe('Dashboard Page', () => {
         <ToastContainer />
       </>,
     );
-    await user.click(await screen.findByRole('button', { name: /clone link/i }));
+    await user.click(await findRowAction(/clone link/i));
 
     expect(await screen.findByText(/clone failed/i)).toBeInTheDocument();
     expect(screen.queryAllByText(/cloned9/i)).toHaveLength(0);
@@ -822,7 +829,7 @@ describe('Dashboard Page', () => {
     });
 
     const { user } = render(<Dashboard />);
-    await user.click(await screen.findByRole('button', { name: /^unpin link /i }));
+    await user.click(await findRowAction(/^unpin link /i));
 
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith(
@@ -830,7 +837,7 @@ describe('Dashboard Page', () => {
         expect.objectContaining({ method: 'POST' }),
       );
     });
-    expect(await screen.findByRole('button', { name: /^pin link /i })).toBeInTheDocument();
+    expect(await findRowAction(/^pin link /i)).toBeInTheDocument();
   });
 
   it('lists pinned links before unpinned links even when the pinned one is older', async () => {
@@ -851,7 +858,7 @@ describe('Dashboard Page', () => {
     mockDashboardFetch(() => mockFetchResponse([newerUnpinned, olderPinned]));
 
     render(<Dashboard />);
-    await screen.findByRole('button', { name: /^unpin link /i });
+    await findRowAction(/^unpin link /i);
 
     const hrefs = screen.getAllByRole('link')
       .map((el) => el.getAttribute('href') || '')
@@ -879,7 +886,7 @@ describe('Dashboard Page', () => {
     mockDashboardFetch(() => mockFetchResponse([pinOld, pinNew]));
 
     render(<Dashboard />);
-    expect((await screen.findAllByRole('button', { name: /^unpin link /i })).length).toBe(2);
+    expect(await screen.findAllByRole('img', { name: 'Pinned' })).toHaveLength(2);
 
     const hrefs = screen.getAllByRole('link')
       .map((el) => el.getAttribute('href') || '')
@@ -893,12 +900,12 @@ describe('Dashboard Page', () => {
 
     const { user } = render(<Dashboard />);
     await waitFor(() => {
-      expect(screen.getByPlaceholderText(/example.com/i)).toBeInTheDocument();
+      expect(screen.getByLabelText('Destination URL')).toBeInTheDocument();
     });
 
-    await user.type(screen.getByPlaceholderText(/example.com/i), 'https://test.com');
-    await user.type(screen.getByPlaceholderText(/alias/i), 'abc');
-    await user.click(screen.getByRole('button', { name: /create/i }));
+    await user.type(screen.getByLabelText('Destination URL'), 'https://test.com');
+    await user.type(screen.getByLabelText(/custom alias/i), 'abc');
+    await user.click(screen.getByRole('button', { name: 'Shorten' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/at least 5 characters/i);
     expect(global.fetch).not.toHaveBeenCalledWith(
@@ -911,15 +918,11 @@ describe('Dashboard Page', () => {
     mockDashboardFetch(() => mockFetchResponse([]));
 
     const { user } = render(<Dashboard />);
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/alias/i)).toBeInTheDocument();
-    });
-
-    await user.type(screen.getByPlaceholderText(/example.com/i), 'https://test.com');
-    fireEvent.change(screen.getByPlaceholderText(/alias/i), {
+    await user.type(await screen.findByLabelText('Destination URL'), 'https://test.com');
+    fireEvent.change(screen.getByLabelText(/custom alias/i), {
       target: { value: 'a'.repeat(51) },
     });
-    await user.click(screen.getByRole('button', { name: /create/i }));
+    await user.click(screen.getByRole('button', { name: 'Shorten' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/at most 50 characters/i);
     expect(global.fetch).not.toHaveBeenCalledWith(
@@ -932,7 +935,8 @@ describe('Dashboard Page', () => {
     mockDashboardFetch(() => mockFetchResponse([]));
 
     const { user } = render(<Dashboard />);
-    const aliasInput = await screen.findByPlaceholderText(/alias/i);
+    await user.type(await screen.findByLabelText('Destination URL'), 'https://test.com');
+    const aliasInput = screen.getByLabelText(/custom alias/i);
     await user.type(aliasInput, 'my link!');
     expect(aliasInput).toHaveValue('mylink');
   });
@@ -941,13 +945,9 @@ describe('Dashboard Page', () => {
     mockDashboardFetch(() => mockFetchResponse([]));
 
     const { user } = render(<Dashboard />);
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/alias/i)).toBeInTheDocument();
-    });
-
-    await user.type(screen.getByPlaceholderText(/example.com/i), 'https://test.com');
-    await user.type(screen.getByPlaceholderText(/alias/i), '-mylink');
-    await user.click(screen.getByRole('button', { name: /create/i }));
+    await user.type(await screen.findByLabelText('Destination URL'), 'https://test.com');
+    await user.type(screen.getByLabelText(/custom alias/i), '-mylink');
+    await user.click(screen.getByRole('button', { name: 'Shorten' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /cannot start or end with hyphen or underscore/i,
@@ -962,13 +962,9 @@ describe('Dashboard Page', () => {
     mockDashboardFetch(() => mockFetchResponse([]));
 
     const { user } = render(<Dashboard />);
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/alias/i)).toBeInTheDocument();
-    });
-
-    await user.type(screen.getByPlaceholderText(/example.com/i), 'https://test.com');
-    await user.type(screen.getByPlaceholderText(/alias/i), 'mylink_');
-    await user.click(screen.getByRole('button', { name: /create/i }));
+    await user.type(await screen.findByLabelText('Destination URL'), 'https://test.com');
+    await user.type(screen.getByLabelText(/custom alias/i), 'mylink_');
+    await user.click(screen.getByRole('button', { name: 'Shorten' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /cannot start or end with hyphen or underscore/i,
@@ -988,13 +984,9 @@ describe('Dashboard Page', () => {
     });
 
     const { user } = render(<Dashboard />);
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText(/alias/i)).toBeInTheDocument();
-    });
-
-    await user.type(screen.getByPlaceholderText(/example.com/i), 'https://test.com');
-    await user.type(screen.getByPlaceholderText(/alias/i), 'my-link-123');
-    await user.click(screen.getByRole('button', { name: /create/i }));
+    await user.type(await screen.findByLabelText('Destination URL'), 'https://test.com');
+    await user.type(screen.getByLabelText(/custom alias/i), 'my-link-123');
+    await user.click(screen.getByRole('button', { name: 'Shorten' }));
 
     await waitFor(() => {
       const createCall = vi.mocked(global.fetch).mock.calls.find(

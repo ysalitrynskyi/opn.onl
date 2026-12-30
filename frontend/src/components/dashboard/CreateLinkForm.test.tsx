@@ -52,8 +52,13 @@ function renderForm(
     return { ...view, onCreated, onError };
 }
 
+/** The ending and the options appear once there is an address. */
+function typeAddress() {
+    fireEvent.change(screen.getByLabelText('Destination URL'), { target: { value: 'https://example.com/long' } });
+}
+
 async function openAdvanced() {
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Password, dates and more' }));
 }
 
 function createPosts() {
@@ -79,7 +84,7 @@ describe('CreateLinkForm', () => {
         fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2031-04-01T09:15' } });
         fireEvent.change(screen.getByLabelText(/^expiration$/i), { target: { value: '2031-04-02' } });
 
-        await user.click(screen.getByRole('button', { name: /^Create$/ }));
+        await user.click(screen.getByRole('button', { name: /^Shorten$/ }));
 
         await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
         expect(createPosts()).toHaveLength(1);
@@ -99,7 +104,7 @@ describe('CreateLinkForm', () => {
         fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2030-01-16T00:00' } });
         fireEvent.change(screen.getByLabelText(/^expiration$/i), { target: { value: '2030-01-15' } });
 
-        await user.click(screen.getByRole('button', { name: /^Create$/ }));
+        await user.click(screen.getByRole('button', { name: /^Shorten$/ }));
 
         expect(onError).toHaveBeenLastCalledWith('Start date must be before the expiration');
         expect(onCreated).not.toHaveBeenCalled();
@@ -112,7 +117,7 @@ describe('CreateLinkForm', () => {
         await openAdvanced();
         fireEvent.change(screen.getByLabelText('Click limit'), { target: { value: '0' } });
 
-        await user.click(screen.getByRole('button', { name: /^Create$/ }));
+        await user.click(screen.getByRole('button', { name: /^Shorten$/ }));
 
         expect(onError).toHaveBeenLastCalledWith('Click limit must be a positive whole number');
         expect(createPosts()).toHaveLength(0);
@@ -120,6 +125,7 @@ describe('CreateLinkForm', () => {
 
     it('shows the notes counter only near the 5000 character cap', async () => {
         renderForm();
+        typeAddress();
         await openAdvanced();
         const notes = screen.getByLabelText('Notes');
         fireEvent.change(notes, { target: { value: 'a'.repeat(4499) } });
@@ -145,7 +151,7 @@ describe('CreateLinkForm', () => {
         expect(limit).toHaveValue(1);
         expect(screen.getByText('Burn after reading stops the link after 1 click.')).toBeInTheDocument();
 
-        await user.click(screen.getByRole('button', { name: /^Create$/ }));
+        await user.click(screen.getByRole('button', { name: /^Shorten$/ }));
         await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
         const body = JSON.parse(String(createPosts()[0][1]?.body));
         expect(body.burn_after_reading).toBe(true);
@@ -166,7 +172,7 @@ describe('CreateLinkForm', () => {
         expect(limit).toHaveValue(9);
         expect(screen.getByText('Link stops working after this many clicks')).toBeInTheDocument();
 
-        await user.click(screen.getByRole('button', { name: /^Create$/ }));
+        await user.click(screen.getByRole('button', { name: /^Shorten$/ }));
         await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
         const body = JSON.parse(String(createPosts()[0][1]?.body));
         expect(body.max_clicks).toBe(9);
@@ -181,7 +187,7 @@ describe('CreateLinkForm', () => {
             vi.useRealTimers();
         });
 
-        const aliasInput = () => screen.getByPlaceholderText(/^alias \(/);
+        const aliasInput = () => screen.getByLabelText(/custom alias/i);
 
         async function advance(ms: number) {
             await act(async () => {
@@ -191,6 +197,7 @@ describe('CreateLinkForm', () => {
 
         it('waits 300ms and does not ask about an empty or too-short alias', async () => {
             renderForm();
+            typeAddress();
             fireEvent.change(aliasInput(), { target: { value: 'ab' } });
             await advance(1000);
             expect(fetch).not.toHaveBeenCalled();
@@ -205,6 +212,7 @@ describe('CreateLinkForm', () => {
 
         it('uses the configured minimum length', async () => {
             renderForm({ ...settings, min_alias_length: 4 });
+            typeAddress();
             fireEvent.change(aliasInput(), { target: { value: 'abc' } });
             await advance(1000);
             expect(fetch).not.toHaveBeenCalled();
@@ -228,6 +236,7 @@ describe('CreateLinkForm', () => {
                 }));
             }
             renderForm();
+            typeAddress();
             for (const [index, item] of messages.entries()) {
                 fireEvent.change(aliasInput(), { target: { value: `code${index}x` } });
                 await advance(300);
@@ -253,6 +262,7 @@ describe('CreateLinkForm', () => {
                 }));
             });
             renderForm();
+            typeAddress();
             fireEvent.change(aliasInput(), { target: { value: 'helloo' } });
             await advance(300);
             expect(fetch).toHaveBeenCalledTimes(1);
@@ -276,6 +286,7 @@ describe('CreateLinkForm', () => {
         it('says how long to wait when the alias check is rate limited', async () => {
             vi.mocked(fetch).mockResolvedValue(jsonResponse(RATE_LIMITED, 429));
             renderForm();
+            typeAddress();
             fireEvent.change(aliasInput(), { target: { value: 'helloo' } });
             await advance(300);
 
@@ -303,7 +314,7 @@ describe('CreateLinkForm', () => {
             expect(screen.getByRole('status')).toHaveTextContent('Taken');
 
             await act(async () => {
-                fireEvent.submit(screen.getByRole('button', { name: /^Create$/ }).closest('form')!);
+                fireEvent.submit(screen.getByRole('button', { name: /^Shorten$/ }).closest('form')!);
             });
             expect(onCreated).toHaveBeenCalledOnce();
             expect(createPosts()).toHaveLength(1);
@@ -393,6 +404,7 @@ describe('CreateLinkForm', () => {
                 resolveBuild = resolve;
             }));
             renderForm();
+            typeAddress();
             const destination = screen.getByLabelText('Destination URL');
             fireEvent.change(destination, { target: { value: 'https://example.com/a' } });
             await openAdvanced();
@@ -470,6 +482,7 @@ describe('CreateLinkForm', () => {
                 resolveBuild = resolve;
             }));
             renderForm();
+            typeAddress();
             fireEvent.change(screen.getByLabelText('Destination URL'), { target: { value: 'https://example.com/a' } });
             await openAdvanced();
             fireEvent.click(screen.getByRole('button', { name: 'Add UTM parameters' }));
@@ -501,9 +514,9 @@ describe('CreateLinkForm', () => {
             vi.mocked(fetch).mockResolvedValue(jsonResponse(body, status));
         }
 
-        it('is disabled until there is a destination', () => {
+        it('is offered once there is a destination', () => {
             renderForm();
-            expect(screen.getByRole('button', { name: 'Check destination' })).toBeDisabled();
+            expect(screen.queryByRole('button', { name: 'Check destination' })).not.toBeInTheDocument();
             fireEvent.change(screen.getByLabelText('Destination URL'), { target: { value: url } });
             expect(screen.getByRole('button', { name: 'Check destination' })).toBeEnabled();
         });
@@ -561,7 +574,6 @@ describe('CreateLinkForm', () => {
             const status = await screen.findByRole('status');
             // Inside the row, a long sentence took the width the destination needs.
             expect(destination.parentElement).not.toContainElement(status);
-            expect(destination.parentElement).toContainElement(screen.getByRole('button', { name: 'Check destination' }));
         });
 
         it('says how long to wait when the check is rate limited', async () => {
@@ -612,7 +624,7 @@ describe('CreateLinkForm', () => {
         await user.selectOptions(screen.getByLabelText('Folder'), '4');
         await user.click(screen.getByRole('checkbox', { name: 'launch' }));
         await user.click(screen.getByRole('checkbox', { name: 'press' }));
-        await user.click(screen.getByRole('button', { name: /^Create$/ }));
+        await user.click(screen.getByRole('button', { name: /^Shorten$/ }));
 
         await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
         expect(JSON.parse(String(createPosts()[0][1]?.body))).toEqual({
@@ -621,5 +633,16 @@ describe('CreateLinkForm', () => {
             folder_id: 4,
             tag_ids: [2, 9],
         });
+    });
+
+    it('adds a missing https:// and keeps the new link at hand to copy', async () => {
+        const { user, onCreated } = renderForm();
+        fireEvent.change(screen.getByLabelText('Destination URL'), { target: { value: 'example.org/page' } });
+        await user.click(screen.getByRole('button', { name: 'Shorten' }));
+        await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+        expect(JSON.parse(String(createPosts()[0][1]?.body)).original_url).toBe('https://example.org/page');
+        expect(screen.getByRole('link', { name: /\/abc$/ })).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Copy the new link' }));
+        expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
     });
 });

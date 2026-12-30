@@ -80,7 +80,7 @@ describe('Dashboard live clicks', () => {
         render(<Dashboard />);
 
         expect(await screen.findByRole('status', { name: 'Live' })).toBeInTheDocument();
-        expect(screen.getByText('2 clicks', { exact: true })).toBeInTheDocument();
+        expect(screen.getByText('2 clicks in all', { exact: true })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: '2 clicks, analytics for abc123' })).toBeInTheDocument();
 
         await act(async () => {
@@ -91,7 +91,7 @@ describe('Dashboard live clicks', () => {
         });
 
         expect(await screen.findByRole('link', { name: '4 clicks, analytics for abc123' })).toBeInTheDocument();
-        expect(screen.getByText('4 clicks', { exact: true })).toBeInTheDocument();
+        expect(screen.getByText('4 clicks in all', { exact: true })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: '4 clicks, analytics for abc123' }).querySelector('.animate-live-click')).not.toBeNull();
         expect(screen.queryByRole('link', { name: /99/ })).not.toBeInTheDocument();
 
@@ -102,6 +102,47 @@ describe('Dashboard live clicks', () => {
         await waitFor(() => {
             expect(screen.getByRole('status', { name: 'Live' })).toBeInTheDocument();
         });
+    });
+
+    it('moves the 30-day number of the row as well', async () => {
+        let push: (text: string) => void = () => {};
+        vi.mocked(global.fetch).mockImplementation(async (input, init) => {
+            const url = String(input);
+            if (url.endsWith('/auth/settings')) {
+                return mockFetchResponse({
+                    custom_aliases_enabled: true,
+                    min_alias_length: 5,
+                    max_alias_length: 50,
+                }) as any;
+            }
+            if (url.includes('/links/sparklines')) {
+                return mockFetchResponse({
+                    sparklines: [{ link_id: 7, data: [2], labels: ['a'], total: 2, last_30_days: 2, previous_30_days: 5 }],
+                }) as any;
+            }
+            if (url.endsWith('/sse')) {
+                const opened = openStream(init?.signal ?? undefined);
+                push = opened.push;
+                return opened.response;
+            }
+            if (url.includes('/links')) {
+                return mockFetchResponse([link]) as any;
+            }
+            return mockFetchResponse({}) as any;
+        });
+
+        render(<Dashboard />);
+
+        expect(await screen.findByRole('status', { name: 'Live' })).toBeInTheDocument();
+        const row = () => screen.findByRole('link', { name: /in 30 days, 5 in the 30 days before/ });
+        expect(await row()).toHaveTextContent('2before: 5');
+
+        await act(async () => {
+            push(event(7));
+            await Promise.resolve();
+        });
+
+        expect(await row()).toHaveTextContent('3before: 5');
     });
 
     it('moves the account total too when the loaded rows are only part of the account', async () => {
@@ -127,7 +168,7 @@ describe('Dashboard live clicks', () => {
 
         render(<Dashboard />);
 
-        expect(await screen.findByText('4,321 clicks', { exact: true })).toBeInTheDocument();
+        expect(await screen.findByText('4,321 clicks in all', { exact: true })).toBeInTheDocument();
         await screen.findByRole('status', { name: 'Live' });
 
         await act(async () => {
@@ -135,7 +176,7 @@ describe('Dashboard live clicks', () => {
             await Promise.resolve();
         });
 
-        expect(await screen.findByText('4,322 clicks', { exact: true })).toBeInTheDocument();
+        expect(await screen.findByText('4,322 clicks in all', { exact: true })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: '3 clicks, analytics for abc123' })).toBeInTheDocument();
     });
 });

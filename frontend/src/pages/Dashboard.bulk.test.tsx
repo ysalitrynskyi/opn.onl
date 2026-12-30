@@ -1,3 +1,4 @@
+import { rowAction } from '../test/rowMenu';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '../test/test-utils';
 import { ToastContainer } from '../components/Toast';
@@ -230,7 +231,7 @@ describe('Dashboard bulk selection', () => {
 
         await screen.findByRole('checkbox', { name: 'Select link code0001' });
         await selectCodes(user, ['code0001', 'code0002']);
-        await user.click(screen.getByRole('button', { name: 'Delete link code0001' }));
+        await user.click(rowAction('Delete link code0001'));
 
         await waitFor(() => {
             expect(screen.getByRole('toolbar', { name: 'Bulk actions' })).toHaveTextContent('1 link selected');

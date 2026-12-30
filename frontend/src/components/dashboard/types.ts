@@ -69,4 +69,7 @@ export type LinkSortOrder = 'asc' | 'desc';
 export interface SparklineSeries {
     data: number[];
     labels: string[];
+    /** Clicks in the last 30 UTC days and in the 30 before. Missing from an older backend. */
+    recent?: number;
+    previous?: number;
 }

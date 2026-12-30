@@ -1,3 +1,4 @@
+import { rowAction } from '../../test/rowMenu';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '../../test/test-utils';
 import LinkRow from './LinkRow';
@@ -24,7 +25,6 @@ function row(link: LinkData, extra: { readOnly?: boolean } = {}) {
     return (
         <LinkRow
             link={link}
-            linkNumber={1}
             copied={false}
             sourceCopied={false}
             cloning={false}
@@ -53,7 +53,6 @@ function renderRow(
         <LinkRow
             link={{ ...base, ...overrides }}
             folder={folder}
-            linkNumber={1}
             copied={false}
             sourceCopied={false}
             cloning={false}
@@ -87,7 +86,7 @@ describe('LinkRow status badges', () => {
         renderRow();
         expect(screen.getByRole('checkbox', { name: 'Select link abc123' })).not.toBeChecked();
         expect(screen.queryByText('Inactive')).not.toBeInTheDocument();
-        expect(screen.queryByText('Protected')).not.toBeInTheDocument();
+        expect(screen.queryByText('Asks for a password')).not.toBeInTheDocument();
     });
 
     it('shows a click limit and a used-up style once the cap is reached', () => {
@@ -98,8 +97,7 @@ describe('LinkRow status badges', () => {
         rerender(
             <LinkRow
                 link={{ ...base, click_count: 10, max_clicks: 10, is_active: false }}
-                linkNumber={1}
-                copied={false}
+                    copied={false}
                 sourceCopied={false}
                 cloning={false}
                 selected={false}
@@ -146,8 +144,7 @@ describe('LinkRow status badges', () => {
         rerender(
             <LinkRow
                 link={base}
-                linkNumber={1}
-                copied={false}
+                    copied={false}
                 sourceCopied={false}
                 cloning={false}
                 selected={false}
@@ -173,8 +170,8 @@ describe('LinkRow status badges', () => {
         const expires = new Date(2026, 8, 20, 12, 0, 0).toISOString();
         renderRow({ expires_at: expires, is_active: false, has_password: true });
         expect(screen.getByText('Expired')).toHaveAttribute('title', INACTIVE_REASON.expired);
-        expect(screen.getByText(new Date(expires).toLocaleDateString())).toBeInTheDocument();
-        expect(screen.getByText('Protected')).toBeInTheDocument();
+        expect(screen.getByText(`Ended ${new Date(expires).toLocaleDateString()}`)).toBeInTheDocument();
+        expect(screen.getByText('Asks for a password')).toBeInTheDocument();
         expect(screen.queryByText('Inactive')).not.toBeInTheDocument();
     });
 
@@ -182,7 +179,7 @@ describe('LinkRow status badges', () => {
         const expires = new Date(2026, 9, 1, 12, 0, 0).toISOString();
         renderRow({ expires_at: expires });
         expect(screen.queryByText('Expired')).not.toBeInTheDocument();
-        expect(screen.getByText(new Date(expires).toLocaleDateString())).toBeInTheDocument();
+        expect(screen.getByText(`Ends ${new Date(expires).toLocaleDateString()}`)).toBeInTheDocument();
     });
 
     it('lets a one-time link say it was opened, ahead of the generic cap', () => {
@@ -272,21 +269,22 @@ describe('LinkRow for a team viewer', () => {
     it('offers only what a viewer may do', () => {
         render(row({ ...base, is_pinned: true }, { readOnly: true }));
         expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+        expect(rowAction('Share link abc123')).toBeInTheDocument();
         for (const name of ['Unpin link abc123', 'Clone link abc123', 'Edit link abc123', 'Delete link abc123']) {
-            expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+            expect(screen.queryByRole('menuitem', { name })).not.toBeInTheDocument();
         }
         expect(screen.getByLabelText('Pinned')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Copy short URL for abc123' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Preview destination for abc123' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Share link abc123' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Show QR code for abc123' })).toBeInTheDocument();
+        expect(rowAction('Preview destination for abc123')).toBeInTheDocument();
+        expect(rowAction('Share link abc123')).toBeInTheDocument();
+        expect(rowAction('Show QR code for abc123')).toBeInTheDocument();
     });
 
     it('keeps every action for anyone else', () => {
         render(row(base));
         expect(screen.getByRole('checkbox', { name: 'Select link abc123' })).toBeInTheDocument();
         for (const name of ['Pin link abc123', 'Clone link abc123', 'Edit link abc123', 'Delete link abc123']) {
-            expect(screen.getByRole('button', { name })).toBeInTheDocument();
+            expect(rowAction(name)).toBeInTheDocument();
         }
     });
 });
@@ -316,5 +314,37 @@ describe('LinkRow folder and tags', () => {
         });
         expect(screen.getAllByText(/^tag-\d{2}$/)).toHaveLength(2);
         expect(screen.getByText('+18')).toHaveAttribute('title', expect.stringContaining('tag-19'));
+    });
+});
+
+describe('LinkRow clicks', () => {
+    it('compares the last 30 days with the 30 before, in words as well as with an arrow', () => {
+        render(<LinkRow {...row(base).props} sparkline={{ data: [], labels: [], recent: 12, previous: 1 }} />);
+        const link = screen.getByRole('link', {
+            name: '12 clicks in 30 days, 1 in the 30 days before, 3 in all. Analytics for abc123',
+        });
+        expect(link).toHaveTextContent('12before: 1');
+        expect(link.querySelector('svg')).not.toBeNull();
+    });
+
+    it('shows the total while there is no comparison', () => {
+        render(row(base));
+        expect(screen.getByRole('link', { name: '3 clicks, analytics for abc123' })).toHaveTextContent('3clicks');
+    });
+});
+
+describe('the row menu', () => {
+    it('moves with the arrows, closes on Escape and gives the focus back', async () => {
+        const { user } = render(row(base));
+        const trigger = screen.getByRole('button', { name: 'More for abc123' });
+        await user.click(trigger);
+        expect(screen.getByRole('menuitem', { name: 'Show QR code for abc123' })).toHaveFocus();
+        await user.keyboard('{ArrowUp}');
+        expect(screen.getByRole('menuitem', { name: 'Delete link abc123' })).toHaveFocus();
+        await user.keyboard('{ArrowDown}{ArrowDown}');
+        expect(screen.getByRole('menuitem', { name: 'Edit link abc123' })).toHaveFocus();
+        await user.keyboard('{Escape}');
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(trigger).toHaveFocus();
     });
 });

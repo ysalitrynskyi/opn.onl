@@ -1,3 +1,4 @@
+import { rowAction } from '../test/rowMenu';
 import { act } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '../test/test-utils';
@@ -350,15 +351,15 @@ describe('Dashboard folder, tag and team filters', () => {
         expect(await screen.findByText('You can view the links in Acme. Editors and admins can add and change them.')).toBeInTheDocument();
         expect(screen.getByText('Link 1')).toBeInTheDocument();
         expect(screen.queryByLabelText('Destination URL')).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Bulk Import' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Manage' })).not.toBeInTheDocument();
         expect(screen.queryByRole('checkbox', { name: 'Select all on this page' })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Edit link code1' })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Delete link code1' })).not.toBeInTheDocument();
         // Reading stays: filters, export, and the row's own read-only actions.
         expect(screen.getByRole('combobox', { name: 'Filter by folder' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Show QR code for code1' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Export' })).toBeInTheDocument();
+        expect(rowAction('Show QR code for code1')).toBeInTheDocument();
+        // With the menu open, so what is missing is missing.
+        expect(screen.queryByRole('menuitem', { name: /^(edit|delete|clone|pin) link/i })).not.toBeInTheDocument();
     });
 
     it('keeps every control for a team editor', async () => {
@@ -367,16 +368,16 @@ describe('Dashboard folder, tag and team filters', () => {
 
         expect(await screen.findByText('Creating in Acme')).toBeInTheDocument();
         expect(screen.getByLabelText('Destination URL')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Bulk Import' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Manage' })).toBeInTheDocument();
         expect(screen.getByRole('checkbox', { name: 'Select link code1' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Edit link code1' })).toBeInTheDocument();
+        expect(rowAction('Edit link code1')).toBeInTheDocument();
     });
 
     it('creates imported links in the open team', async () => {
         serve([makeLink(1)], { orgs: ORGS });
         const { user } = render(<Dashboard />, { route: '/dashboard?org=2' });
-        await user.click(await screen.findByRole('button', { name: 'Bulk Import' }));
+        await user.click(await screen.findByRole('button', { name: 'Import' }));
         const dialog = screen.getByRole('dialog');
         fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'https://example.com/imported' } });
         await user.click(within(dialog).getByRole('button', { name: 'Import All' }));

@@ -274,7 +274,7 @@ test.describe('Teams page', () => {
         await expect(page.getByText(`You can view the links in ${org.name}. Editors and admins can add and change them.`)).toBeVisible();
 
         await expect(page.getByPlaceholder('https://example.com/long-url')).toHaveCount(0);
-        await expect(page.getByRole('button', { name: 'Bulk Import' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Import' })).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Manage' })).toHaveCount(0);
         await expect(page.getByRole('checkbox', { name: `Select link ${link.code}` })).toHaveCount(0);
         await expect(page.getByRole('button', { name: `Edit link ${link.code}` })).toHaveCount(0);

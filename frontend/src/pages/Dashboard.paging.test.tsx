@@ -1,3 +1,4 @@
+import { rowAction, findRowAction } from '../test/rowMenu';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '../test/test-utils';
 import Dashboard from './Dashboard';
@@ -177,8 +178,8 @@ describe('Dashboard paging', () => {
         expect(await screen.findByText('250 links', { exact: true })).toBeInTheDocument();
         // Settings reads this number from /auth/me; the hundred loaded rows
         // would add up to 300.
-        expect(await screen.findByText('4,321 clicks', { exact: true })).toBeInTheDocument();
-        expect(screen.queryByText('300 clicks')).not.toBeInTheDocument();
+        expect(await screen.findByText('4,321 clicks in all', { exact: true })).toBeInTheDocument();
+        expect(screen.queryByText('300 clicks in all')).not.toBeInTheDocument();
         // How many of all 250 are active is not known, so it is not guessed.
         expect(screen.queryByText(/active/)).not.toBeInTheDocument();
     });
@@ -191,7 +192,7 @@ describe('Dashboard paging', () => {
 
         expect(await screen.findByText('3 links', { exact: true })).toBeInTheDocument();
         expect(screen.getByText('2 active', { exact: true })).toBeInTheDocument();
-        expect(screen.getByText('9 clicks', { exact: true })).toBeInTheDocument();
+        expect(screen.getByText('9 clicks in all', { exact: true })).toBeInTheDocument();
         expect(requested('/auth/me')).toBe(false);
         expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
     });
@@ -215,7 +216,7 @@ describe('Dashboard paging', () => {
         // One match, all of it loaded; the account's counters do not shrink to it.
         expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
         expect(screen.getByText('250 links', { exact: true })).toBeInTheDocument();
-        expect(screen.getByText('4,321 clicks', { exact: true })).toBeInTheDocument();
+        expect(screen.getByText('4,321 clicks in all', { exact: true })).toBeInTheDocument();
 
         await user.clear(screen.getByRole('searchbox', { name: 'Search links' }));
 
@@ -254,7 +255,7 @@ describe('Dashboard paging', () => {
 
         await user.type(screen.getByRole('searchbox', { name: 'Search links' }), 'nothing-like-this');
 
-        expect(await screen.findByText(/no links found matching/i, undefined, { timeout: 3000 })).toBeInTheDocument();
+        expect(await screen.findByText(/no link matches/i, undefined, { timeout: 3000 })).toBeInTheDocument();
         expect(screen.getByRole('searchbox', { name: 'Search links' })).toBeInTheDocument();
         expect(screen.queryByText('No links yet')).not.toBeInTheDocument();
     });
@@ -283,7 +284,7 @@ describe('Dashboard paging', () => {
         await screen.findByText('Showing 200 of 250 links');
 
         // A bulk import ends in a reload of the list.
-        await user.click(screen.getByRole('button', { name: /bulk import/i }));
+        await user.click(screen.getByRole('button', { name: /^import( a list)?$/i }));
         await user.type(screen.getByPlaceholderText(/page1/i), 'https://example.com/new');
         await user.click(screen.getByRole('button', { name: /import all/i }));
 
@@ -303,12 +304,12 @@ describe('Dashboard paging', () => {
         await screen.findByText('Showing 100 of 150 links');
         expect(listRequests()).toHaveLength(1);
 
-        await user.click(screen.getByRole('button', { name: 'Unpin link code0001' }));
+        await user.click(rowAction('Unpin link code0001'));
 
         await waitFor(() => expect(listRequests()).toHaveLength(2));
         expect(listRequests()[1].has('offset')).toBe(false);
         expect(listRequests()[1].get('limit')).toBe('100');
-        await waitFor(() => expect(screen.queryByRole('button', { name: 'Unpin link code0001' })).not.toBeInTheDocument());
+        await waitFor(() => expect(screen.queryByRole('img', { name: 'Pinned' })).not.toBeInTheDocument());
 
         await user.click(screen.getByRole('button', { name: 'Load more' }));
 
@@ -326,20 +327,43 @@ describe('Dashboard paging', () => {
         const { user } = render(<Dashboard />);
         await screen.findByText('Link 0001');
 
-        await user.click(screen.getByRole('button', { name: 'Pin link code0001' }));
+        await user.click(rowAction('Pin link code0001'));
 
-        expect(await screen.findByRole('button', { name: 'Unpin link code0001' })).toBeInTheDocument();
+        expect(await findRowAction('Unpin link code0001')).toBeInTheDocument();
         expect(listRequests()).toHaveLength(1);
     });
 
-    it('says that sorting covers only the loaded links', async () => {
+    it('has the server sort a list that is not loaded to its end', async () => {
         serve(makeLinks(250));
         const { user } = render(<Dashboard />);
         await screen.findByText('Showing 100 of 250 links');
-        expect(screen.queryByText(/Sorting covers/)).not.toBeInTheDocument();
 
         await user.selectOptions(screen.getByLabelText('Sort links by'), 'clicks');
 
-        expect(screen.getByText(/Sorting covers the links loaded so far/)).toBeInTheDocument();
+        await waitFor(() => expect(listRequests()).toHaveLength(2));
+        expect(listRequests()[1].get('sort')).toBe('clicks_desc');
+        // The next page continues that order.
+        await user.click(screen.getByRole('button', { name: 'Load more' }));
+        await waitFor(() => expect(listRequests()).toHaveLength(3));
+        expect(listRequests()[2].get('sort')).toBe('clicks_desc');
+        expect(listRequests()[2].get('offset')).toBe('100');
+    });
+
+    it('sorts a fully loaded list without asking the server', async () => {
+        serve(makeLinks(5));
+        const { user } = render(<Dashboard />);
+        await screen.findByText('Link 0001');
+        await user.selectOptions(screen.getByLabelText('Sort links by'), 'clicks');
+        await new Promise(resolve => setTimeout(resolve, 50));
+        expect(listRequests()).toHaveLength(1);
+    });
+
+    it('starts from the search and order in the address', async () => {
+        serve(makeLinks(250));
+        render(<Dashboard />, { route: '/dashboard?q=Link&sort=clicks&order=asc' });
+        await waitFor(() => expect(listRequests().length).toBeGreaterThan(0));
+        expect(listRequests()[0].get('search')).toBe('Link');
+        expect(listRequests()[0].get('sort')).toBe('clicks_asc');
+        expect(await screen.findByRole('searchbox', { name: 'Search links' })).toHaveValue('Link');
     });
 });
