@@ -1,33 +1,52 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import {
-    ArrowRight, BarChart2, Lock, Shield, Zap, QrCode, Clock, Check, Copy, CornerDownRight
-} from 'lucide-react';
-import { API_ENDPOINTS, SessionExpiredError, authFetch } from '../config/api';
+import { Check, Copy } from 'lucide-react';
+import { API_ENDPOINTS, SessionExpiredError, authFetch, shortLinkHost } from '../config/api';
 import SEO from '../components/SEO';
-import AmbientNetwork from '../components/AmbientNetwork';
+import Ruler from '../components/Ruler';
 import { savePendingUrl } from '../utils/pendingUrl';
+import { withScheme } from '../utils/withScheme';
 import { safeLocalStorage } from '../utils/storage';
+
+// https://opn.onl/ as a QR code, 25 x 25, error correction M.
+const QR_OPN_ONL = 'M0 0h7v1h-7zM9 0h4v1h-4zM15 0h2v1h-2zM18 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM11 1h2v1h-2zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h1v1h-1zM10 2h3v1h-3zM14 2h1v1h-1zM16 2h1v1h-1zM18 2h1v1h-1zM20 2h3v1h-3zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h2v1h-2zM11 3h1v1h-1zM18 3h1v1h-1zM20 3h3v1h-3zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h1v1h-1zM10 4h6v1h-6zM18 4h1v1h-1zM20 4h3v1h-3zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h2v1h-2zM11 5h1v1h-1zM13 5h4v1h-4zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h7v1h-7zM8 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM16 7h1v1h-1zM0 8h1v1h-1zM2 8h5v1h-5zM11 8h1v1h-1zM14 8h1v1h-1zM18 8h5v1h-5zM1 9h2v1h-2zM4 9h2v1h-2zM8 9h4v1h-4zM17 9h1v1h-1zM19 9h1v1h-1zM23 9h1v1h-1zM0 10h1v1h-1zM3 10h4v1h-4zM10 10h1v1h-1zM15 10h1v1h-1zM18 10h4v1h-4zM23 10h2v1h-2zM0 11h4v1h-4zM5 11h1v1h-1zM9 11h1v1h-1zM11 11h1v1h-1zM14 11h3v1h-3zM18 11h3v1h-3zM24 11h1v1h-1zM1 12h1v1h-1zM3 12h1v1h-1zM5 12h2v1h-2zM8 12h2v1h-2zM17 12h2v1h-2zM20 12h1v1h-1zM22 12h3v1h-3zM0 13h1v1h-1zM2 13h1v1h-1zM7 13h1v1h-1zM12 13h3v1h-3zM16 13h1v1h-1zM19 13h1v1h-1zM21 13h1v1h-1zM23 13h1v1h-1zM0 14h1v1h-1zM3 14h2v1h-2zM6 14h3v1h-3zM10 14h1v1h-1zM13 14h3v1h-3zM17 14h1v1h-1zM19 14h3v1h-3zM23 14h2v1h-2zM0 15h1v1h-1zM2 15h2v1h-2zM9 15h2v1h-2zM12 15h2v1h-2zM16 15h1v1h-1zM19 15h2v1h-2zM24 15h1v1h-1zM0 16h1v1h-1zM3 16h1v1h-1zM5 16h2v1h-2zM9 16h1v1h-1zM12 16h1v1h-1zM14 16h1v1h-1zM16 16h5v1h-5zM22 16h1v1h-1zM8 17h3v1h-3zM15 17h2v1h-2zM20 17h2v1h-2zM0 18h7v1h-7zM9 18h4v1h-4zM16 18h1v1h-1zM18 18h1v1h-1zM20 18h1v1h-1zM22 18h3v1h-3zM0 19h1v1h-1zM6 19h1v1h-1zM8 19h1v1h-1zM10 19h2v1h-2zM14 19h1v1h-1zM16 19h1v1h-1zM20 19h2v1h-2zM24 19h1v1h-1zM0 20h1v1h-1zM2 20h3v1h-3zM6 20h1v1h-1zM8 20h1v1h-1zM10 20h2v1h-2zM15 20h6v1h-6zM22 20h1v1h-1zM24 20h1v1h-1zM0 21h1v1h-1zM2 21h3v1h-3zM6 21h1v1h-1zM8 21h3v1h-3zM12 21h3v1h-3zM16 21h1v1h-1zM18 21h1v1h-1zM20 21h5v1h-5zM0 22h1v1h-1zM2 22h3v1h-3zM6 22h1v1h-1zM8 22h1v1h-1zM10 22h1v1h-1zM13 22h2v1h-2zM16 22h1v1h-1zM21 22h2v1h-2zM24 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM10 23h1v1h-1zM12 23h2v1h-2zM15 23h3v1h-3zM19 23h3v1h-3zM24 23h1v1h-1zM0 24h7v1h-7zM8 24h1v1h-1zM12 24h1v1h-1zM14 24h1v1h-1zM19 24h6v1h-6z';
+
+// One example runs through the whole page.
+const EXAMPLE = 'https://mayachen.example/workshops/spring-glazing-weekend?utm_source=newsletter&utm_medium=email';
+
+const ABILITIES = [
+    ['Its own ending', 'You choose the words after the slash.', '/spring-glaze'],
+    ['A password', 'The link asks for it before it opens.', 'Asks for a password'],
+    ['A start and an end date', 'It opens on one day and closes on another.', 'Opens 1 August'],
+    ['A click limit', 'It closes after the number of clicks you set.', '50 of 50 clicks used'],
+    ['A QR code', 'Every link has one, as PNG or SVG, in your color.', 'Ready to print'],
+    ['Statistics', 'Clicks by day, country, device and referring site. They stay on this server.', '1,384 clicks in 30 days'],
+];
+
+const COMMANDS = `git clone https://github.com/ysalitrynskyi/opn.onl
+cd opn.onl
+cp .env.example .env
+docker compose up -d`;
 
 export default function Home() {
     const [url, setUrl] = useState('');
     const [shortUrl, setShortUrl] = useState('');
     const [loading, setLoading] = useState(false);
-    const [copied, setCopied] = useState(false);
+    const [copied, setCopied] = useState<'link' | 'commands' | null>(null);
     const [error, setError] = useState('');
     const navigate = useNavigate();
     const signedIn = safeLocalStorage.getItem('token') !== null;
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        const address = withScheme(url);
         setLoading(true);
         setError('');
         setShortUrl('');
 
         const token = safeLocalStorage.getItem('token');
         if (!token) {
-            savePendingUrl(url);
+            savePendingUrl(address);
             navigate('/register');
             return;
         }
@@ -35,7 +54,7 @@ export default function Home() {
         try {
             const res = await authFetch(API_ENDPOINTS.links, {
                 method: 'POST',
-                body: JSON.stringify({ original_url: url }),
+                body: JSON.stringify({ original_url: address }),
             });
             const data = await res.json();
             if (res.ok) {
@@ -52,7 +71,7 @@ export default function Home() {
                 // The stored token was rejected (expired or revoked). authFetch
                 // has cleared it and is sending the visitor to /login; carry
                 // the URL over so signing in again does not lose it.
-                savePendingUrl(url);
+                savePendingUrl(address);
                 setError(err.message);
             } else {
                 setError('Network error. Please try again.');
@@ -62,370 +81,148 @@ export default function Home() {
         }
     };
 
-    const handleCopy = async () => {
-        await navigator.clipboard.writeText(shortUrl);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
+    const copy = async (what: 'link' | 'commands', text: string) => {
+        await navigator.clipboard.writeText(text);
+        setCopied(what);
+        setTimeout(() => setCopied(null), 2000);
     };
 
-    const features = [
-        { icon: Zap, title: 'Rust-fast redirects', desc: 'A Rust (Axum) core with an optional Redis cache resolves links in a few milliseconds.' },
-        { icon: Shield, title: 'Privacy by default', desc: 'Click data stays on your instance. We don\'t sell it or follow visitors across other sites.' },
-        { icon: BarChart2, title: 'Honest analytics', desc: 'Clicks, geography, devices and referrers — first-party, updated within seconds. Breakdowns use the newest 50,000 clicks per link.' },
-        { icon: QrCode, title: 'Branded QR codes', desc: 'Every link ships with a QR — add your brand colour and logo, export PNG or SVG.' },
-        { icon: Lock, title: 'Password & limits', desc: 'Gate sensitive links behind a password, cap total clicks, or schedule a window.' },
-        { icon: Clock, title: 'Expiring links', desc: 'Set a start and an end. Campaigns turn themselves off when they should.' },
-    ];
-
-    const steps = [
-        { n: '01', title: 'Paste a long URL', desc: 'Drop in any link — query strings, UTM tags and all.' },
-        { n: '02', title: 'Shape it', desc: 'Add a custom alias, a password, an expiry or a click cap. Optional, always.' },
-        { n: '03', title: 'Share & measure', desc: 'Copy the short link, generate a QR, and see the clicks come in.' },
-    ];
-
-    const ease = [0.16, 1, 0.3, 1] as const;
+    // The ruler prints what is in the field, once there is enough of it.
+    const typed = url.trim().length > 3;
+    const printed = typed ? url : EXAMPLE;
+    const host = shortLinkHost();
+    const cover = shortUrl ? shortUrl.replace(/^https?:\/\//, '') : `${host}/${typed ? 'your-ending' : 'spring-glaze'}`;
 
     return (
         <>
             <SEO />
-            <div>
-                {/* ===== Hero ===== */}
-                <section className="relative border-b border-line overflow-hidden">
-                    <div className="absolute inset-0 bg-grid-pattern [mask-image:radial-gradient(120%_90%_at_50%_0%,black,transparent)]" />
-                    <picture>
-                        <source srcSet="/bg-network.avif" type="image/avif" />
-                        <source srcSet="/bg-network.webp" type="image/webp" />
-                        <img src="/bg-network.png" alt="" aria-hidden="true" loading="lazy" decoding="async" className="pointer-events-none absolute -top-12 right-0 hidden lg:block w-2/3 max-w-3xl opacity-60 [mask-image:linear-gradient(to_left,black,transparent_80%)]" />
-                    </picture>
-                    {/* Breathing overlay for the network art above; same box, same
-                        fade. Decorative only — the page is complete without it. */}
-                    <AmbientNetwork className="pointer-events-none absolute -top-12 right-0 hidden lg:block w-2/3 max-w-3xl aspect-[3/2] [mask-image:linear-gradient(to_left,black,transparent_80%)]" />
-                    <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-24 lg:pt-28 lg:pb-32">
-                        <div className="grid lg:grid-cols-12 gap-12 lg:gap-8 items-center">
-                            {/* Left: copy + instrument */}
-                            {/* min-w-0: let grid columns shrink below content width on small
-                                screens so the mock-URL truncation can actually engage */}
-                            <div className="min-w-0 lg:col-span-7">
-                                {/* No entrance animation on the hero text: it is the largest
-                                    paint on a phone. main.tsx renders over the prerendered
-                                    markup, and an opacity-0 start hid the text again until
-                                    the JS bundle had loaded and the fade had run. */}
-                                <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary-600">
-                                    Open source · self-hostable · AGPL-3.0
-                                </p>
 
-                                <h1 className="mt-5 font-display font-extrabold text-ink tracking-tightest leading-[0.98] text-[clamp(2.6rem,6vw,4.75rem)]">
-                                    Short links that
-                                    <br />
-                                    answer to <span className="text-primary-600">you.</span>
-                                </h1>
+            {/* No entrance animation here: the first screen is the largest paint on
+                a phone, and it is prerendered. */}
+            <section className="ruler-scene on-dark overflow-clip bg-primary-600 text-white">
+                <div className="page-frame relative pb-12 pt-6 sm:pt-10 lg:pb-20 lg:pt-[clamp(1.5rem,5vh,4.5rem)] low:pb-8 low:pt-2">
+                    <h1 className="text-[clamp(2.75rem,14.2vw,5rem)] leading-[0.97] lg:whitespace-nowrap lg:text-[min(8vw,8.4rem)] lg:leading-none low:text-[4.5rem]">
+                        Make a long <br className="lg:hidden" />address <span className="text-sand">short.</span>
+                    </h1>
 
-                                <p className="mt-6 text-lg sm:text-xl text-muted leading-relaxed max-w-[52ch]">
-                                    A privacy-first URL shortener you actually own. Shorten, protect and
-                                    measure every link — on your own server, with no one watching over your shoulder.
-                                </p>
+                    <div className="lg:relative lg:mt-[4.2vw] low:mt-1">
+                        <Ruler shape="wide" address={printed} short={cover} className="hidden w-full lg:block" />
 
-                                {/* Shortener instrument */}
-                                <motion.div
-                                    initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease, delay: 0.18 }}
-                                    className="mt-9 max-w-xl"
-                                >
-                                    <form method="post" onSubmit={handleSubmit}>
-                                        <div className="flex flex-col sm:flex-row items-stretch gap-2 rounded-2xl border border-line2 bg-surface p-2 shadow-card focus-within:border-primary-500 transition-colors">
-                                            <div className="flex flex-1 items-center gap-3 px-3 min-w-0">
-                                                <CornerDownRight className="h-4 w-4 text-faint shrink-0" aria-hidden="true" />
-                                                <label htmlFor="url-input" className="sr-only">Enter URL to shorten</label>
-                                                <input
-                                                    id="url-input"
-                                                    type="url"
-                                                    placeholder="https://your-very-long-link.com/…"
-                                                    className="flex-1 min-w-0 bg-transparent py-2.5 font-mono text-sm text-ink outline-none placeholder:text-faint"
-                                                    value={url}
-                                                    onChange={(e) => setUrl(e.target.value)}
-                                                    required
-                                                    aria-label="URL to shorten"
-                                                />
-                                            </div>
-                                            <button
-                                                type="submit"
-                                                disabled={loading}
-                                                className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 px-6 py-3 font-semibold text-white transition-colors hover:bg-primary-700 disabled:opacity-70"
-                                            >
-                                                {loading ? (
-                                                    <span className="h-5 w-5 rounded-full border-2 border-white/30 border-t-white animate-spin" role="status" aria-label="Creating link" />
-                                                ) : (
-                                                    <>Shorten <ArrowRight className="h-4 w-4" aria-hidden="true" /></>
-                                                )}
-                                            </button>
-                                        </div>
-                                    </form>
+                        <div className="mt-5 max-w-xl lg:absolute lg:bottom-[2%] lg:left-0 lg:mt-0 lg:w-[53%] lg:max-w-none">
+                            <p className="text-lg leading-snug sm:text-xl lg:max-w-[30em] lg:text-[clamp(1.2rem,1.65vw,1.75rem)]">
+                                opn.onl is an open-source link shortener. Use it here for free, or run it on your own server.
+                            </p>
 
-                                    {shortUrl && (
-                                        <motion.div
-                                            initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                                            className="mt-3 flex items-center justify-between gap-4 rounded-xl border border-success/30 bg-success/5 px-4 py-3"
-                                        >
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                <Check className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
-                                                <a href={shortUrl} target="_blank" rel="noreferrer" className="truncate font-mono text-sm text-ink hover:text-primary-600">{shortUrl}</a>
-                                            </div>
-                                            <button onClick={handleCopy} className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90">
-                                                <Copy className="h-3.5 w-3.5" /> {copied ? 'Copied' : 'Copy'}
-                                            </button>
-                                        </motion.div>
-                                    )}
-                                    {error && (
-                                        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} role="alert"
-                                            className="mt-3 rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
-                                            {error}
-                                        </motion.div>
-                                    )}
-
-                                    {!signedIn && (
-                                        <p className="mt-4 text-sm text-muted">
-                                            You need a free account to create links. The address you paste here stays in this browser while you sign up.
-                                        </p>
-                                    )}
-                                    <p className="mt-2 text-sm text-faint">
-                                        By shortening a link you accept our{' '}
-                                        <Link to="/terms" className="text-muted underline decoration-line2 underline-offset-2 hover:text-ink">Terms</Link>{' '}and{' '}
-                                        <Link to="/privacy" className="text-muted underline decoration-line2 underline-offset-2 hover:text-ink">Privacy Policy</Link>.
-                                    </p>
-                                </motion.div>
-                            </div>
-
-                            {/* Right: product peek */}
-                            <motion.div
-                                initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease, delay: 0.25 }}
-                                className="min-w-0 lg:col-span-5"
-                            >
-                                <div className="rounded-2xl border border-line2 bg-surface shadow-lift overflow-hidden">
-                                    <div className="flex items-center gap-1.5 border-b border-line px-4 py-3">
-                                        <span className="h-2.5 w-2.5 rounded-full bg-line2" />
-                                        <span className="h-2.5 w-2.5 rounded-full bg-line2" />
-                                        <span className="h-2.5 w-2.5 rounded-full bg-line2" />
-                                        <span className="ml-2 font-mono text-xs text-faint">dashboard</span>
-                                    </div>
-                                    <div className="p-5 space-y-4">
-                                        <div className="rounded-xl border border-line p-4">
-                                            <p className="truncate font-mono text-xs text-faint">https://example.com/2026/spring-campaign?utm_source=…</p>
-                                            <div className="mt-2 flex items-center gap-2">
-                                                <span className="font-mono text-base font-semibold text-ink">opn.onl/</span>
-                                                <span className="font-mono text-base font-semibold text-primary-600">spring</span>
-                                            </div>
-                                            <div className="mt-4 grid grid-cols-3 gap-3 border-t border-line pt-4">
-                                                {[['1,284', 'clicks'], ['37', 'today'], ['18', 'countries']].map(([v, l]) => (
-                                                    <div key={l}>
-                                                        <div className="font-mono text-lg font-bold text-ink tabular-nums">{v}</div>
-                                                        <div className="text-xs text-faint">{l}</div>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        </div>
-                                        <div className="flex items-end justify-between gap-1.5 h-16 px-1" aria-hidden="true">
-                                            {[28, 44, 36, 62, 50, 78, 58, 92, 70, 100, 84, 66].map((h, i) => (
-                                                <div key={i} className="flex-1 rounded-t bg-primary-600/15" style={{ height: `${h}%` }}>
-                                                    <div className="w-full rounded-t bg-primary-600" style={{ height: i === 9 ? '100%' : '0' }} />
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
+                            <form method="post" onSubmit={handleSubmit} className="mt-5">
+                                <div className="flex gap-1 rounded-2xl bg-white p-1.5">
+                                    <label htmlFor="url-input" className="sr-only">URL to shorten</label>
+                                    <input
+                                        id="url-input"
+                                        type="text"
+                                        inputMode="url"
+                                        autoComplete="off"
+                                        autoCapitalize="off"
+                                        spellCheck={false}
+                                        placeholder="Paste a long address"
+                                        aria-describedby="shorten-note"
+                                        aria-invalid={error ? true : undefined}
+                                        className="min-h-[3.25rem] min-w-0 flex-1 rounded-lg px-3 text-lg max-[359px]:px-2 max-[359px]:text-base"
+                                        value={url}
+                                        onChange={(e) => setUrl(e.target.value)}
+                                        required
+                                    />
+                                    <button
+                                        type="submit"
+                                        disabled={loading}
+                                        className="min-h-[3.25rem] rounded-lg bg-ink px-5 text-lg font-bold text-white hover:bg-primary-900 disabled:opacity-80 max-[359px]:px-3 max-[359px]:text-base sm:px-8"
+                                    >
+                                        {loading ? 'Shortening…' : 'Shorten'}
+                                    </button>
                                 </div>
-                            </motion.div>
-                        </div>
-                    </div>
-                </section>
+                            </form>
 
-                {/* ===== Trust strip ===== */}
-                <section className="border-b border-line bg-surface">
-                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
-                        <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-2 font-mono text-xs uppercase tracking-[0.18em] text-faint">
-                            <span>Built with Rust</span><span className="text-line2">/</span>
-                            <span>React 19</span><span className="text-line2">/</span>
-                            <span>PostgreSQL</span><span className="text-line2">/</span>
-                            <span>Self-hosted</span><span className="text-line2">/</span>
-                            <span>No ads</span>
-                        </div>
-                    </div>
-                </section>
-
-                {/* ===== Features ===== */}
-                <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
-                    <div className="max-w-2xl">
-                        <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary-600">Everything, no upsell</p>
-                        <h2 className="mt-4 font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">
-                            The whole toolkit, free forever.
-                        </h2>
-                        <p className="mt-4 text-lg text-muted max-w-[58ch]">
-                            No "pro" tier hiding the useful features. Everything below ships in the open-source core.
-                        </p>
-                    </div>
-
-                    <div className="mt-12 grid sm:grid-cols-2 lg:grid-cols-3 border-t border-l border-line">
-                        {features.map(({ icon: Icon, title, desc }) => (
-                            <div key={title} className="group border-b border-r border-line p-7 transition-colors hover:bg-primary-50/40">
-                                <Icon className="h-5 w-5 text-muted transition-colors group-hover:text-primary-600" strokeWidth={1.75} aria-hidden="true" />
-                                <h3 className="mt-5 font-display text-lg font-bold text-ink">{title}</h3>
-                                <p className="mt-2 text-[15px] leading-relaxed text-muted">{desc}</p>
-                            </div>
-                        ))}
-                    </div>
-
-                    <div className="mt-8">
-                        <Link to="/features" className="inline-flex items-center gap-1.5 font-medium text-primary-600 hover:text-primary-700">
-                            See every feature <ArrowRight className="h-4 w-4" />
-                        </Link>
-                    </div>
-                </section>
-
-                {/* ===== Self-host callout ===== */}
-                <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20 lg:pb-28">
-                    <div className="relative rounded-4xl bg-ink text-white overflow-hidden">
-                        <picture>
-                            <source srcSet="/bg-network.avif" type="image/avif" />
-                            <source srcSet="/bg-network.webp" type="image/webp" />
-                            <img src="/bg-network.png" alt="" aria-hidden="true" loading="lazy" decoding="async" className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20 [mask-image:radial-gradient(120%_120%_at_100%_0%,black,transparent_75%)]" />
-                        </picture>
-                        <div className="relative grid lg:grid-cols-2">
-                            <div className="p-8 sm:p-12 lg:p-14">
-                                <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary-300">Your server, your rules</p>
-                                <h2 className="mt-4 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-                                    Run it with Docker Compose.
-                                </h2>
-                                <p className="mt-4 text-white/70 leading-relaxed max-w-[48ch]">
-                                    Bring your own domain and host the whole stack — backend, frontend, database and
-                                    cache — behind a single Docker Compose file. No vendor, no lock-in.
-                                </p>
-                                <div className="mt-7 flex flex-wrap gap-3">
-                                    <a href="https://github.com/ysalitrynskyi/opn.onl" target="_blank" rel="noreferrer"
-                                        className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 font-semibold text-ink hover:bg-white/90">
-                                        Read the docs <ArrowRight className="h-4 w-4" />
-                                    </a>
-                                    <Link to="/register" className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-5 py-3 font-semibold text-white hover:bg-white/10">
-                                        Try the hosted app
-                                    </Link>
+                            {shortUrl && (
+                                <div role="status" className="mt-3 flex items-center gap-3 rounded-2xl bg-sand p-1.5 pl-4 text-ink">
+                                    <a href={shortUrl} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate font-mono font-bold underline-offset-4 hover:underline">{shortUrl}</a>
+                                    <button type="button" onClick={() => copy('link', shortUrl)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-ink px-4 font-bold text-white">
+                                        {copied === 'link' ? <Check className="h-5 w-5" aria-hidden="true" /> : <Copy className="h-5 w-5" aria-hidden="true" />}
+                                        {copied === 'link' ? 'Copied' : 'Copy'}
+                                    </button>
                                 </div>
-                            </div>
-                            <div className="border-t lg:border-t-0 lg:border-l border-white/10 p-8 sm:p-12 lg:p-14 flex items-center">
-                                <pre className="w-full font-mono text-sm leading-7 text-white/90 overflow-x-auto">
-<span className="text-white/60"># clone & launch</span>{'\n'}
-<span className="text-primary-300">git</span> clone https://github.com/ysalitrynskyi/opn.onl{'\n'}
-<span className="text-primary-300">cd</span> opn.onl{'\n'}
-<span className="text-primary-300">cp</span> .env.example .env  <span className="text-white/60"># set the passwords and secrets in it</span>{'\n'}
-<span className="text-primary-300">docker</span> compose up -d{'\n\n'}
-<span className="text-emerald-400">✓</span> <span className="text-white/60">api, web, postgres, redis — live</span>
-                                </pre>
-                            </div>
-                        </div>
-                    </div>
-                </section>
+                            )}
+                            {error && (
+                                <p role="alert" className="mt-3 rounded-2xl bg-white px-4 py-3 font-semibold text-danger">{error}</p>
+                            )}
 
-                {/* ===== How it works ===== */}
-                <section className="border-t border-line bg-surface">
-                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
-                        <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight max-w-xl">
-                            From long to shareable in three steps.
-                        </h2>
-                        <div className="mt-14 grid md:grid-cols-3 gap-px bg-line border border-line rounded-2xl overflow-hidden">
-                            {steps.map((s) => (
-                                <div key={s.n} className="bg-surface p-8">
-                                    <div className="font-mono text-sm font-semibold text-primary-600">{s.n}</div>
-                                    <h3 className="mt-4 font-display text-xl font-bold text-ink">{s.title}</h3>
-                                    <p className="mt-2 text-muted leading-relaxed">{s.desc}</p>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                </section>
-
-                {/* ===== Developers / API + MCP ===== */}
-                <section className="border-t border-line">
-                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
-                        <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
-                            <div>
-                                <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary-600">For developers &amp; agents</p>
-                                <h2 className="mt-4 font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">
-                                    Built to be built on.
-                                </h2>
-                                <p className="mt-4 text-lg text-muted max-w-[52ch]">
-                                    A clean REST API and an official MCP server ship with every account. Automate your
-                                    links from code — or let an AI assistant like Claude do it for you. Hosted or
-                                    self-hosted, same keys.
-                                </p>
-                                <ul className="mt-7 grid grid-cols-2 gap-x-6 gap-y-3 max-w-md">
-                                    {['REST API + API keys', 'Official MCP server', 'OpenAPI / Swagger', 'Self-host ready'].map((t) => (
-                                        <li key={t} className="flex items-center gap-2 text-[15px] text-ink">
-                                            <Check className="h-4 w-4 text-primary-600 shrink-0" aria-hidden="true" /> {t}
-                                        </li>
-                                    ))}
-                                </ul>
-                                <div className="mt-8">
-                                    <Link to="/developers" className="inline-flex items-center gap-1.5 font-medium text-primary-600 hover:text-primary-700">
-                                        Explore the developer docs <ArrowRight className="h-4 w-4" />
-                                    </Link>
-                                </div>
-                            </div>
-
-                            {/* code peek */}
-                            <div className="overflow-hidden rounded-2xl border border-line2 bg-surface shadow-lift">
-                                <div className="flex items-center gap-1.5 border-b border-line px-4 py-3">
-                                    <span className="h-2.5 w-2.5 rounded-full bg-line2" />
-                                    <span className="h-2.5 w-2.5 rounded-full bg-line2" />
-                                    <span className="h-2.5 w-2.5 rounded-full bg-line2" />
-                                    <span className="ml-2 font-mono text-xs text-faint">opn-mcp + api</span>
-                                </div>
-                                <div className="p-5 space-y-4">
-                                    <pre className="overflow-x-auto font-mono text-[13px] leading-7 text-ink">
-<span className="text-faint"># shorten from anywhere</span>{'\n'}
-<span className="text-primary-600">curl</span> -X POST l.opn.onl/links \{'\n'}
-{'  '}-H <span className="text-emerald-700">"Authorization: Bearer opn_•••"</span> \{'\n'}
-{'  '}-d <span className="text-emerald-700">{'\'{"original_url":"https://…"}\''}</span>
-                                    </pre>
-                                    <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-4 font-mono text-[11px]">
-                                        <span className="text-faint">mcp tools:</span>
-                                        {['shorten_url', 'list_links', 'get_link_stats', 'get_qr_code'].map((t) => (
-                                            <span key={t} className="rounded-md bg-primary-50 px-2 py-0.5 text-primary-700">{t}</span>
-                                        ))}
-                                        <span className="text-faint">+3</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                {/* ===== CTA ===== */}
-                <section className="relative overflow-hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
-                    <picture>
-                        <source srcSet="/bg-contours.avif" type="image/avif" />
-                        <source srcSet="/bg-contours.webp" type="image/webp" />
-                        <img src="/bg-contours.png" alt="" aria-hidden="true" loading="lazy" decoding="async" className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-[0.35] [mask-image:radial-gradient(90%_120%_at_15%_100%,black,transparent_70%)]" />
-                    </picture>
-                    <div className="relative flex flex-col items-start gap-6 sm:flex-row sm:items-end sm:justify-between border-t border-line pt-14">
-                        <div className="max-w-2xl">
-                            <h2 className="font-display text-3xl sm:text-5xl font-extrabold text-ink tracking-tightest leading-[1.02]">
-                                Own your links.<br />Start in seconds.
-                            </h2>
-                            <p className="mt-5 text-lg text-muted max-w-[50ch]">
-                                Free, open source, and yours to keep. Create an account or host it yourself today.
+                            <p id="shorten-note" className="mt-3 text-base leading-snug">
+                                {!signedIn && 'You need a free account. The address waits in this browser while you sign up. '}
+                                By shortening a link you accept our{' '}
+                                <Link to="/terms" className="underline underline-offset-2">Terms</Link>{' '}and{' '}
+                                <Link to="/privacy" className="underline underline-offset-2">Privacy Policy</Link>.
                             </p>
                         </div>
-                        <div className="flex flex-col sm:flex-row gap-3 shrink-0">
-                            <Link to="/register" className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 px-7 py-3.5 font-semibold text-white hover:bg-primary-700">
-                                Create free account <ArrowRight className="h-4 w-4" />
-                            </Link>
-                            <Link to="/features" className="inline-flex items-center justify-center rounded-xl border border-line2 bg-surface px-7 py-3.5 font-semibold text-ink hover:border-ink/30">
-                                Explore features
-                            </Link>
+
+                        <Ruler shape="folded" address={printed} short={cover} className="ruler-folded mx-auto mt-4 w-full max-w-[34rem] lg:hidden" />
+                    </div>
+                </div>
+            </section>
+
+            <section className="page-frame grid gap-x-[7%] gap-y-10 py-16 lg:grid-cols-[5fr_7fr] lg:py-28">
+                <div>
+                    <h2 className="section-title">What one link can do</h2>
+                    <p className="mt-5 max-w-[26em] text-lg text-muted lg:text-xl">
+                        The short link above can carry all of this. Set it when you make the link, or any time after.
+                    </p>
+                    <div className="mt-9 flex items-center gap-6">
+                        <svg viewBox="0 0 25 25" role="img" aria-label="QR code for opn.onl" shapeRendering="crispEdges" className="w-32 shrink-0 text-ink lg:w-40">
+                            <path fill="currentColor" d={QR_OPN_ONL} />
+                        </svg>
+                        <p className="max-w-[12em] text-muted">Point a phone at this one. It opens opn.onl.</p>
+                    </div>
+                </div>
+
+                <dl className="border-t-2 border-ink">
+                    {ABILITIES.map(([name, what, example]) => (
+                        <div key={name} className="grid gap-x-8 items-baseline gap-y-1 border-b border-line2 py-5 sm:grid-cols-[4fr_5fr]">
+                            <dt className="font-display text-xl font-extrabold tracking-tight [font-stretch:88%] lg:text-2xl">{name}</dt>
+                            <dd className="text-lg leading-snug">
+                                {what}
+                                <span className="mt-1 block font-mono text-[0.95rem] text-muted">{example}</span>
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
+                <Link to="/features" className="text-link lg:col-start-2 lg:-mt-6">See every feature</Link>
+            </section>
+
+            <section className="on-dark bg-ink text-white">
+                <div className="page-frame grid gap-x-[7%] gap-y-10 border-b border-white/40 py-16 lg:grid-cols-[5fr_7fr] lg:py-28">
+                    <div>
+                        <h2 className="section-title">Run it yourself</h2>
+                        <p className="mt-5 max-w-[28em] text-lg lg:text-xl">
+                            Docker Compose starts everything: the Rust server, the web pages, PostgreSQL and Redis.
+                            Put your own passwords in the .env file first. Your links and your numbers then stay on your machine.
+                        </p>
+                        <a href="https://github.com/ysalitrynskyi/opn.onl" target="_blank" rel="noreferrer" className="text-link mt-4 text-sand">
+                            Read the setup guide
+                        </a>
+                    </div>
+                    <div className="min-w-0">
+                        <pre className="whitespace-pre-wrap border-t border-white/40 pt-5 font-mono text-sm leading-8 [overflow-wrap:anywhere] lg:text-lg lg:leading-9">{COMMANDS}</pre>
+                        <button type="button" onClick={() => copy('commands', COMMANDS)} className="mt-4 inline-flex min-h-11 items-center gap-2 font-bold text-sand underline-offset-4 hover:underline">
+                            {copied === 'commands' ? <Check className="h-5 w-5" aria-hidden="true" /> : <Copy className="h-5 w-5" aria-hidden="true" />}
+                            {copied === 'commands' ? 'Copied' : 'Copy the commands'}
+                        </button>
+                        <div className="mt-8 border-t border-white/40 pt-6">
+                            <h3 className="text-xl lg:text-2xl">For your own programs</h3>
+                            <p className="mt-2 max-w-[34em] text-lg">
+                                Make and change links through the API with a key from your settings. With the MCP server an AI assistant can do it for you.
+                            </p>
+                            <Link to="/developers" className="text-link mt-2 text-sand">Read the developer pages</Link>
                         </div>
                     </div>
-                    <p className="mt-10 max-w-[70ch] text-xs leading-relaxed text-faint">
-                        Disclaimer: opn.onl is not responsible for content accessible through shortened links.
-                        We actively remove malicious links when reported.
-                        <Link to="/terms" className="ml-1 underline decoration-line2 underline-offset-2 hover:text-muted">Terms apply</Link>.
-                    </p>
-                </section>
-            </div>
+                </div>
+            </section>
         </>
     );
 }

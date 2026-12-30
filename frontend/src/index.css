@@ -3,8 +3,8 @@
 @tailwind utilities;
 
 :root {
-  --font-display: 'Bricolage Grotesque Variable', system-ui, -apple-system, sans-serif;
-  --font-body: 'Hanken Grotesk Variable', system-ui, -apple-system, sans-serif;
+  --font-display: 'Archivo Variable', system-ui, -apple-system, sans-serif;
+  --font-body: 'Archivo Variable', system-ui, -apple-system, sans-serif;
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -18,34 +18,34 @@ html {
 }
 
 body {
-  background-color: oklch(0.986 0.004 266);
-  color: oklch(0.235 0.021 266);
-  font-feature-settings: "cv11", "ss01";
+  background-color: white;
+  color: oklch(0.217 0.050 270);
 }
 
-/* Distinctive display face on headings, calm body face everywhere else */
+/* Headings are the narrow, heavy cut of the same family. */
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-stretch: 88%;
+  font-weight: 800;
+  letter-spacing: -0.025em;
 }
 
 /* Force light form controls regardless of system theme */
 input, textarea, select {
   color-scheme: light;
   background-color: white !important;
-  color: oklch(0.235 0.021 266) !important;
+  color: oklch(0.217 0.050 270) !important;
 }
 /* Placeholders are text too: the faint token, which reaches 4.5:1 on the
    white field background above. */
 input::placeholder, textarea::placeholder {
-  color: oklch(0.546 0.014 266) !important;
+  color: oklch(0.525 0.036 268) !important;
 }
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus {
   -webkit-box-shadow: 0 0 0px 1000px white inset;
-  -webkit-text-fill-color: oklch(0.235 0.021 266);
+  -webkit-text-fill-color: oklch(0.217 0.050 270);
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -55,12 +55,17 @@ input:-webkit-autofill:focus {
 
 *:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px white, 0 0 0 4px oklch(0.566 0.166 262);
+  box-shadow: 0 0 0 2px white, 0 0 0 4px oklch(0.458 0.242 267);
   border-radius: 4px;
 }
 
+/* On cobalt and ink the cobalt ring would vanish. */
+.on-dark *:focus-visible {
+  box-shadow: 0 0 0 2px oklch(0.217 0.050 270), 0 0 0 5px oklch(0.904 0.097 83);
+}
+
 ::selection {
-  background: oklch(0.502 0.176 263);
+  background: oklch(0.458 0.242 267);
   color: white;
 }
 
@@ -98,7 +103,7 @@ input:-webkit-autofill:focus {
 }
 
 .hover-lift { transition: transform 0.2s cubic-bezier(0.16,1,0.3,1), box-shadow 0.2s ease; }
-.hover-lift:hover { transform: translateY(-2px); box-shadow: 0 8px 24px oklch(0.235 0.021 266 / 0.10); }
+.hover-lift:hover { transform: translateY(-2px); box-shadow: 0 8px 24px oklch(0.217 0.050 270 / 0.10); }
 
 .font-mono { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; }
 
@@ -109,30 +114,51 @@ input:-webkit-autofill:focus {
 .prose ul { @apply list-disc pl-5 space-y-1.5 mb-4 text-muted max-w-[68ch]; }
 .prose a { @apply text-primary-600 font-medium underline decoration-primary-300 underline-offset-2 hover:decoration-primary-600; }
 
-/* ===== Subtle, on-brand surface textures (no floating orbs) ===== */
-.bg-grid-pattern {
-  background-image:
-    linear-gradient(to right, oklch(0.502 0.176 263 / 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, oklch(0.502 0.176 263 / 0.04) 1px, transparent 1px);
-  background-size: 64px 64px;
-}
-.bg-dots-pattern {
-  background-image: radial-gradient(oklch(0.502 0.176 263 / 0.08) 1px, transparent 1px);
-  background-size: 22px 22px;
-}
-.bg-diagonal-pattern {
-  background-image: repeating-linear-gradient(-45deg, transparent, transparent 12px, oklch(0.502 0.176 263 / 0.02) 12px, oklch(0.502 0.176 263 / 0.02) 24px);
-}
-/* Legacy hooks kept tasteful so non-redesigned pages still render cleanly */
-.bg-mesh-gradient, .bg-hero-pattern {
-  background-color: oklch(0.986 0.004 266);
-  background-image:
-    linear-gradient(to right, oklch(0.502 0.176 263 / 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, oklch(0.502 0.176 263 / 0.035) 1px, transparent 1px);
-  background-size: 64px 64px;
-}
-.bg-orb { display: none; }
-.border-gradient-animated { background: oklch(0.502 0.176 263); }
-
 /* Hairline helper using box-shadow (avoids layout shift) */
 .ring-hairline { box-shadow: inset 0 0 0 1px oklch(0.916 0.008 266); }
+
+/* The free slat of the ruler lifts a little while the field is in use. */
+.ruler-swing { transition: transform 0.55s cubic-bezier(0.22, 0.76, 0.25, 1); }
+.ruler-scene:focus-within .ruler-swing { transform: rotate(4deg); }
+.ruler-scene:focus-within .ruler-folded .ruler-swing { transform: rotate(-2deg); }
+@media (prefers-reduced-motion: reduce) {
+  .ruler-scene:focus-within .ruler .ruler-swing { transform: none; }
+}
+
+/* ===== Shared parts of every page ===== */
+@layer components {
+  .page-frame { width: min(90%, 82rem); margin-inline: auto; }
+  .section-title { font-size: clamp(2.25rem, 4vw, 3.75rem); line-height: 1.02; }
+  .text-link { @apply inline-flex min-h-11 items-center justify-self-start text-lg font-bold underline underline-offset-4 decoration-1 hover:decoration-2; }
+}
+
+/* A link in the dashboard: one line on a wide screen, a short block on a phone. */
+.link-row {
+  display: grid;
+  align-items: start;
+  column-gap: 0.5rem;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "pick name act" ". about about" ". state state" ". clicks clicks";
+}
+.link-row > * { scroll-margin-block: 6rem; }
+@media (min-width: 1024px) {
+  .link-row {
+    column-gap: 1.25rem;
+    grid-template-columns: auto minmax(0, 1fr) 13rem 9rem auto;
+    grid-template-areas: "pick name state clicks act" ". about state clicks act";
+  }
+}
+
+@layer components {
+  /* The one filled button of a page. */
+  .button-main {
+    @apply inline-flex min-h-[3.25rem] items-center justify-center rounded-lg bg-ink px-7 text-lg font-bold text-white hover:bg-primary-900;
+  }
+  .on-dark .button-main { @apply bg-sand text-ink hover:bg-sand-light; }
+
+  /* Names on the left, what they mean on the right, lines between. */
+  .facts { @apply border-t-2 border-ink; }
+  .facts > div { @apply grid items-baseline gap-x-8 gap-y-1 border-b border-line2 py-5 sm:grid-cols-[4fr_7fr]; }
+  .facts dt { @apply font-display text-xl font-extrabold tracking-tight lg:text-2xl; font-stretch: 88%; }
+  .facts dd { @apply text-lg leading-snug; }
+}

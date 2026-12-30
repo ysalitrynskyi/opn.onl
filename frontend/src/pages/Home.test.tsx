@@ -1,6 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { mockStoredToken, storedPendingUrl } from '../test/storage';
-import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '../test/test-utils';
 import Home from './Home';
@@ -14,8 +12,8 @@ describe('Home Page', () => {
 
   it('renders hero section', () => {
     render(<Home />);
-    expect(screen.getByRole('heading', { name: /short links that\s+answer to you/i })).toBeInTheDocument();
-    expect(screen.getByText(/a privacy-first url shortener you actually own/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /make a long address short/i })).toBeInTheDocument();
+    expect(screen.getByText(/opn\.onl is an open-source link shortener/i)).toBeInTheDocument();
   });
 
   it('paints the hero text at full opacity on the first render', () => {
@@ -24,9 +22,8 @@ describe('Home Page', () => {
     // ran, which pushed mobile LCP past the JS bundle download.
     render(<Home />);
     const heroText = [
-      screen.getByText(/open source · self-hostable · agpl-3\.0/i),
-      screen.getByRole('heading', { level: 1, name: /short links that\s+answer to you/i }),
-      screen.getByText(/a privacy-first url shortener you actually own/i),
+      screen.getByRole('heading', { level: 1, name: /make a long address short/i }),
+      screen.getByText(/opn\.onl is an open-source link shortener/i),
     ];
     for (const element of heroText) {
       expect(element.style.opacity).toBe('');
@@ -36,44 +33,29 @@ describe('Home Page', () => {
 
   it('renders URL input form', () => {
     render(<Home />);
-    expect(screen.getByPlaceholderText(/your-very-long-link/i)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/paste a long address/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /shorten/i })).toBeInTheDocument();
   });
 
-  it('renders feature cards', () => {
+  it('says what a link can carry and where the rest is', () => {
     render(<Home />);
-    expect(screen.getByText('Rust-fast redirects')).toBeInTheDocument();
-    expect(screen.getByText('Privacy by default')).toBeInTheDocument();
-    expect(screen.getByText('Honest analytics')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /what one link can do/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /see every feature/i })).toHaveAttribute('href', '/features');
   });
 
-  it('does not claim real-time, unsampled analytics', () => {
-    render(<Home />);
-    const card = screen.getByText('Honest analytics').parentElement!;
-    // Clicks reach the stats on the next buffer flush, and a link's breakdowns
-    // are computed from its newest clicks once a period holds more than the cap.
-    expect(card).not.toHaveTextContent(/real time|no sampling/i);
-    expect(card).toHaveTextContent(/within seconds/i);
+  it('does not promise clicks appearing live or unsampled', () => {
+    const { container } = render(<Home />);
+    expect(container).not.toHaveTextContent(/real time|no sampling|land live/i);
   });
 
-  // The cap lives in the backend; read it so the copy cannot drift from it.
-  const analyticsRs = resolve(process.cwd(), '../backend/src/handlers/analytics.rs');
-  it.skipIf(!existsSync(analyticsRs))('quotes the click cap the stats endpoint enforces', () => {
-    const cap = readFileSync(analyticsRs, 'utf8').match(/const MAX_STATS_EVENTS: u64 = ([\d_]+);/)?.[1];
-    expect(cap).toBeDefined();
-
-    render(<Home />);
-    const quoted = Number(cap!.replaceAll('_', '')).toLocaleString('en-US');
-    expect(screen.getByText('Honest analytics').parentElement).toHaveTextContent(
-      `newest ${quoted} clicks`,
-    );
-  });
-
-  it('does not promise clicks appearing live', () => {
-    render(<Home />);
-    // The pages show clicks on load or refresh; nothing pushes them.
-    expect(screen.queryByText(/land live/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/see the clicks come in/i)).toBeInTheDocument();
+  it('prints the typed address on the ruler and adds the missing https://', async () => {
+    mockStoredToken(null);
+    localStorage.clear();
+    const { container, user } = render(<Home />);
+    await user.type(screen.getByLabelText('URL to shorten'), 'example.org/a/long/page');
+    expect(container.querySelector('.ruler')).toHaveTextContent('example.org/');
+    await user.click(screen.getByRole('button', { name: /shorten/i }));
+    expect(storedPendingUrl()).toBe('https://example.org/a/long/page');
   });
 
   it('shows terms and privacy links', () => {
@@ -88,7 +70,7 @@ describe('Home Page', () => {
     
     const { user } = render(<Home />);
     
-    const input = screen.getByPlaceholderText(/your-very-long-link/i);
+    const input = screen.getByPlaceholderText(/paste a long address/i);
     await user.type(input, 'https://example.com/test');
     
     const button = screen.getByRole('button', { name: /shorten/i });
@@ -105,7 +87,7 @@ describe('Home Page', () => {
 
     const { user } = render(<Home />);
 
-    const input = screen.getByPlaceholderText(/your-very-long-link/i);
+    const input = screen.getByPlaceholderText(/paste a long address/i);
     await user.type(input, 'https://example.com/long');
     await user.click(screen.getByRole('button', { name: /shorten/i }));
 
@@ -118,7 +100,7 @@ describe('Home Page', () => {
 
     const { user } = render(<Home />);
     
-    const input = screen.getByPlaceholderText(/your-very-long-link/i);
+    const input = screen.getByPlaceholderText(/paste a long address/i);
     await user.type(input, 'https://example.com/test');
     
     const button = screen.getByRole('button', { name: /shorten/i });
@@ -145,7 +127,7 @@ describe('Home Page', () => {
     );
 
     const { user } = render(<Home />);
-    await user.type(screen.getByPlaceholderText(/your-very-long-link/i), 'https://example.com/test');
+    await user.type(screen.getByPlaceholderText(/paste a long address/i), 'https://example.com/test');
     await user.click(screen.getByRole('button', { name: /shorten/i }));
 
     expect(await screen.findByText(/session expired\. please log in again/i)).toBeInTheDocument();
@@ -160,7 +142,7 @@ describe('Home Page', () => {
     vi.mocked(global.fetch).mockRejectedValue(new TypeError('Failed to fetch'));
 
     const { user } = render(<Home />);
-    await user.type(screen.getByPlaceholderText(/your-very-long-link/i), 'https://example.com/test');
+    await user.type(screen.getByPlaceholderText(/paste a long address/i), 'https://example.com/test');
     await user.click(screen.getByRole('button', { name: /shorten/i }));
 
     expect(await screen.findByText(/network error/i)).toBeInTheDocument();
@@ -180,7 +162,7 @@ describe('Home Page', () => {
     } as Response);
 
     const { user } = render(<Home />);
-    await user.type(screen.getByPlaceholderText(/your-very-long-link/i), 'https://example.com/test');
+    await user.type(screen.getByPlaceholderText(/paste a long address/i), 'https://example.com/test');
     await user.click(screen.getByRole('button', { name: /shorten/i }));
 
     expect(
@@ -195,7 +177,7 @@ describe('Home Page', () => {
 
     const { user } = render(<Home />);
     
-    const input = screen.getByPlaceholderText(/your-very-long-link/i);
+    const input = screen.getByPlaceholderText(/paste a long address/i);
     await user.type(input, 'https://example.com/test');
     
     const button = screen.getByRole('button', { name: /shorten/i });

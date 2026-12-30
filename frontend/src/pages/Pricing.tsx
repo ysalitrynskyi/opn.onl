@@ -1,280 +1,58 @@
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { Check, Sparkles, Building2, Heart } from 'lucide-react';
+import PageHead from '../components/PageHead';
 import SEO from '../components/SEO';
 
-const plans = [
-    {
-        name: "Free",
-        price: "$0",
-        description: "Perfect for personal use and small projects",
-        icon: <Heart className="h-6 w-6" />,
-        features: [
-            "Short links with no monthly quota",
-            "Custom aliases",
-            "Branded QR codes (PNG/SVG)",
-            "Burn-after-reading links",
-            "Password protection",
-            "Link expiration",
-            "Basic analytics",
-            "Bulk link creation",
-            "CSV export",
-            "API access",
-            "Teams with roles"
-        ],
-        cta: "Get Started",
-        ctaLink: "/register",
-        highlighted: false
-    },
-    {
-        name: "Pro",
-        price: "$0",
-        period: "forever",
-        description: "All features, completely free. We're open source!",
-        icon: <Sparkles className="h-6 w-6" />,
-        features: [
-            "Everything in Free",
-            "Advanced analytics",
-            "Detailed click data",
-            "Device & browser tracking",
-            "Geographic insights",
-            "Referrer tracking",
-            "Smart conditional routing",
-            "Link-in-bio profile page",
-            "Safe-link interstitial",
-            "Support through the contact form"
-        ],
-        cta: "Get Started",
-        ctaLink: "/register",
-        highlighted: true
-    },
-    {
-        name: "Self-Hosted",
-        price: "$0",
-        description: "Deploy on your own infrastructure",
-        icon: <Building2 className="h-6 w-6" />,
-        features: [
-            "Full source code access",
-            "Deploy anywhere",
-            "Runs on your own domain",
-            "Complete data ownership",
-            "You set the limits",
-            "Modify as needed",
-            "Community support",
-            "AGPL-3.0 licensed"
-        ],
-        cta: "View on GitHub",
-        ctaLink: "https://github.com/ysalitrynskyi/opn.onl",
-        external: true,
-        highlighted: false
-    }
-];
-
-const faqs = [
-    {
-        q: "Is opn.onl really free?",
-        a: "Yes! opn.onl is 100% free and open source. We believe URL shortening should be accessible to everyone. There are no paid plans. To stop abuse, one address can create up to 100 links an hour."
-    },
-    {
-        q: "How do you make money?",
-        a: "We don't! opn.onl is a passion project built for the community. We're sustained by voluntary donations and the goodwill of contributors."
-    },
-    {
-        q: "What's the catch?",
-        a: "No catch. We're committed to privacy and transparency. Our code is open source, so you can verify exactly what we do with your data (spoiler: nothing shady)."
-    },
-    {
-        q: "Can I self-host opn.onl?",
-        a: "Absolutely! Our entire codebase is available on GitHub under the AGPL-3.0 license. You can deploy it on your own servers with your own domain."
-    }
-];
+const GITHUB = 'https://github.com/ysalitrynskyi/opn.onl';
 
 export default function Pricing() {
     return (
-        <div className="pb-24">
+        <>
             <SEO
                 title="Pricing"
-                description="opn.onl is free and open source — every feature included. Self-host it or use the hosted version."
+                description="opn.onl is free and open source, with every feature included. Use it here, or run it on your own server."
                 url="/pricing"
+                card="pricing"
             />
-            {/* Hero */}
-            <section className="py-20 text-center">
-                <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="max-w-4xl mx-auto px-4"
-                >
-                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-100 text-emerald-700 text-sm font-medium mb-6">
-                        <Heart className="h-4 w-4" />
-                        100% Free Forever
-                    </div>
-                    <h1 className="text-4xl sm:text-6xl font-extrabold text-slate-900 tracking-tight mb-6">
-                        Simple pricing.<br />
-                        <span className="text-primary-600">
-                            Actually free.
-                        </span>
-                    </h1>
-                    <p className="text-xl text-slate-600 max-w-2xl mx-auto">
-                        No credit card required. No hidden fees. No premium tiers.
-                        Just powerful link management for everyone.
-                    </p>
-                </motion.div>
-            </section>
+            <PageHead title={<>Every feature costs <span className="text-sand">nothing.</span></>}>
+                There is one kind of account and it is free. We never ask for a card.
+            </PageHead>
 
-            {/* Pricing Cards */}
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="grid md:grid-cols-3 gap-8">
-                    {plans.map((plan, index) => (
-                        <motion.div
-                            key={plan.name}
-                            initial={{ opacity: 0, y: 20 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ delay: index * 0.1 }}
-                            className={`relative rounded-2xl ${
-                                plan.highlighted 
-                                    ? 'bg-gradient-to-b from-primary-600 to-primary-700 text-white shadow-xl shadow-primary-500/20 scale-105' 
-                                    : 'bg-white border border-slate-200 shadow-sm'
-                            } p-8`}
-                        >
-
-                            <div className={`h-12 w-12 rounded-xl flex items-center justify-center mb-6 ${
-                                plan.highlighted ? 'bg-white/20' : 'bg-slate-100'
-                            }`}>
-                                <span className={plan.highlighted ? 'text-white' : 'text-slate-600'}>
-                                    {plan.icon}
-                                </span>
-                            </div>
-
-                            <h3 className={`text-xl font-bold mb-2 ${plan.highlighted ? 'text-white' : 'text-slate-900'}`}>
-                                {plan.name}
-                            </h3>
-                            
-                            <div className="mb-4">
-                                <span className={`text-4xl font-extrabold ${plan.highlighted ? 'text-white' : 'text-slate-900'}`}>
-                                    {plan.price}
-                                </span>
-                                {plan.period && (
-                                    <span className={`text-sm ml-2 ${plan.highlighted ? 'text-primary-100' : 'text-slate-500'}`}>
-                                        {plan.period}
-                                    </span>
-                                )}
-                            </div>
-
-                            <p className={`mb-6 ${plan.highlighted ? 'text-primary-100' : 'text-slate-600'}`}>
-                                {plan.description}
-                            </p>
-
-                            <ul className="space-y-3 mb-8">
-                                {plan.features.map((feature, i) => (
-                                    <li key={i} className="flex items-start gap-3">
-                                        <Check className={`h-5 w-5 flex-shrink-0 ${
-                                            plan.highlighted ? 'text-primary-200' : 'text-emerald-500'
-                                        }`} />
-                                        <span className={plan.highlighted ? 'text-primary-50' : 'text-slate-600'}>
-                                            {feature}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
-
-                            {plan.external ? (
-                                <a
-                                    href={plan.ctaLink}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className={`block text-center py-3 px-6 rounded-xl font-semibold transition-colors ${
-                                        plan.highlighted
-                                            ? 'bg-white text-primary-700 hover:bg-primary-50'
-                                            : 'bg-slate-900 text-white hover:bg-slate-800'
-                                    }`}
-                                >
-                                    {plan.cta}
-                                </a>
-                            ) : (
-                                <Link
-                                    to={plan.ctaLink}
-                                    className={`block text-center py-3 px-6 rounded-xl font-semibold transition-colors ${
-                                        plan.highlighted
-                                            ? 'bg-white text-primary-700 hover:bg-primary-50'
-                                            : 'bg-slate-900 text-white hover:bg-slate-800'
-                                    }`}
-                                >
-                                    {plan.cta}
-                                </Link>
-                            )}
-                        </motion.div>
-                    ))}
+            <section className="page-frame grid gap-x-[7%] gap-y-14 py-14 lg:grid-cols-2 lg:py-24">
+                <div>
+                    <h2 className="section-title">Use it here</h2>
+                    <p className="mt-4 max-w-[28em] text-lg text-muted">Sign up and start. We run the server and keep it up to date.</p>
+                    <dl className="facts mt-8">
+                        <div><dt>Price</dt><dd>$0</dd></div>
+                        <div><dt>Links</dt><dd>As many as you need. One internet address can make up to 100 an hour, to stop abuse.</dd></div>
+                        <div><dt>Features</dt><dd><Link to="/features" className="underline underline-offset-4">All of them</Link>, with teams and the API.</dd></div>
+                    </dl>
+                    <Link to="/register" className="button-main mt-8">Create a free account</Link>
+                </div>
+                <div>
+                    <h2 className="section-title">Run it yourself</h2>
+                    <p className="mt-4 max-w-[28em] text-lg text-muted">The same program on your own server and your own domain.</p>
+                    <dl className="facts mt-8">
+                        <div><dt>Price</dt><dd>$0 for the program. The server is yours to pay for.</dd></div>
+                        <div><dt>Links</dt><dd>You set the limits.</dd></div>
+                        <div><dt>License</dt><dd>AGPL-3.0. Read the code, change it, and share your changes under the same license.</dd></div>
+                    </dl>
+                    <a href={GITHUB} target="_blank" rel="noreferrer" className="text-link mt-8 text-primary-600">Read the setup guide</a>
                 </div>
             </section>
 
-            {/* FAQ */}
-            <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-24">
-                <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true }}
-                    className="text-center mb-12"
-                >
-                    <h2 className="text-3xl font-bold text-slate-900 mb-4">
-                        Frequently Asked Questions
-                    </h2>
-                    <p className="text-slate-600">
-                        Still have questions? We've got answers.
-                    </p>
-                </motion.div>
-
-                <div className="space-y-6">
-                    {faqs.map((faq, index) => (
-                        <motion.div
-                            key={index}
-                            initial={{ opacity: 0, y: 20 }}
-                            whileInView={{ opacity: 1, y: 0 }}
-                            viewport={{ once: true }}
-                            transition={{ delay: index * 0.1 }}
-                            className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm"
-                        >
-                            <h3 className="text-lg font-bold text-slate-900 mb-2">{faq.q}</h3>
-                            <p className="text-slate-600">{faq.a}</p>
-                        </motion.div>
-                    ))}
+            <section className="on-dark bg-ink text-white">
+                <div className="page-frame grid gap-x-[7%] gap-y-6 border-b border-white/40 py-14 lg:grid-cols-[5fr_7fr] lg:py-24">
+                    <h2 className="section-title">How can it be free?</h2>
+                    <div className="max-w-[34em] space-y-5 text-lg lg:text-xl">
+                        <p>There are no ads, no paid plans and no sale of data. You can check in the source code what is stored and why.</p>
+                        <p>If opn.onl is useful to you, give it a star on GitHub, send a fix, or sponsor the work.</p>
+                        <p className="flex flex-wrap gap-x-7">
+                            <a href={GITHUB} target="_blank" rel="noreferrer" className="text-link text-sand">See the source code</a>
+                            <Link to="/faq" className="text-link text-sand">More questions and answers</Link>
+                        </p>
+                    </div>
                 </div>
             </section>
-
-            {/* Support CTA */}
-            <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-                <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true }}
-                    className="bg-gradient-to-r from-rose-600 to-pink-600 rounded-2xl p-8 sm:p-12 text-center text-white"
-                >
-                    <Heart className="h-12 w-12 mx-auto mb-4 fill-current" />
-                    <h2 className="text-2xl sm:text-3xl font-bold mb-4">
-                        Love opn.onl? Support the project!
-                    </h2>
-                    <p className="text-white mb-6 max-w-xl mx-auto">
-                        opn.onl is built and maintained by volunteers. If you find it useful, 
-                        consider starring us on GitHub or contributing to the project.
-                    </p>
-                    <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-                        <a
-                            href="https://github.com/ysalitrynskyi/opn.onl"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="w-full sm:w-auto bg-white text-rose-600 px-8 py-3 rounded-xl font-bold hover:bg-rose-50 transition-colors"
-                        >
-                            ⭐ Star on GitHub
-                        </a>
-                        <Link
-                            to="/contact"
-                            className="w-full sm:w-auto border-2 border-white/50 text-white px-8 py-3 rounded-xl font-bold hover:bg-white/10 transition-colors"
-                        >
-                            Get in Touch
-                        </Link>
-                    </div>
-                </motion.div>
-            </section>
-        </div>
+        </>
     );
 }
-
