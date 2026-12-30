@@ -47,9 +47,9 @@ export default {
       },
       fontFamily: {
         // Distinctive grotesque display + calm humanist body. Mono only for URLs/codes.
-        display: ['"Bricolage Grotesque"', 'Georgia', 'serif'],
-        sans: ['"Hanken Grotesk"', 'system-ui', '-apple-system', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+        display: ['"Bricolage Grotesque Variable"', 'system-ui', '-apple-system', 'sans-serif'],
+        sans: ['"Hanken Grotesk Variable"', 'system-ui', '-apple-system', 'sans-serif'],
+        mono: ['"JetBrains Mono Variable"', 'ui-monospace', 'monospace'],
       },
       letterSpacing: {
         tightest: '-0.04em',

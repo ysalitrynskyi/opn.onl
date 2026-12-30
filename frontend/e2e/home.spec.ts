@@ -65,6 +65,18 @@ test.describe('Home page', () => {
         await expect(page.getByText('A privacy-first URL shortener you actually own.')).toBeVisible();
     });
 
+    // A family name nobody registered is not an error in any browser: the page
+    // is just drawn in the fallback font.
+    test('draws the page in its own fonts', async ({ page }) => {
+        await expect
+            .poll(() =>
+                page.evaluate(() =>
+                    [...document.fonts].filter((face) => face.status === 'loaded').map((face) => face.family.replace(/"/g, '')),
+                ),
+            )
+            .toEqual(expect.arrayContaining(['Bricolage Grotesque Variable', 'Hanken Grotesk Variable']));
+    });
+
     test('shows the shortener form', async ({ page }) => {
         const input = page.getByRole('textbox', { name: 'URL to shorten' });
         await expect(input).toBeVisible();
