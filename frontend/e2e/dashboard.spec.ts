@@ -396,7 +396,10 @@ test.describe('Dashboard Page', () => {
         const link: CreatedLink = await res.json();
         expect(link.original_url).toBe(destination);
 
-        await expect(page.getByRole('link', { name: shortText(link.code), exact: true })).toBeVisible();
+        // It stands twice: ready to copy under the field, and in the list.
+        for (const place of [page.getByRole('status'), linkRow(page, link)]) {
+            await expect(place.getByRole('link', { name: shortText(link.code), exact: true })).toBeVisible();
+        }
         await expect(
             linkRow(page, link).getByRole('link', { name: destinationText(destination), exact: true }),
         ).toBeVisible();
@@ -414,9 +417,10 @@ test.describe('Dashboard Page', () => {
         await shortenButton(page).click();
         const res = await created;
         expect(res.status()).toBe(201);
-        expect((await res.json()).code).toBe(alias);
+        const link: CreatedLink = await res.json();
+        expect(link.code).toBe(alias);
 
-        await expect(page.getByRole('link', { name: shortText(alias), exact: true })).toBeVisible();
+        await expect(linkRow(page, link).getByRole('link', { name: shortText(alias), exact: true })).toBeVisible();
         // The alias is live: the backend redirects it to the destination.
         const redirect = await request.get(`${API_URL}/${alias}`, { maxRedirects: 0, headers: clientIpHeader() });
         expect(redirect.status()).toBe(307);
