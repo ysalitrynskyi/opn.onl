@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { RoutingRule } from './types';
 import { sharesConditions } from './routingRules';
@@ -156,18 +156,7 @@ export default function RoutingRulesEditor({
                         {inSplit(i) ? (
                             <label className="inline-flex items-center gap-2 font-semibold text-ink">
                                 Weight (A/B)
-                                <input
-                                    type="number"
-                                    min={1}
-                                    max={MAX_WEIGHT}
-                                    value={r.weight ?? 1}
-                                    onChange={(e) =>
-                                        update(i, {
-                                            weight: Math.min(MAX_WEIGHT, Math.max(1, parseInt(e.target.value, 10) || 1)),
-                                        })
-                                    }
-                                    className={`${field} !w-24`}
-                                />
+                                <WeightInput weight={r.weight ?? 1} onChange={(weight) => update(i, { weight })} />
                             </label>
                         ) : (
                             <span />
@@ -191,5 +180,27 @@ export default function RoutingRulesEditor({
                 <Plus className="h-5 w-5" aria-hidden="true" /> Add rule
             </button>
         </div>
+    );
+}
+
+/**
+ * Keeps the text as typed until the field is left, so it can be emptied before
+ * a new number goes in. The rule gets a valid weight all along.
+ */
+function WeightInput({ weight, onChange }: { weight: number; onChange: (weight: number) => void }) {
+    const [typed, setTyped] = useState<string | null>(null);
+    return (
+        <input
+            type="number"
+            min={1}
+            max={MAX_WEIGHT}
+            value={typed ?? weight}
+            onChange={(e) => {
+                setTyped(e.target.value);
+                onChange(Math.min(MAX_WEIGHT, Math.max(1, parseInt(e.target.value, 10) || 1)));
+            }}
+            onBlur={() => setTyped(null)}
+            className={`${field} !w-24`}
+        />
     );
 }

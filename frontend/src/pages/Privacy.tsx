@@ -1,14 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import PageHead from '../components/PageHead';
 import SEO from '../components/SEO';
+import { quietButton } from '../components/dashboard/controls';
 import { API_ENDPOINTS } from '../config/api';
+import { acceptAnalytics, analyticsConfigured, declineAnalytics, optOutMode, refusedByBrowser, useAnalyticsChoice } from '../utils/analyticsConsent';
 
 /**
  * What this deployment's operator configured for Google Analytics (GA_ID and
  * GA_CONSENT_MODE, injected into index.html at runtime). The policy text has to
- * match what actually runs: a deployment with no GA_ID genuinely loads no
- * third-party analytics and should keep saying so, and one with GA on has to
- * disclose it.
+ * match what actually runs: a deployment with no GA_ID loads no third-party
+ * analytics of its own and should keep saying so, and one with GA on has to
+ * disclose it. What Cloudflare adds to the pages at its edge cannot be seen from
+ * here, so the text names it for every site served through Cloudflare.
  *
  * `known` is false while the placeholders are still unsubstituted — during the
  * production prerender and in `npm run dev`. That snapshot is shared by every
@@ -18,8 +21,8 @@ import { API_ENDPOINTS } from '../config/api';
 function analyticsDisclosure(): { known: boolean; enabled: boolean; optOut: boolean } {
     const gaId = window.GA_ID ?? '';
     const known = !gaId.includes('%%');
-    const enabled = gaId.startsWith('G-');
-    return { known, enabled, optOut: enabled && window.GA_CONSENT_MODE === 'opt-out' };
+    const enabled = analyticsConfigured();
+    return { known, enabled, optOut: enabled && optOutMode() };
 }
 
 // The defaults of ACCOUNT_PURGE_DAYS and ANALYTICS_PII_RETENTION_DAYS. The page
@@ -158,6 +161,14 @@ export default function Privacy() {
                             </li>
                         </ul>
 
+                        <h4>Messages to Us</h4>
+                        <ul>
+                            <li>
+                                <strong>Contact messages:</strong> the name, email address, subject and message
+                                you send with the contact form. They reach us by email and are not stored in our database.
+                            </li>
+                        </ul>
+
                         <h4>Analytics Data (collected when someone opens a short link)</h4>
                         <ul>
                             <li>Click counts and timestamps</li>
@@ -220,8 +231,13 @@ export default function Privacy() {
                                 {purgeDays === null
                                     ? 'is kept until an administrator permanently removes it'
                                     : `is permanently removed ${formatDays(purgeDays)} later`}
-                                , as for a deleted account. Links you created inside an organization
-                                belong to that organization and stay with it
+                                , as for a deleted account. Links you created inside
+                                an organization with other members belong to that organization and stay with it. Links
+                                of an organization where you are the only member stop with your account
+                            </li>
+                            <li>
+                                <strong>Abuse reports:</strong> A report, with the reporter's email address if
+                                one was given, is kept with no automatic removal
                             </li>
                             <li>
                                 <strong>Per-visitor analytics identifiers:</strong> The truncated IP address
@@ -262,7 +278,12 @@ export default function Privacy() {
                             home page before signing up, it is kept there too, so it is waiting after you sign up. After a
                             day we no longer use it, and it is deleted on your next visit.
                             We do not use advertising cookies or cross-site tracking.
-                            {analytics.known && !analytics.enabled && ' We do not use third-party analytics or tracking pixels on this site.'}
+                        </p>
+                        <p>
+                            When this site is served through Cloudflare, Cloudflare may add its <strong>Web
+                            Analytics</strong> script to the pages. It measures page views and how fast pages load,
+                            and sets no cookies.
+                            {analytics.known && !analytics.enabled && ' Apart from that, we do not use third-party analytics or tracking pixels on this site.'}
                         </p>
                         {analytics.enabled && (
                             <p>
@@ -276,13 +297,14 @@ export default function Privacy() {
                                   * dropping the fact that it runs unless declined is not.
                                   */}
                                 {analytics.optOut
-                                    ? 'It runs unless you decline on the cookie banner, and stops as soon as you do; your choice is remembered on this browser.'
-                                    : 'It does not load at all until you choose Accept on the cookie banner; your choice is remembered on this browser.'}{' '}
+                                    ? 'It runs unless you decline on the cookie banner or here, and stops as soon as you do; your choice is remembered on this browser.'
+                                    : 'It does not load at all until you choose Accept on the cookie banner or here; your choice is remembered on this browser.'}{' '}
                                 We honor the Global Privacy Control browser signal
-                                {!analytics.optOut && ', as well as Do-Not-Track,'} and never load analytics
-                                when it is set.
+                                {!analytics.optOut && ', as well as Do-Not-Track,'} and never load Google
+                                Analytics when it is set.
                             </p>
                         )}
+                        {analytics.enabled && <AnalyticsChoice optOut={analytics.optOut} />}
                     </PolicySection>
 
                     <PolicySection title="Service Providers We Rely On">
@@ -291,9 +313,9 @@ export default function Privacy() {
                             providers process data on our behalf, strictly to run the service:
                         </p>
                         <ul>
-                            <li><strong>Cloudflare</strong> — network proxy, TLS and DDoS protection in front of our servers (sees connection metadata like your IP, as any network carrier does)</li>
+                            <li><strong>Cloudflare</strong> — network proxy, TLS and DDoS protection in front of our servers (sees connection metadata like your IP, as any network carrier does). When this site is served through it, it may also measure page traffic with Cloudflare Web Analytics; see Cookies above</li>
                             <li><strong>MaxMind GeoLite2</strong> — the IP-to-city database used for geographic analytics; lookups run entirely on our own servers, so your IP is never transmitted to MaxMind</li>
-                            <li><strong>Email delivery provider</strong> — sends transactional email only (verification, password reset, security notices, and reminders before a link expires, which you can turn off in Settings) to the address you registered</li>
+                            <li><strong>Email delivery provider</strong> — sends account email (verification, password reset, security notices, and reminders before a link expires, which you can turn off in Settings) to the address you registered, and carries contact form messages, with the sender's name and email address, to us</li>
                             <li><strong>Object storage (S3-compatible)</strong> — stores database backups. They are sent over an encrypted (TLS) connection and are encrypted at rest by the storage provider (Cloudflare R2 encrypts everything it stores)</li>
                             {analytics.enabled && (
                                 <li><strong>Google</strong> — Google Analytics measures page traffic on this deployment. IP anonymization is on and advertising features are off. See Cookies above for when the tag loads.</li>
@@ -317,6 +339,31 @@ export default function Privacy() {
                 </div>
             </div>
         </>
+    );
+}
+
+/** The way back from an answer given on the cookie banner, which does not return. */
+function AnalyticsChoice({ optOut }: { optOut: boolean }) {
+    const chosen = useAnalyticsChoice();
+    if (refusedByBrowser()) {
+        return <p>Your browser asks not to be tracked, so Google Analytics stays off.</p>;
+    }
+    return (
+        <div role="group" aria-label="Google Analytics">
+            <p role="status">
+                {chosen === 'denied'
+                    ? 'You have declined Google Analytics on this browser.'
+                    : chosen === 'granted'
+                        ? 'You have accepted Google Analytics on this browser.'
+                        : optOut
+                            ? 'You have not chosen yet, so Google Analytics is running.'
+                            : 'You have not chosen yet, so Google Analytics is not loaded.'}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-3">
+                <button type="button" onClick={declineAnalytics} className={quietButton}>Decline</button>
+                <button type="button" onClick={acceptAnalytics} className={quietButton}>Accept</button>
+            </div>
+        </div>
     );
 }
 

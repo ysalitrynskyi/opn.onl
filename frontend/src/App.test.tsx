@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -59,5 +59,42 @@ describe('App with site storage blocked by the browser', () => {
 
         expect(await screen.findByRole('heading', { level: 1, name: /create your account/i })).toBeInTheDocument();
         expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument();
+    });
+});
+
+describe('where a page opens', () => {
+    const scrolledTo = vi.fn();
+    beforeEach(() => {
+        scrolledTo.mockClear();
+        // jsdom has no layout, so it has no scrollIntoView either.
+        Element.prototype.scrollIntoView = function (this: Element) { scrolledTo(this.id); };
+    });
+    afterEach(() => {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    it('is the section named in the address', async () => {
+        renderAt('/privacy#data-security');
+
+        expect(await screen.findByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeInTheDocument();
+        expect(scrolledTo).toHaveBeenCalledWith('data-security');
+        expect(window.scrollTo).not.toHaveBeenCalled();
+    });
+
+    it.each(['/privacy', '/privacy#no-such-section', '/privacy#%E0%A4%A'])('is the top for %s', async (path) => {
+        renderAt(path);
+
+        expect(await screen.findByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeInTheDocument();
+        expect(scrolledTo).not.toHaveBeenCalled();
+        expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    });
+
+    it('is the top again when another page is opened', async () => {
+        const user = userEvent.setup();
+        renderAt('/privacy#data-security');
+        await user.click((await screen.findAllByRole('link', { name: /log in/i }))[0]);
+
+        expect(await screen.findByRole('heading', { level: 1, name: /sign in to opn\.onl/i })).toBeInTheDocument();
+        expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
     });
 });

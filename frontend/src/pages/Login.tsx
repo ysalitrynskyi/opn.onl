@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, CheckCircle, Fingerprint } from 'lucide-react';
-import { API_ENDPOINTS, authFetch, emailVerificationRequired, responseError } from '../config/api';
+import { AlertCircle, Fingerprint } from 'lucide-react';
+import { API_ENDPOINTS, authFetch, responseError, verificationSettings } from '../config/api';
 import SEO from '../components/SEO';
 import logger from '../utils/logger';
+import { passkeysSupported } from '../utils/passkeys';
 import { SIGN_IN_NEEDS_STORAGE, safeLocalStorage } from '../utils/storage';
 
 const label = 'mb-1.5 block text-lg font-semibold';
@@ -20,8 +21,9 @@ export default function Login() {
     const [passkeyLoading, setPasskeyLoading] = useState(false);
     const [error, setError] = useState('');
     const [needsVerification, setNeedsVerification] = useState(false);
+    const [canSendEmail, setCanSendEmail] = useState(true);
     const [resendLoading, setResendLoading] = useState(false);
-    const [resendSuccess, setResendSuccess] = useState(false);
+    const [resendAnswer, setResendAnswer] = useState('');
     const [resendError, setResendError] = useState('');
     // Shown until the server says the instance has passkeys turned off. The
     // page is prerendered with no server to ask, and an instance that has them
@@ -53,6 +55,14 @@ export default function Login() {
         return () => { cancelled = true; };
     }, []);
 
+    /** True when this instance wants the address verified, and the screen about it is up. */
+    const askToVerify = async () => {
+        const { required, canSendEmail } = await verificationSettings();
+        setCanSendEmail(canSendEmail);
+        setNeedsVerification(required);
+        return required;
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
@@ -74,10 +84,7 @@ export default function Login() {
 
             // The account is unverified. Ask them to verify only when this
             // instance requires it; a settings read that fails still does.
-            if (data.email_verified === false && await emailVerificationRequired()) {
-                setNeedsVerification(true);
-                return;
-            }
+            if (data.email_verified === false && await askToVerify()) return;
 
             navigate('/dashboard');
         } catch (err: unknown) {
@@ -89,7 +96,7 @@ export default function Login() {
 
     const handleResendVerification = async () => {
         setResendLoading(true);
-        setResendSuccess(false);
+        setResendAnswer('');
         setResendError('');
 
         try {
@@ -102,8 +109,9 @@ export default function Login() {
             });
 
             if (res.ok) {
-                setResendSuccess(true);
-                setTimeout(() => setResendSuccess(false), 5000);
+                // Also a 200 when nothing was sent, because the address is verified by now.
+                const body = await res.json().catch(() => null) as { message?: string } | null;
+                setResendAnswer(body?.message || 'Verification email sent');
             } else {
                 setResendError(await responseError(res, 'Could not resend the verification email'));
             }
@@ -185,10 +193,7 @@ export default function Login() {
             if (!safeLocalStorage.setItem('token', data.token)) throw new Error(SIGN_IN_NEEDS_STORAGE);
             safeLocalStorage.setItem('is_admin', data.is_admin ? 'true' : 'false');
 
-            if (data.email_verified === false && await emailVerificationRequired()) {
-                setNeedsVerification(true);
-                return;
-            }
+            if (data.email_verified === false && await askToVerify()) return;
 
             navigate('/dashboard');
         } catch (err: unknown) {
@@ -198,10 +203,6 @@ export default function Login() {
             setPasskeyLoading(false);
         }
     };
-
-    // Check if WebAuthn is supported
-    const isPasskeySupported = typeof window !== 'undefined' &&
-        window.PublicKeyCredential !== undefined;
 
     const seo = (
         <SEO
@@ -215,20 +216,24 @@ export default function Login() {
         return (
             <section className="page-frame min-h-[60vh] py-12 lg:py-24">
                 {seo}
-                <h1 ref={focusOnShow} tabIndex={-1} className="section-title focus:outline-none focus-visible:shadow-none">Verify your email</h1>
+                <h1 ref={focusOnShow} tabIndex={-1} className="section-title focus:outline-none focus-visible:shadow-none">{canSendEmail ? 'Verify your email' : 'Your email is not verified yet'}</h1>
                 <p className="mt-4 max-w-[34em] text-lg lg:text-xl">
-                    Open the link we sent to your inbox. Some features stay limited until you do.
+                    {canSendEmail
+                        ? 'Open the link we sent to your inbox. Some features stay limited until you do.'
+                        : 'This site cannot send email, so an administrator has to verify your account. Some features stay limited until then.'}
                 </p>
                 <button type="button" onClick={() => navigate('/dashboard')} className="button-main mt-8">
                     Continue to dashboard
                 </button>
-                <div className="mt-3">
-                    <button type="button" onClick={handleResendVerification} disabled={resendLoading || resendSuccess} className={quietButton}>
-                        {resendSuccess && <CheckCircle className="mr-2 h-5 w-5" aria-hidden="true" />}
-                        {resendLoading ? 'Sending…' : resendSuccess ? 'Email sent' : 'Resend verification email'}
-                    </button>
-                </div>
-                {resendError && <p role="alert" className="mt-2 text-lg font-semibold text-danger">{resendError}</p>}
+                {canSendEmail && (
+                    <div className="mt-3">
+                        <button type="button" onClick={handleResendVerification} disabled={resendLoading} className={quietButton}>
+                            {resendLoading ? 'Sending…' : 'Resend verification email'}
+                        </button>
+                        <p role="status" className={resendAnswer ? 'mt-2 text-lg font-semibold' : undefined}>{resendAnswer}</p>
+                        {resendError && <p role="alert" className="mt-2 text-lg font-semibold text-danger">{resendError}</p>}
+                    </div>
+                )}
             </section>
         );
     }
@@ -276,7 +281,7 @@ export default function Login() {
                     {loading ? 'Signing in…' : 'Sign in'}
                 </button>
 
-                {isPasskeySupported && passkeysEnabled && (
+                {passkeysSupported() && passkeysEnabled && (
                     <div className="border-t border-line2 pt-6">
                         <button
                             type="button"

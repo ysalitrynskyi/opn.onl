@@ -9,6 +9,7 @@ import { rulesPayload, rulesSignature, sortByPriority } from './routingRules';
 import CharCount from './CharCount';
 import { checkRow, checkbox, field, hint, label, mainButton, quietButton, textButton } from './controls';
 import DialogFrame from './DialogFrame';
+import { CATALOG_FAILED, useTeamCatalog } from './useTeamCatalog';
 import { DestinationCheckButton, DestinationStatus } from './DestinationCheck';
 import { useDestinationCheck } from './useDestinationCheck';
 import {
@@ -17,7 +18,8 @@ import {
     MAX_TITLE_CHARS,
     START_BEFORE_EXPIRY,
     burnCap,
-    burnCapHint,
+    burnLeftHint,
+    burnPromise,
     clickLimitUpdate,
     datetimeLocalToUtc,
     datetimeLocalValue,
@@ -34,8 +36,11 @@ interface EditModalProps {
     interstitialEnabled?: boolean;
     routingEnabled?: boolean;
     bioEnabled?: boolean;
+    /** Folders and tags of the open team (or the personal ones). */
     folders?: CatalogItem[];
     tags?: CatalogItem[];
+    /** The link's team, or null for a personal link, when that is not the open one. */
+    otherTeam?: number | null;
 }
 
 /**
@@ -58,9 +63,11 @@ export default function EditModal({
     interstitialEnabled = false,
     routingEnabled = false,
     bioEnabled = false,
-    folders = [],
-    tags = [],
+    folders: openFolders = [],
+    tags: openTags = [],
+    otherTeam,
 }: EditModalProps) {
+    const { folders, tags, state: catalogState } = useTeamCatalog(otherTeam, { folders: openFolders, tags: openTags });
     const [url, setUrl] = useState(link.original_url);
     const [title, setTitle] = useState(link.title ?? '');
     const [notes, setNotes] = useState(link.notes ?? '');
@@ -82,6 +89,11 @@ export default function EditModal({
     // so a link saved as burn keeps an editable cap (the server ends burn when
     // that cap is removed).
     const capLocked = burnEnabled && burnAfterReading;
+    // Turning burn off ends the stored cap with it, so a number in the field is
+    // a new limit even when it is the same number.
+    const burnEnding = burnEnabled && (link.burn_after_reading ?? false) && !burnAfterReading;
+    const keepsLimit = link.max_clicks != null && !burnEnding;
+    const opensLeft = Math.max(0, burnCap(link) - link.click_count);
     const [safeLinkInterstitial, setSafeLinkInterstitial] = useState(link.safe_link_interstitial ?? false);
     const [bioVisible, setBioVisible] = useState(link.bio_visible ?? false);
     // Kept as the link's folder id even when that folder is not in the list,
@@ -175,7 +187,7 @@ export default function EditModal({
 
         const limit = clickLimitUpdate({
             raw: maxClicks,
-            stored: link.max_clicks ?? null,
+            stored: keepsLimit ? link.max_clicks ?? null : null,
             remove: removeMaxClicks,
             burnOn: capLocked,
         });
@@ -262,11 +274,12 @@ export default function EditModal({
         <DialogFrame
             title="Edit link"
             wide
+            busy={saving}
             onClose={onClose}
             footer={(
                 <>
                     {saveError && <p role="alert" className="w-full font-medium text-danger">{saveError}</p>}
-                    <button type="button" onClick={onClose} className={quietButton}>Cancel</button>
+                    <button type="button" onClick={onClose} disabled={saving} className={quietButton}>Cancel</button>
                     <button type="button" onClick={handleSave} disabled={saving} className={mainButton}>
                         {saving ? 'Saving…' : 'Save changes'}
                     </button>
@@ -346,7 +359,11 @@ export default function EditModal({
                     </div>
                     <fieldset>
                         <legend className={label}>Tags</legend>
-                        {tags.length === 0 ? (
+                        {catalogState === 'loading' ? (
+                            <p className="text-muted">Loading…</p>
+                        ) : catalogState === 'failed' ? (
+                            <p className="text-muted">{CATALOG_FAILED}</p>
+                        ) : tags.length === 0 ? (
                             <p className="text-muted">No tags yet</p>
                         ) : (
                             <div className="flex flex-wrap gap-x-5">
@@ -467,8 +484,8 @@ export default function EditModal({
                                 inputMode="numeric"
                                 disabled={capLocked || removeMaxClicks}
                                 aria-describedby="edit-max-clicks-hint"
-                                placeholder={link.max_clicks != null ? 'Leave empty to keep the current limit' : 'No limit'}
-                                value={capLocked ? String(burnCap(link.max_clicks)) : maxClicks}
+                                placeholder={keepsLimit ? 'Leave empty to keep the current limit' : 'No limit'}
+                                value={capLocked ? String(burnCap(link)) : maxClicks}
                                 onChange={(e) => {
                                     setLimitTouched(true);
                                     setMaxClicks(e.target.value);
@@ -476,7 +493,7 @@ export default function EditModal({
                                 className={field}
                             />
                             <p id="edit-max-clicks-hint" className={hint}>
-                                {capLocked ? burnCapHint(burnCap(link.max_clicks)) : CLICK_LIMIT_HINT}
+                                {capLocked ? burnLeftHint(opensLeft) : CLICK_LIMIT_HINT}
                             </p>
                             {link.max_clicks != null && (
                                 <label className={checkRow}>
@@ -513,7 +530,7 @@ export default function EditModal({
                                 className={checkbox}
                             />
                             <span>
-                                Burn after reading — opens once, then self-destructs
+                                Burn after reading{opensLeft > 0 && ` — ${burnPromise(opensLeft, link.click_count)}, then self-destructs`}
                             </span>
                         </label>
                         {link.burned_at && (

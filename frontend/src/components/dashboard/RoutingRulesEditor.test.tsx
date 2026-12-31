@@ -109,4 +109,37 @@ describe('RoutingRulesEditor', () => {
             expect(input).toHaveAttribute('maxlength', '3');
         }
     });
+
+    it('lets the weight be emptied and typed anew', async () => {
+        const { user } = render(
+            <Harness
+                initial={[
+                    { destination_url: 'https://a.example', weight: 1 },
+                    { destination_url: 'https://b.example', weight: 4 },
+                ]}
+            />,
+        );
+        const [first] = screen.getAllByLabelText(/weight/i);
+        await user.clear(first);
+        expect(first).toHaveValue(null);
+        await user.type(first, '7');
+        expect(first).toHaveValue(7);
+
+        // The rule carries the number, not the field it was typed in.
+        await user.click(screen.getByRole('button', { name: 'Move rule 1 down' }));
+        expect(screen.getAllByLabelText(/weight/i).map(input => (input as HTMLInputElement).value)).toEqual(['4', '7']);
+    });
+
+    it('shows the weight that is saved once the field is left', async () => {
+        const { user } = render(
+            <Harness initial={[{ destination_url: 'https://a.example' }, { destination_url: 'https://b.example' }]} />,
+        );
+        const [first, second] = screen.getAllByLabelText(/weight/i);
+        await user.clear(first);
+        await user.clear(second);
+        await user.type(second, '5000');
+        await user.tab();
+        expect(first).toHaveValue(1);
+        expect(second).toHaveValue(1000);
+    });
 });

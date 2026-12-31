@@ -1,4 +1,5 @@
 import { rowAction, findRowAction } from '../test/rowMenu';
+import { act } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '../test/test-utils';
 import Dashboard from './Dashboard';
@@ -401,4 +402,38 @@ describe('Dashboard paging', () => {
         expect(listRequests()[2].get('limit')).toBe('150');
         expect(listRequests()[2].get('sort')).toBe('clicks_desc');
     });
+
+    it('does not add the next page of the old list to the list of a new folder', async () => {
+        serve(makeLinks(150));
+        const base = vi.mocked(fetch).getMockImplementation()!;
+        let answerFolder: () => void = () => {};
+        let answerMore: () => void = () => {};
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+            const url = new URL(String(input));
+            if (url.pathname === '/folders') return json([{ id: 3, name: 'Campaigns', color: null, link_count: 1 }]);
+            if (url.pathname === '/links' && url.searchParams.get('folder_id') === '3') {
+                await new Promise<void>(resolve => { answerFolder = resolve; });
+                return json([makeLink(150)], { 'X-Total-Count': '1' });
+            }
+            if (url.pathname === '/links' && url.searchParams.has('offset')) {
+                await new Promise<void>(resolve => { answerMore = resolve; });
+            }
+            return base(input, init);
+        });
+        const { user } = render(<Dashboard />);
+        await screen.findByText('Showing 100 of 150 links');
+
+        await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by folder' }), '3');
+        await waitFor(() => expect(listRequests()).toHaveLength(2));
+        await user.click(screen.getByRole('button', { name: 'Load more' }));
+        await waitFor(() => expect(listRequests()).toHaveLength(3));
+        await act(async () => answerFolder());
+        expect(await screen.findByRole('heading', { level: 1, name: '1 link' })).toBeInTheDocument();
+        await act(async () => answerMore());
+
+        await waitFor(() => expect(screen.queryByText('Loading…')).not.toBeInTheDocument());
+        expect(screen.getByRole('heading', { level: 1, name: '1 link' })).toBeInTheDocument();
+        expect(screen.queryByText('Link 0050')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    }, 20_000);
 });

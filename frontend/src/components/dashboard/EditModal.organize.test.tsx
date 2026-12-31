@@ -108,4 +108,20 @@ describe('EditModal folder and tags', () => {
         await waitFor(() => expect(onClose).toHaveBeenCalled());
         expect(onSave).toHaveBeenCalledOnce();
     });
+
+    it('stays open until a running save is answered', async () => {
+        let answer: () => void = () => {};
+        const { user, onSave, onClose } = renderModal();
+        onSave.mockImplementation(() => new Promise<void>(resolve => { answer = resolve; }));
+        await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+        await user.keyboard('{Escape}');
+        const cancel = screen.getByRole('button', { name: 'Cancel' });
+        await user.click(cancel);
+        expect(onClose).not.toHaveBeenCalled();
+        expect(cancel).toBeDisabled();
+
+        answer();
+        await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    });
 });

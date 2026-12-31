@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
-import { API_ENDPOINTS, authFetch, failureMessage } from '../config/api';
+import { API_ENDPOINTS, authFetch, failureMessage, responseError } from '../config/api';
 import SEO from '../components/SEO';
 import { quietButton } from '../components/dashboard/controls';
 import Notice from '../components/dashboard/Notice';
@@ -28,10 +28,15 @@ export default function Settings() {
     const [loading, setLoading] = useState(true);
     const [profile, setProfile] = useState<UserProfile | null>(null);
     const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
-    const [passkeys, setPasskeys] = useState<Passkey[]>([]);
-    const [apiKeys, setApiKeys] = useState<ApiKeyRow[]>([]);
+    const [passkeys, setPasskeys] = useState<Passkey[] | null>(null);
+    const [apiKeys, setApiKeys] = useState<ApiKeyRow[] | null>(null);
+    const [notLoaded, setNotLoaded] = useState<string[]>([]);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
+
+    // One result at a time: a new one takes the place of the last.
+    const showError = (text: string) => { setError(text); if (text) setSuccess(''); };
+    const showSuccess = (text: string) => { setSuccess(text); if (text) setError(''); };
 
     useEffect(() => {
         const token = safeLocalStorage.getItem('token');
@@ -54,8 +59,7 @@ export default function Settings() {
             ]);
 
             if (!profileRes.ok) {
-                const data = await profileRes.json().catch(() => null) as { error?: string } | null;
-                setError(data?.error || 'Failed to load account settings. Please try again.');
+                setError(await responseError(profileRes, 'Failed to load account settings. Please try again.'));
                 return;
             }
 
@@ -63,13 +67,13 @@ export default function Settings() {
             if (settingsRes.ok) {
                 setAppSettings(await settingsRes.json());
             }
-            if (passkeysRes.ok) {
-                const data = await passkeysRes.json();
-                setPasskeys(data.passkeys || []);
-            }
-            if (apiKeysRes.ok) {
-                setApiKeys(await apiKeysRes.json());
-            }
+            setPasskeys(passkeysRes.ok ? (await passkeysRes.json()).passkeys || [] : null);
+            setApiKeys(apiKeysRes.ok ? await apiKeysRes.json() : null);
+            setNotLoaded([
+                ...(passkeysRes.ok ? [] : ['your passkeys']),
+                ...(apiKeysRes.ok ? [] : ['your API keys']),
+                ...(settingsRes.ok ? [] : ["this site's options"]),
+            ]);
         } catch (err) {
             logger.error('Failed to fetch settings data', err);
             setError(failureMessage(err, 'Failed to load account settings. Please try again.'));
@@ -105,12 +109,12 @@ export default function Settings() {
         );
     }
 
-    const shared = { profile, appSettings, onProfile: setProfile, onError: setError, onSuccess: setSuccess };
+    const shared = { profile, appSettings, onProfile: setProfile, onError: showError, onSuccess: showSuccess };
     const parts: { id: string; name: string; content: ReactNode }[] = [
         { id: 'account', name: 'Account', content: <AccountPart {...shared} /> },
         { id: 'security', name: 'Sign-in', content: <SecurityPart {...shared} passkeys={passkeys} onReload={fetchData} /> },
         ...(appSettings?.api_keys_enabled
-            ? [{ id: 'keys', name: 'API keys', content: <ApiKeysPart initialKeys={apiKeys} onError={setError} onSuccess={setSuccess} /> }]
+            ? [{ id: 'keys', name: 'API keys', content: <ApiKeysPart apiKeys={apiKeys} onKeys={setApiKeys} onError={showError} onSuccess={showSuccess} /> }]
             : []),
         ...(appSettings?.link_in_bio_enabled
             ? [{ id: 'page', name: 'Profile page', content: <BioSettingsSection {...shared} /> }]
@@ -141,6 +145,14 @@ export default function Settings() {
                 </nav>
 
                 <div className="min-w-0">
+                    {notLoaded.length > 0 && (
+                        <div role="alert" className="mb-6">
+                            <p className="text-lg text-danger">
+                                Could not load {notLoaded.join(' and ')}. Until that works, parts of this page are missing.
+                            </p>
+                            <button type="button" onClick={fetchData} className={`${quietButton} mt-3`}>Try again</button>
+                        </div>
+                    )}
                     {error && <Notice tone="error" text={error} onDismiss={() => setError('')} />}
                     {success && <Notice tone="ok" text={success} onDismiss={() => setSuccess('')} />}
                     {parts.map(({ id, content }) => (

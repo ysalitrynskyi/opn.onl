@@ -376,7 +376,7 @@ test.describe('Dashboard Page', () => {
         const csv = (await readFile(await file.path(), 'utf8')).replace(/^\uFEFF/, '');
         const [header, ...rows] = csv.trim().split('\n');
         expect(header).toBe(
-            'ID,Code,Original URL,Short URL,Click Count,Created At,Expires At,Has Password,Notes,Folder ID,Max Clicks,Starts At',
+            'ID,Code,Original URL,Short URL,Click Count,Created At,Expires At,Has Password,Notes,Folder ID,Max Clicks,Starts At,Title,Burn After Reading,Safe Link Interstitial,Org ID,Tags',
         );
         expect(rows.find((row) => row.startsWith(`${link.id},`))).toContain(
             `${link.id},"${link.code}","${link.original_url}",`,

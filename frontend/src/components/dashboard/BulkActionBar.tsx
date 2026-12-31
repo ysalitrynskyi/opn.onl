@@ -3,9 +3,10 @@ import { CalendarClock, Clock, FolderInput, Trash2 } from 'lucide-react';
 import { pluralize } from '../../utils/plural';
 import { localIsoDate } from '../../utils/localIsoDate';
 import { endOfLocalDayIso } from './bulkActions';
-import { checkbox, dangerButton, field, label, mainButton, quietButton } from './controls';
+import { checkbox, dangerButton, field, hint, label, mainButton, quietButton } from './controls';
 import DialogFrame from './DialogFrame';
 import type { CatalogItem } from './linkScope';
+import { CATALOG_FAILED, useTeamCatalog } from './useTeamCatalog';
 
 interface BulkActionBarProps {
     count: number;
@@ -17,6 +18,11 @@ interface BulkActionBarProps {
     /** `null` clears the folder (`remove_folder`). A number files the links there. */
     onMoveToFolder: (folderId: number | null) => Promise<boolean>;
     folders?: CatalogItem[];
+    /**
+     * Whose folders the selected links can go into when that is not the open
+     * team: one team (null: personal), or 'mixed' when they have none in common.
+     */
+    otherTeam?: number | null | 'mixed';
 }
 
 type BulkDialog = 'delete' | 'expiry' | 'move';
@@ -34,6 +40,7 @@ export default function BulkActionBar({
     onRemoveExpiry,
     onMoveToFolder,
     folders = [],
+    otherTeam,
 }: BulkActionBarProps) {
     const [dialog, setDialog] = useState<BulkDialog | null>(null);
     const alive = useRef(true);
@@ -103,6 +110,7 @@ export default function BulkActionBar({
             {dialog === 'move' && (
                 <MoveFolderDialog
                     folders={folders}
+                    otherTeam={otherTeam}
                     busy={busy}
                     onCancel={() => setDialog(null)}
                     onConfirm={(folderId) => { void run(() => onMoveToFolder(folderId)); }}
@@ -217,17 +225,21 @@ function SetExpiryDialog({
 }
 
 function MoveFolderDialog({
-    folders,
+    folders: openFolders,
+    otherTeam,
     busy,
     onCancel,
     onConfirm,
 }: {
     folders: CatalogItem[];
+    otherTeam?: number | null | 'mixed';
     busy: boolean;
     onCancel: () => void;
     onConfirm: (folderId: number | null) => void;
 }) {
     const [choice, setChoice] = useState('');
+    const mixed = otherTeam === 'mixed';
+    const { folders, state } = useTeamCatalog(mixed ? undefined : otherTeam, { folders: mixed ? [] : openFolders, tags: [] });
     return (
         <DialogFrame title="Move to folder" busy={busy} onClose={onCancel}>
             <label htmlFor="bulk-folder" className={label}>
@@ -244,6 +256,9 @@ function MoveFolderDialog({
                     <option key={folder.id} value={String(folder.id)}>{folder.name}</option>
                 ))}
             </select>
+            {mixed && <p className={hint}>These links belong to different teams, and a folder belongs to one. Select the links of one team to file them.</p>}
+            {state === 'loading' && <p className={hint}>Loading folders…</p>}
+            {state === 'failed' && <p className={hint}>{CATALOG_FAILED}</p>}
             <div className="mt-6 flex flex-wrap justify-end gap-2">
                 <button type="button" onClick={onCancel} disabled={busy} className={quietButton}>Cancel</button>
                 <button

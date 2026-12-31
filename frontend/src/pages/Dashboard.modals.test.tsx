@@ -184,6 +184,49 @@ describe('Dashboard bulk import', () => {
         expect(within(reopened).queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    it('keeps and names a line that is no web address, and adds a missing https://', async () => {
+        serve(urls => ({ links: urls.map((_, id) => ({ id })), errors: [] }));
+        const { user, dialog } = await openAndPaste(['https://a.example/1', 'not a url', 'example.org/page']);
+        expect(within(dialog).getByText('2 valid URLs')).toBeInTheDocument();
+
+        await user.click(within(dialog).getByRole('button', { name: /import all/i }));
+
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent(/^Created 2 links\. 1 failed\./);
+        expect(bulkRequests()).toEqual([['https://a.example/1', 'https://example.org/page']]);
+        expect(within(dialog).getByRole('textbox')).toHaveValue('not a url');
+        expect(within(dialog).getByRole('listitem')).toHaveTextContent('not a url This is not a web address.');
+    });
+
+    it('sends nothing when no line is a web address, and says which are not', async () => {
+        serve();
+        const { user, dialog } = await openAndPaste(['not a url', 'ftp://b.example/file']);
+        await user.click(within(dialog).getByRole('button', { name: /import all/i }));
+
+        expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
+        expect(within(dialog).getByRole('textbox')).toHaveValue('not a url\nftp://b.example/file');
+        expect(bulkRequests()).toEqual([]);
+    });
+
+    it('stays open until a running import is answered', async () => {
+        serve(partlyDone);
+        const base = vi.mocked(fetch).getMockImplementation()!;
+        let answer: () => void = () => {};
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+            if (new URL(String(input)).pathname === '/links/bulk') await new Promise<void>(resolve => { answer = resolve; });
+            return base(input, init);
+        });
+        const { user, dialog } = await openAndPaste(pasted);
+        await user.click(within(dialog).getByRole('button', { name: /import all/i }));
+
+        await user.keyboard('{Escape}');
+        expect(dialog).toBeInTheDocument();
+        expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+        answer();
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent('4 failed.');
+        expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    });
+
     it('shows a refusal of the whole request inside the modal', async () => {
         serve(() => ({ status: 403, body: { links: [], errors: ['Please verify your email address before creating links'] } }));
         const { user, dialog } = await openAndPaste(pasted.slice(0, 1));

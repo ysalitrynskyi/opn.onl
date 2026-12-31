@@ -390,7 +390,7 @@ export default function BioSettingsSection<T extends BioCarrier>({
                             className={field}
                         />
                     </div>
-                    <p id="bio-avatar-hint" className={hint}>An http or https image. Leave blank to remove it. The preview uses your public page.</p>
+                    <p id="bio-avatar-hint" className={hint}>An http or https image of up to 2 MB. Leave blank to remove it. The preview uses your public page.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                     <button type="submit" disabled={savingBio} className={mainButton}>
@@ -420,7 +420,7 @@ export default function BioSettingsSection<T extends BioCarrier>({
                         {bioLinks.length === 0
                             ? 'No links on your bio page yet. Turn on “Show this link on my bio page” in a link’s edit dialog.'
                             : `${bioLinks.length} ${pluralize(bioLinks.length, 'link')} on your page. Leave a label blank to use the link’s title.`}
-                        {orgLinkCount > 0 && ` ${orgLinkCount} ${pluralize(orgLinkCount, 'organization link')} ${pluralize(orgLinkCount, 'stays', 'stay')} at the end of the page and ${pluralize(orgLinkCount, 'is', 'are')} not part of this order.`}
+                        {orgLinkCount > 0 && ` ${orgLinkCount} ${pluralize(orgLinkCount, 'organization link is', 'organization links are')} on your page too and ${pluralize(orgLinkCount, 'is', 'are')} not part of this order.`}
                         {!bioOrderFits(bioLinks.length) && ` Reordering is available for up to ${MAX_BIO_ORDER} links. Hide one to rearrange them.`}
                     </p>
                 )}

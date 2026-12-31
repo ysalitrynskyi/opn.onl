@@ -90,8 +90,9 @@ describe('Analytics Page', () => {
 
     describe('Initial Load', () => {
         it('shows loading state initially', () => {
+            global.fetch = vi.fn().mockReturnValue(new Promise(() => {}));
             render(<Analytics />);
-            // Should show loading indicator or skeleton
+            expect(screen.getByRole('status', { name: 'Loading analytics' })).toBeInTheDocument();
         });
 
         it('fetches analytics data on mount', async () => {
@@ -104,39 +105,25 @@ describe('Analytics Page', () => {
 
         it('displays analytics after loading', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                expect(screen.getByText(/abc123/i) || screen.getByText(/1,234|1234/)).toBeDefined();
-            });
+
+            expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/\/abc123$/);
+            expect(screen.queryByRole('status', { name: 'Loading analytics' })).not.toBeInTheDocument();
         });
     });
 
     describe('Stats Display', () => {
         it('displays total clicks', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                const totalClicks = screen.queryByText('1,234') || screen.queryByText('1234');
-                expect(totalClicks).toBeDefined();
-            });
+
+            expect((await screen.findByText('clicks in the last 30 days')).parentElement).toHaveTextContent(/^1,234/);
         });
 
         it('displays unique visitors', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                const visitors = screen.queryByText('890') || screen.queryByText(/unique/i);
-                expect(visitors).toBeDefined();
-            });
+
+            expect((await screen.findByText('Unique visitors', { selector: 'dt' })).nextElementSibling).toHaveTextContent(/^890$/);
         });
 
-        it('displays link code', async () => {
-            render(<Analytics />);
-            
-            await waitFor(() => {
-                expect(screen.queryByText(/abc123/)).toBeDefined();
-            });
-        });
     });
 
     describe('Charts', () => {
@@ -196,64 +183,48 @@ describe('Analytics Page', () => {
     describe('Data Tables', () => {
         it('displays country statistics', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                const countrySection = screen.queryByText(/countries/i) || 
-                                      screen.queryByText(/United States/);
-                expect(countrySection).toBeDefined();
-            });
+
+            const [, first] = within(await screen.findByRole('table', { name: 'Top countries' })).getAllByRole('row');
+            expect(first).toHaveTextContent(/^United States500/);
         });
 
         it('displays device statistics', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                const deviceSection = screen.queryByText(/devices/i) || 
-                                     screen.queryByText(/Desktop|Mobile/);
-                expect(deviceSection).toBeDefined();
-            });
+
+            const [, first] = within(await screen.findByRole('table', { name: 'Devices' })).getAllByRole('row');
+            expect(first).toHaveTextContent(/^Desktop600/);
         });
 
         it('displays browser statistics', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                const browserSection = screen.queryByText(/browsers/i) || 
-                                      screen.queryByText(/Chrome|Safari/);
-                expect(browserSection).toBeDefined();
-            });
+
+            const [, first] = within(await screen.findByRole('table', { name: 'Browsers' })).getAllByRole('row');
+            expect(first).toHaveTextContent(/^Chrome700/);
         });
 
         it('displays referer statistics', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                const refererSection = screen.queryByText(/referrers?/i) || 
-                                      screen.queryByText(/Google|Direct/);
-                expect(refererSection).toBeDefined();
-            });
+
+            const [, first] = within(await screen.findByRole('table', { name: 'Top referrers' })).getAllByRole('row');
+            expect(first).toHaveTextContent(/^Google400/);
         });
     });
 
     describe('Recent Clicks', () => {
         it('displays recent clicks table', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                const recentSection = screen.queryByText(/recent/i);
-                expect(recentSection).toBeDefined();
-            });
+
+            const [, first] = within(await screen.findByRole('table', { name: 'Recent clicks' })).getAllByRole('row');
+            expect(first).toHaveTextContent('New York, United States');
+            expect(first).toHaveTextContent('Chrome / Windows');
         });
     });
 
     describe('Time Range Filter', () => {
         it('has time range selector', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                const selector = screen.queryByRole('combobox') || 
-                                screen.queryByText(/7 days|30 days/i);
-            });
+
+            expect(await screen.findByRole('combobox', { name: 'Time range' })).toHaveDisplayValue('Last 30 days');
         });
 
         it('refetches with the new range when the selector changes', async () => {
@@ -369,12 +340,8 @@ describe('Analytics Page', () => {
     describe('Navigation', () => {
         it('has back to dashboard link', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                const backLink = screen.queryByText(/back/i) || 
-                                screen.queryByRole('link', { name: /dashboard/i });
-                expect(backLink).toBeDefined();
-            });
+
+            expect(await screen.findByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/dashboard');
         });
     });
 
@@ -451,15 +418,12 @@ describe('Analytics Page', () => {
             expect(screen.queryByText('Link not found.')).not.toBeInTheDocument();
         });
 
-        it('redirects to login on 401', async () => {
-            global.fetch = vi.fn().mockResolvedValue({
-                ok: false,
-                status: 401,
-            });
-
+        it('goes to the login page, and asks for nothing, without a session', async () => {
+            localStorage.removeItem('token');
             render(<Analytics />);
-            
-            // Should redirect to login
+
+            await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/login'));
+            expect(global.fetch).not.toHaveBeenCalled();
         });
     });
 
@@ -477,22 +441,18 @@ describe('Analytics Page', () => {
             });
 
             render(<Analytics />);
-            
-            await waitFor(() => {
-                const emptyState = screen.queryByText(/no clicks/i) || 
-                                  screen.queryByText(/share your link/i);
-            });
+
+            expect(await screen.findByRole('heading', { name: 'No clicks in the last 30 days' })).toBeInTheDocument();
+            expect(screen.queryByRole('table')).not.toBeInTheDocument();
         });
     });
 
     describe('Refresh', () => {
-        it('has refresh button', async () => {
-            render(<Analytics />);
-            
-            await waitFor(() => {
-                const refreshButton = screen.queryByRole('button', { name: /refresh/i }) ||
-                                     screen.queryByLabelText(/refresh/i);
-            });
+        it('asks for the figures again on Refresh', async () => {
+            const { user } = render(<Analytics />);
+
+            await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+            expect(global.fetch).toHaveBeenCalledTimes(2);
         });
     });
 
@@ -541,6 +501,56 @@ describe('Analytics Page', () => {
             expect(screen.getByRole('status')).toHaveTextContent('the big number counts every one');
             expect(fact('Unique visitors')).toHaveTextContent('9,000');
             expect(fact('Unique visitors')).toHaveTextContent('Among the most recent 50,000 clicks');
+        });
+
+        describe('and the short periods beside it', () => {
+            beforeEach(() => {
+                vi.useFakeTimers({ toFake: ['Date'] });
+                vi.setSystemTime(new Date('2026-09-17T18:00:00.000Z'));
+            });
+            afterEach(() => {
+                vi.useRealTimers();
+            });
+
+            const week = (first: string) => ({
+                ...sampledStats,
+                total_clicks: 80000,
+                clicks_by_day: [{ date: first, count: 20000 }, { date: '2026-09-17', count: 30000 }],
+            });
+
+            it('counts every click of the last 7 days when that is the period', async () => {
+                respondWith(week('2026-09-15'));
+                const { user } = render(<Analytics />);
+                await user.selectOptions(await screen.findByLabelText('Time range'), '7');
+
+                await waitFor(() => expect(fact('Last 7 days').querySelector('dd')).toHaveTextContent(/^80,000$/));
+            });
+
+            it('says so when the sample does not reach back 7 days', async () => {
+                respondWith(week('2026-09-15'));
+                render(<Analytics />);
+
+                await screen.findByText('Based on the most recent 50,000 clicks');
+                expect(fact('Last 7 days')).toHaveTextContent('50,000Among the most recent 50,000 clicks');
+                // Today lies inside the sample.
+                expect(fact('Today').querySelector('dd')).toHaveTextContent(/^30,000UTC day$/);
+            });
+
+            it('says so for today when the sample starts today', async () => {
+                respondWith({ ...week('2026-09-17'), clicks_by_day: [{ date: '2026-09-17', count: 50000 }] });
+                render(<Analytics />);
+
+                await screen.findByText('Based on the most recent 50,000 clicks');
+                expect(fact('Today')).toHaveTextContent('UTC day. Among the most recent 50,000 clicks');
+            });
+
+            it('adds no note when the sample reaches back further', async () => {
+                respondWith(week('2026-09-10'));
+                render(<Analytics />);
+
+                await screen.findByText('Based on the most recent 50,000 clicks');
+                expect(fact('Last 7 days').querySelector('dd')).toHaveTextContent(/^30,000$/);
+            });
         });
 
         it('shows no notice or note when the whole period was analysed', async () => {

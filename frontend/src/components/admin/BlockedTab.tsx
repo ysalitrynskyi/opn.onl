@@ -52,8 +52,8 @@ const KINDS: Kind[] = [
         one: API_ENDPOINTS.adminBlockedDomain,
         name: 'Domain',
         unblockLabel: (value) => `Unblock ${value}`,
-        afterUnblock: 'Domain unblocked. Links deleted by the block stay deleted: restore them under Links.',
-        confirmLine: 'The existing links are deleted. Unblocking later does not bring them back: each has to be restored by hand.',
+        afterUnblock: 'Domain unblocked. Links deleted by the block stay deleted: restore them under Links before they are permanently removed.',
+        confirmLine: 'The existing links are deleted. Unblocking later does not bring them back: each has to be restored by hand, before it is permanently removed.',
     },
     {
         title: 'Block an email domain',
@@ -187,8 +187,6 @@ function BlockSection({ kind, entries, failed, reload, tools }: { kind: Kind; en
                                     <p className="flex flex-wrap gap-x-4 text-[0.95rem] text-muted">
                                         {entry.reason && <span>{entry.reason}</span>}
                                         <span>blocked {formatDate(entry.created_at)}</span>
-                                        {typeof entry.affected_links === 'number' && <span>{entry.affected_links.toLocaleString()} {pluralize(entry.affected_links, 'link')} affected</span>}
-                                        {typeof entry.affected_users === 'number' && <span>{entry.affected_users.toLocaleString()} {pluralize(entry.affected_users, 'account')} disabled</span>}
                                     </p>
                                 </div>
                                 <button

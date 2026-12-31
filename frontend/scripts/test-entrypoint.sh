@@ -86,6 +86,19 @@ assert_no_placeholders "$root"
 assert_global "$root/index.html" GA_ID ""
 assert_global "$root/index.html" GA_CONSENT_MODE opt-in
 
+echo "case: the example .env, copied as it is, leaves analytics off"
+root="$(make_root template)"
+template="$(dirname "$ENTRYPOINT")/../.env.example"
+template_id="$(sed -n 's/^GA_ID=//p' "$template")"
+HTML_ROOT="$root" GA_ID="$template_id" sh "$ENTRYPOINT" true > /dev/null
+assert_global "$root/index.html" GA_ID ""
+
+echo "case: the placeholder ID of older example files is not an ID"
+root="$(make_root placeholder)"
+HTML_ROOT="$root" GA_ID=G-XXXXXXXXXX sh "$ENTRYPOINT" true > /dev/null
+assert_no_placeholders "$root"
+assert_global "$root/index.html" GA_ID ""
+
 if [ "$failures" -ne 0 ]; then
     echo "$failures check(s) failed"
     exit 1

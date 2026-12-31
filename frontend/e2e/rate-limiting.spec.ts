@@ -222,8 +222,8 @@ test.describe('per-second gate', () => {
 
     test('short-link visits are exempt, even for a code that starts with "auth"', async ({ request }) => {
         // The middleware once classified routes by a path heuristic and filed
-        // codes like this under the API or sign-in buckets. Twelve rapid visits
-        // would trip either the 10-per-second gate or the 10-per-minute
+        // codes like this under the API or sign-in buckets. 25 rapid visits
+        // would trip either the 20-per-second gate or the 10-per-minute
         // sign-in budget; redirects get 100 per second instead.
         const owner = await createUser(request);
         const alias = `auth-sale-${randomUUID().slice(0, 8)}`;
@@ -231,7 +231,7 @@ test.describe('per-second gate', () => {
         const visitor = freshClientIp();
 
         const responses = await Promise.all(
-            Array.from({ length: 12 }, () =>
+            Array.from({ length: 25 }, () =>
                 request.get(`${API_URL}/${alias}`, { headers: asClient(visitor), maxRedirects: 0 }),
             ),
         );

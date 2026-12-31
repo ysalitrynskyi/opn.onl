@@ -87,7 +87,7 @@ export default function LinksTab({ tools }: { tools: AdminTools }) {
 
     const remove = (link: AdminLink) => confirm({
         title: `Delete link /${link.code}?`,
-        lines: ['It stops redirecting immediately.', 'You can restore it later: show deleted links and choose Restore.'],
+        lines: ['It stops redirecting immediately.', 'You can restore it until it is permanently removed: show deleted links and choose Restore.'],
         action: 'Delete link',
         onConfirm: () => run(() => authFetch(API_ENDPOINTS.adminLink(link.id), { method: 'DELETE' }), 'Link deleted', list.load),
     });
@@ -102,7 +102,7 @@ export default function LinksTab({ tools }: { tools: AdminTools }) {
         title: `Block ${hostOf(link.original_url)} and delete /${link.code}?`,
         lines: [
             'All existing and future links to this host stop working.',
-            'Unblocking the domain later does not bring the deleted links back: each has to be restored by hand.',
+            'Unblocking the domain later does not bring the deleted links back: each has to be restored by hand, before it is permanently removed.',
         ],
         action: 'Block domain',
         onConfirm: () => run(
@@ -132,7 +132,7 @@ export default function LinksTab({ tools }: { tools: AdminTools }) {
 
     const bulkDelete = () => confirm({
         title: `Delete ${selected.size} selected ${pluralize(selected.size, 'link')}?`,
-        lines: ['They stop redirecting immediately.', 'You can restore them later from the deleted links.'],
+        lines: ['They stop redirecting immediately.', 'You can restore them from the deleted links until they are permanently removed.'],
         action: `Delete ${selected.size} ${pluralize(selected.size, 'link')}`,
         onConfirm: () => bulk(API_ENDPOINTS.adminLinksBulkDelete, 'Deleted'),
     });

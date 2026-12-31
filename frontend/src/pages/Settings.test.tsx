@@ -54,7 +54,9 @@ describe('Settings Page', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         localStorage.setItem('token', mockToken);
-        
+        // jsdom has no passkeys; the browsers this page is for do.
+        Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: class {} });
+
         // Mock fetch for different endpoints
         global.fetch = vi.fn((url: string) => {
             if (url.includes('/auth/me')) {
@@ -130,73 +132,7 @@ describe('Settings Page', () => {
             render(<Settings />);
             
             await waitFor(() => {
-                expect(screen.getByText('1,234') || screen.getByText('1234')).toBeDefined();
-            });
-        });
-
-        it('has edit profile button', async () => {
-            render(<Settings />);
-            
-            await waitFor(() => {
-                const editButton = screen.queryByRole('button', { name: /edit/i }) ||
-                                  screen.queryByLabelText(/edit/i);
-            });
-        });
-    });
-
-    describe('Profile Editing', () => {
-        it('shows profile form when edit is clicked', async () => {
-            render(<Settings />);
-            
-            await waitFor(() => {
-                const editButton = screen.queryByRole('button', { name: /edit/i });
-                if (editButton) {
-                    fireEvent.click(editButton);
-                }
-            });
-        });
-
-        it('can update display name', async () => {
-            render(<Settings />);
-            
-            await waitFor(async () => {
-                const editButton = screen.queryByRole('button', { name: /edit/i });
-                if (editButton) {
-                    fireEvent.click(editButton);
-                    
-                    const nameInput = screen.queryByLabelText(/display name/i) ||
-                                     screen.queryByPlaceholderText(/name/i);
-                    if (nameInput) {
-                        fireEvent.change(nameInput, { target: { value: 'New Name' } });
-                    }
-                }
-            });
-        });
-    });
-
-    describe('Email Verification', () => {
-        it('shows resend verification button if not verified', async () => {
-            global.fetch = vi.fn((url: string) => {
-                if (url.includes('/auth/me')) {
-                    return Promise.resolve({
-                        ok: true,
-                        json: () => Promise.resolve({
-                            ...mockUserProfile,
-                            email_verified: false,
-                        }),
-                    });
-                }
-                return Promise.resolve({
-                    ok: true,
-                    json: () => Promise.resolve({}),
-                });
-            }) as any;
-
-            render(<Settings />);
-            
-            await waitFor(() => {
-                const resendButton = screen.queryByText(/resend/i) ||
-                                    screen.queryByRole('button', { name: /resend/i });
+                expect(screen.getByText(/^1,?234$/)).toBeInTheDocument();
             });
         });
     });
@@ -279,29 +215,23 @@ describe('Settings Page', () => {
     });
 
     describe('Passkeys Section', () => {
-        it('displays passkeys section when enabled', async () => {
-            render(<Settings />, { route: '/settings?part=security' });
-            
-            await waitFor(() => {
-                const passkeysSection = screen.queryByText(/passkeys/i);
-                expect(passkeysSection).toBeDefined();
-            });
-        });
-
         it('displays registered passkeys', async () => {
             render(<Settings />, { route: '/settings?part=security' });
-            
-            await waitFor(() => {
-                expect(screen.queryByText('MacBook Pro')).toBeDefined();
-            });
+
+            expect(await screen.findByRole('heading', { name: 'Passkeys' })).toBeInTheDocument();
+            expect(screen.getByText('MacBook Pro')).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Add passkey' })).toBeEnabled();
         });
 
-        it('has add passkey button', async () => {
+        it('has no passkeys section when the instance has them switched off', async () => {
+            const baseFetch = global.fetch as any;
+            global.fetch = vi.fn((url: string) => url.includes('/auth/settings')
+                ? Promise.resolve({ ok: true, json: () => Promise.resolve({ ...mockAppSettings, passkeys_enabled: false }) })
+                : baseFetch(url)) as any;
             render(<Settings />, { route: '/settings?part=security' });
-            
-            await waitFor(() => {
-                const addButton = screen.queryByRole('button', { name: /add passkey/i });
-            });
+
+            expect(await screen.findByRole('heading', { name: 'Password' })).toBeInTheDocument();
+            expect(screen.queryByRole('heading', { name: 'Passkeys' })).not.toBeInTheDocument();
         });
 
         it('starts passkey registration without decoding the JWT payload', async () => {
@@ -349,155 +279,53 @@ describe('Settings Page', () => {
             });
             expect(screen.queryByText(/invalid character/i)).not.toBeInTheDocument();
         });
-
-        it('can delete passkey', async () => {
-            render(<Settings />, { route: '/settings?part=security' });
-            
-            await waitFor(() => {
-                const deleteButton = screen.queryByRole('button', { name: /delete/i });
-            });
-        });
-
-        it('can rename passkey', async () => {
-            render(<Settings />, { route: '/settings?part=security' });
-            
-            await waitFor(() => {
-                const renameButton = screen.queryByRole('button', { name: /rename/i }) ||
-                                    screen.queryByLabelText(/rename/i);
-            });
-        });
-    });
-
-    describe('Security Section', () => {
-        it('displays security section', async () => {
-            render(<Settings />, { route: '/settings?part=security' });
-            
-            await waitFor(() => {
-                expect(screen.queryByText(/security/i)).toBeDefined();
-            });
-        });
-
-        it('has change password option', async () => {
-            render(<Settings />, { route: '/settings?part=security' });
-            
-            await waitFor(() => {
-                expect(screen.queryByText(/change password/i)).toBeDefined();
-            });
-        });
     });
 
     describe('Change Password', () => {
-        it('shows password form when clicked', async () => {
-            render(<Settings />, { route: '/settings?part=security' });
-            
-            await waitFor(async () => {
-                const changePasswordBtn = screen.queryByText(/change password/i);
-                if (changePasswordBtn) {
-                    fireEvent.click(changePasswordBtn);
-                }
-            });
-        });
+        async function submit(password: string, confirmation: string) {
+            const { user } = render(<Settings />, { route: '/settings?part=security' });
+            await user.click(await screen.findByRole('button', { name: 'Change password' }));
+            await user.type(screen.getByLabelText('Current password'), 'old password');
+            await user.type(screen.getByLabelText('New password'), password);
+            await user.type(screen.getByLabelText('Confirm new password'), confirmation);
+            // Past the browser's own check of the length, which jsdom also makes.
+            fireEvent.submit(screen.getByLabelText('New password').closest('form')!);
+        }
 
-        it('validates password length', async () => {
-            render(<Settings />, { route: '/settings?part=security' });
-            
-            await waitFor(async () => {
-                const changePasswordBtn = screen.queryByText(/change password/i);
-                if (changePasswordBtn) {
-                    fireEvent.click(changePasswordBtn);
-                    
-                    const newPasswordInput = screen.queryByPlaceholderText(/new password/i);
-                    if (newPasswordInput) {
-                        fireEvent.change(newPasswordInput, { target: { value: 'short' } });
-                        
-                        const submitBtn = screen.queryByRole('button', { name: /update/i });
-                        if (submitBtn) {
-                            fireEvent.click(submitBtn);
-                        }
-                    }
-                }
-            });
-        });
+        it.each([
+            ['a short password', 'short', 'short', 'Password must be at least 8 characters'],
+            ['two that differ', 'new password', 'other password', 'Passwords do not match'],
+        ])('refuses %s without asking the server', async (_what, password, confirmation, text) => {
+            await submit(password, confirmation);
 
-        it('validates password confirmation', async () => {
-            render(<Settings />, { route: '/settings?part=security' });
-            
-            // Test that passwords must match
+            expect(await screen.findByRole('alert')).toHaveTextContent(text);
+            expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining('/auth/change-password'), expect.anything());
         });
     });
 
     describe('Data Export', () => {
-        it('has export data option', async () => {
-            render(<Settings />, { route: '/settings?part=data' });
-            
-            await waitFor(() => {
-                expect(screen.queryByText(/export/i)).toBeDefined();
-            });
-        });
+        it('exports the links as CSV', async () => {
+            const { user } = render(<Settings />, { route: '/settings?part=data' });
+            await user.click(await screen.findByRole('button', { name: 'Export all links (CSV)' }));
 
-        it('can export links as CSV', async () => {
-            render(<Settings />, { route: '/settings?part=data' });
-            
-            await waitFor(async () => {
-                const exportBtn = screen.queryByText(/export.*csv/i) ||
-                                 screen.queryByRole('button', { name: /export/i });
-                if (exportBtn) {
-                    fireEvent.click(exportBtn);
-                }
-            });
+            expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('/links/export'), expect.anything());
         });
     });
 
     describe('Delete Account', () => {
-        it('shows delete account option when enabled', async () => {
+        it('is not offered when the instance has it switched off', async () => {
+            const baseFetch = global.fetch as any;
+            global.fetch = vi.fn((url: string) => url.includes('/auth/settings')
+                ? Promise.resolve({ ok: true, json: () => Promise.resolve({ ...mockAppSettings, account_deletion_enabled: false }) })
+                : baseFetch(url)) as any;
             render(<Settings />, { route: '/settings?part=data' });
-            
-            await waitFor(() => {
-                const deleteSection = screen.queryByText(/danger zone|delete account/i);
-            });
-        });
 
-        it('requires password confirmation to delete', async () => {
-            render(<Settings />, { route: '/settings?part=data' });
-            
-            await waitFor(async () => {
-                const deleteBtn = screen.queryByText(/delete.*account/i);
-                if (deleteBtn) {
-                    fireEvent.click(deleteBtn);
-                    
-                    const passwordInput = screen.queryByPlaceholderText(/password/i);
-                    expect(passwordInput).toBeDefined();
-                }
-            });
-        });
-
-        it('shows warning before deletion', async () => {
-            render(<Settings />, { route: '/settings?part=data' });
-            
-            await waitFor(async () => {
-                const deleteBtn = screen.queryByText(/delete.*account/i);
-                if (deleteBtn) {
-                    fireEvent.click(deleteBtn);
-                    
-                    const warning = screen.queryByText(/cannot be undone/i);
-                }
-            });
+            expect(await screen.findByRole('heading', { name: 'Export' })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Delete account' })).not.toBeInTheDocument();
         });
     });
 
     describe('Error Handling', () => {
-        it('displays error messages', async () => {
-            global.fetch = vi.fn().mockResolvedValue({
-                ok: false,
-                status: 500,
-                json: () => Promise.resolve({ error: 'Server error' }),
-            });
-
-            render(<Settings />);
-            
-            // Should handle error gracefully
-        });
-
         it('shows a retryable error instead of an empty profile when /auth/me fails', async () => {
             global.fetch = vi.fn((url: string) => {
                 if (url.includes('/auth/me')) {
@@ -553,12 +381,6 @@ describe('Settings Page', () => {
             expect(await screen.findByRole('alert')).toHaveTextContent(/failed to load account settings/i);
             expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
             expect(screen.queryByText('Total links')).not.toBeInTheDocument();
-        });
-
-        it('displays success messages', async () => {
-            render(<Settings />);
-            
-            // After successful update, should show success message
         });
     });
 
@@ -909,5 +731,3 @@ describe('Settings Page', () => {
         });
     });
 });
-
-

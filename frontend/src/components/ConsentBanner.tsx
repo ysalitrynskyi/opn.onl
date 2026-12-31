@@ -1,57 +1,15 @@
-import { useEffect, useState } from 'react';
-import { safeLocalStorage } from '../utils/storage';
+import { useEffect } from 'react';
+import {
+    acceptAnalytics,
+    analyticsConfigured,
+    currentChoice,
+    declineAnalytics,
+    optOutMode,
+    refusedByBrowser,
+    useAnalyticsChoice,
+} from '../utils/analyticsConsent';
 
-// GA_ID and GA_CONSENT_MODE are injected into index.html at runtime; loadAnalytics
-// and disableAnalytics are defined there and do the actual gtag work. This
-// component only decides *whether* to call them.
-declare global {
-    interface Window {
-        GA_ID?: string;
-        GA_CONSENT_MODE?: string;
-        loadAnalytics?: () => void;
-        disableAnalytics?: () => void;
-    }
-}
-
-const CONSENT_KEY = 'analytics_consent';
 const choice = 'min-h-11 flex-1 rounded-lg border-2 border-ink px-5 font-bold hover:bg-primary-50 sm:flex-none';
-
-/** Analytics is only relevant when an operator has configured a GA measurement id. */
-function analyticsConfigured(): boolean {
-    return (window.GA_ID || '').startsWith('G-');
-}
-
-/**
- * Opt-out deployments (GA_CONSENT_MODE=opt-out) collect from the first second
- * and stop only on an explicit Decline. Anything else is the opt-in default,
- * where nothing loads before an explicit Accept.
- */
-function optOutMode(): boolean {
-    return window.GA_CONSENT_MODE === 'opt-out';
-}
-
-/** Global Privacy Control — a legally recognized opt-out; honored in both modes. */
-function globalPrivacyControl(): boolean {
-    const nav = navigator as unknown as { globalPrivacyControl?: boolean };
-    return nav.globalPrivacyControl === true;
-}
-
-/** Do-Not-Track — honored in opt-in mode only (deprecated, and not an explicit choice). */
-function doNotTrack(): boolean {
-    const nav = navigator as unknown as { doNotTrack?: string; msDoNotTrack?: string };
-    const win = window as unknown as { doNotTrack?: string };
-    return nav.doNotTrack === '1' || win.doNotTrack === '1' || nav.msDoNotTrack === '1';
-}
-
-function storedChoice(): string | null {
-    return safeLocalStorage.getItem(CONSENT_KEY);
-}
-
-function storeChoice(choice: 'granted' | 'denied'): void {
-    // If storage is blocked this is not remembered, but the in-page decision
-    // below still applies to this visit.
-    safeLocalStorage.setItem(CONSENT_KEY, choice);
-}
 
 /**
  * Consent banner for Google Analytics, in whichever direction the deployment is
@@ -64,46 +22,18 @@ function storeChoice(choice: 'granted' | 'denied'): void {
 export default function ConsentBanner() {
     const optOut = optOutMode();
 
-    // Decide visibility once, from client-only signals (GA config, privacy
-    // signals, stored choice). Computed in the initializer rather than an effect
-    // so there is no setState-in-effect.
-    const [visible, setVisible] = useState(
-        () =>
-            analyticsConfigured() &&
-            !globalPrivacyControl() &&
-            (optOut || !doNotTrack()) &&
-            !storedChoice(),
-    );
+    const chosen = useAnalyticsChoice();
 
     useEffect(() => {
         // Side effect only, and only in opt-in mode: if the visitor already
         // consented, load analytics. Opt-out mode has already loaded it from
         // index.html before React mounted — that is the whole point of the mode.
-        if (
-            !optOut &&
-            analyticsConfigured() &&
-            !globalPrivacyControl() &&
-            !doNotTrack() &&
-            storedChoice() === 'granted'
-        ) {
+        if (!optOut && analyticsConfigured() && !refusedByBrowser() && currentChoice() === 'granted') {
             window.loadAnalytics?.();
         }
     }, [optOut]);
 
-    if (!visible) return null;
-
-    const accept = () => {
-        storeChoice('granted');
-        window.loadAnalytics?.();
-        setVisible(false);
-    };
-    const decline = () => {
-        storeChoice('denied');
-        // Only opt-out mode can have a tag running at this point; in opt-in mode
-        // this is a harmless no-op rather than a second code path.
-        window.disableAnalytics?.();
-        setVisible(false);
-    };
+    if (!analyticsConfigured() || refusedByBrowser() || chosen) return null;
 
     return (
         <div
@@ -131,14 +61,14 @@ export default function ConsentBanner() {
                 <div className="flex shrink-0 gap-3">
                     <button
                         type="button"
-                        onClick={decline}
+                        onClick={declineAnalytics}
                         className={choice}
                     >
                         Decline
                     </button>
                     <button
                         type="button"
-                        onClick={accept}
+                        onClick={acceptAnalytics}
                         className={choice}
                     >
                         Accept

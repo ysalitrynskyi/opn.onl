@@ -391,4 +391,188 @@ describe('Dashboard folder, tag and team filters', () => {
             });
         });
     });
+
+    /** The caller's own list, with a link made in the team Acme, and that team's own folders and tags. */
+    function servePersonalWithTeamLink(role = 'editor') {
+        const teamLink = { ...makeLink(7), org_id: 2 };
+        serve([makeLink(1), teamLink], { orgs: [{ id: 2, name: 'Acme', slug: 'acme', role }], folders: FOLDERS, tags: TAGS });
+        const base = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+            const url = new URL(String(input));
+            const team = url.searchParams.get('org_id') === '2';
+            if (team && url.pathname === '/folders') return json([{ id: 30, name: 'Team folder', color: null, link_count: 0 }]);
+            if (team && url.pathname === '/tags') return json([{ id: 40, name: 'team tag', color: null, link_count: 0 }]);
+            return base(input, init);
+        });
+    }
+
+    it('offers a team link that team\'s folders and tags in the personal list', async () => {
+        servePersonalWithTeamLink();
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await screen.findByRole('checkbox', { name: 'Select link code7' });
+        await user.click(rowAction('Edit link code7'));
+
+        const dialog = screen.getByRole('dialog', { name: 'Edit link' });
+        expect(await within(dialog).findByRole('option', { name: 'Team folder' })).toBeInTheDocument();
+        expect(await within(dialog).findByRole('checkbox', { name: 'team tag' })).toBeInTheDocument();
+        expect(within(dialog).queryByRole('option', { name: 'Campaigns' })).not.toBeInTheDocument();
+        expect(within(dialog).queryByRole('checkbox', { name: 'launch' })).not.toBeInTheDocument();
+        // The lists behind the dialog are still the personal ones.
+        const filter = screen.getByLabelText('Filter by folder');
+        expect(within(filter).getByText('Campaigns')).toBeInTheDocument();
+        expect(within(filter).queryByText('Team folder')).not.toBeInTheDocument();
+    });
+
+    it('says so when the team\'s folders and tags cannot be read', async () => {
+        servePersonalWithTeamLink();
+        const base = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation(async (input, init) => (
+            new URL(String(input)).searchParams.get('org_id') === '2' ? json({ error: 'Database error' }, 500) : base(input, init)
+        ));
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await screen.findByRole('checkbox', { name: 'Select link code7' });
+        await user.click(rowAction('Edit link code7'));
+
+        const dialog = screen.getByRole('dialog', { name: 'Edit link' });
+        expect(await within(dialog).findByText('Could not load this team\u2019s folders and tags.')).toBeInTheDocument();
+        expect(within(dialog).queryByText('No tags yet')).not.toBeInTheDocument();
+    });
+
+    it('moves selected team links into a folder of their team', async () => {
+        servePersonalWithTeamLink();
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await user.click(await screen.findByRole('checkbox', { name: 'Select link code7' }));
+        await user.click(screen.getByRole('button', { name: 'Move to folder' }));
+
+        const dialog = screen.getByRole('dialog', { name: 'Move to folder' });
+        await within(dialog).findByRole('option', { name: 'Team folder' });
+        expect(within(dialog).queryByRole('option', { name: 'Campaigns' })).not.toBeInTheDocument();
+        await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Folder' }), '30');
+        await user.click(within(dialog).getByRole('button', { name: /^Move$/ }));
+        await waitFor(() => expect(bulkUpdates()).toContainEqual({ ids: [7], folder_id: 30 }));
+    });
+
+    it('offers no folder for links that do not belong together', async () => {
+        servePersonalWithTeamLink();
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await user.click(await screen.findByRole('checkbox', { name: 'Select link code7' }));
+        await user.click(screen.getByRole('checkbox', { name: 'Select link code1' }));
+        await user.click(screen.getByRole('button', { name: 'Move to folder' }));
+
+        const dialog = screen.getByRole('dialog', { name: 'Move to folder' });
+        expect(within(dialog).getAllByRole('option').map(option => option.textContent)).toEqual(['No folder']);
+        expect(within(dialog).getByText(/belong to different teams/)).toBeInTheDocument();
+    });
+
+    it('does not offer changes on a link of a team where the user only views', async () => {
+        servePersonalWithTeamLink('viewer');
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await screen.findByRole('checkbox', { name: 'Select link code1' });
+        await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Select link code7' })).not.toBeInTheDocument());
+
+        expect(rowAction('Show QR code for code7')).toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: /^(edit|delete|duplicate) link/i })).not.toBeInTheDocument();
+        // Everything that can be ticked is ticked.
+        const all = screen.getByRole('checkbox', { name: 'Select all on this page' });
+        await user.click(all);
+        expect(screen.getByText('1 link selected')).toBeInTheDocument();
+        expect(all).toBeChecked();
+    });
+
+    it('asks again when a pin is answered before the list of a new folder', async () => {
+        serve([makeLink(1), makeLink(2)], { folders: FOLDERS });
+        const base = vi.mocked(fetch).getMockImplementation()!;
+        let answerPin: () => void = () => {};
+        const answerFolder: (() => void)[] = [];
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+            const url = new URL(String(input));
+            if (url.pathname === '/links/1/pin') {
+                await new Promise<void>(resolve => { answerPin = resolve; });
+                return json({ is_pinned: true, message: 'Link pinned' });
+            }
+            if (url.pathname === '/links' && url.searchParams.get('folder_id') === '3') {
+                await new Promise<void>(resolve => { answerFolder.push(resolve); });
+                return json([makeLink(2)], 200, { 'X-Total-Count': '1' });
+            }
+            return base(input, init);
+        });
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await screen.findByRole('checkbox', { name: 'Select link code1' });
+        await user.click(rowAction('Keep on top: link code1'));
+        await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by folder' }), '3');
+        await waitFor(() => expect(answerFolder).toHaveLength(1));
+
+        await act(async () => answerPin());
+        await waitFor(() => expect(answerFolder).toHaveLength(2));
+        await act(async () => answerFolder.forEach(answer => answer()));
+
+        await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Select link code1' })).not.toBeInTheDocument());
+        expect(screen.getByRole('checkbox', { name: 'Select link code2' })).toBeInTheDocument();
+    });
+
+    it('asks how many links a folder holds when Manage is opened', async () => {
+        serve([makeLink(1)], { folders: FOLDERS, tags: TAGS });
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await screen.findByRole('checkbox', { name: 'Select link code1' });
+        const base = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation(async (input, init) => (
+            new URL(String(input)).pathname === '/folders' ? json([{ ...FOLDERS[0], link_count: 5 }]) : base(input, init)
+        ));
+
+        await user.click(screen.getByRole('button', { name: 'Manage' }));
+        await user.click(screen.getByRole('button', { name: 'Delete folder Campaigns' }));
+        expect(await screen.findByText(/5 links stay/)).toBeInTheDocument();
+    });
+
+    it('keeps the folders it has when that question fails', async () => {
+        serve([makeLink(1)], { folders: FOLDERS, tags: TAGS });
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await screen.findByRole('checkbox', { name: 'Select link code1' });
+        const base = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation(async (input, init) => (
+            new URL(String(input)).pathname === '/folders' ? json({ error: 'Database error' }, 500) : base(input, init)
+        ));
+
+        await user.click(screen.getByRole('button', { name: 'Manage' }));
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Delete folder Campaigns' })).toBeInTheDocument();
+    });
+
+    it('takes a tag deleted or renamed in Manage off the rows', async () => {
+        const link = { ...makeLink(1), tags: [{ id: 4, name: 'launch', color: '#e11d48' }, { id: 5, name: 'press', color: '#2563eb' }] };
+        let tags = [...TAGS, { id: 5, name: 'press', color: '#2563eb', link_count: 1 }];
+        serve([link]);
+        const base = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+            const { pathname } = new URL(String(input));
+            if (pathname === '/tags/4' && init?.method === 'DELETE') {
+                tags = tags.filter(tag => tag.id !== 4);
+                return json({});
+            }
+            if (pathname === '/tags/5' && init?.method === 'PUT') {
+                tags = tags.map(tag => ({ ...tag, name: 'media' }));
+                return json({});
+            }
+            if (pathname === '/tags') return json(tags);
+            return base(input, init);
+        });
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        const row = (await screen.findByRole('checkbox', { name: 'Select link code1' })).closest<HTMLElement>('.link-row')!;
+        expect(within(row).getByText('launch')).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: 'Manage' }));
+        await user.click(await screen.findByRole('button', { name: 'Delete tag launch' }));
+        await user.click(screen.getByRole('button', { name: 'Delete tag' }));
+        await waitFor(() => expect(within(row).queryByText('launch')).not.toBeInTheDocument());
+
+        await user.click(screen.getByRole('button', { name: 'Rename tag press' }));
+        fireEvent.change(screen.getByRole('textbox', { name: 'Tag name' }), { target: { value: 'media' } });
+        await user.click(screen.getByRole('button', { name: 'Save tag' }));
+        expect(await within(row).findByText('media')).toBeInTheDocument();
+        expect(within(row).queryByText('press')).not.toBeInTheDocument();
+        // The search in the browser goes by the new name as well.
+        await user.type(screen.getByRole('searchbox', { name: 'Search links' }), 'media');
+        expect(screen.getByRole('checkbox', { name: 'Select link code1' })).toBeInTheDocument();
+        expect(listRequests()).toHaveLength(1);
+    });
 });

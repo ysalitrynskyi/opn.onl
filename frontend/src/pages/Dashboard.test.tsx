@@ -21,18 +21,19 @@ describe('Dashboard Page', () => {
   it('redirects to login if not authenticated', async () => {
     mockStoredToken(null);
     render(<Dashboard />);
-    
-    // Component should attempt to navigate to login
-    // In a real test, we'd check for navigation
+
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
+    expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining('/links?'), expect.anything());
   });
 
-  it('shows loading state initially', () => {
-    vi.mocked(global.fetch).mockImplementation(() => 
+  it('shows no list and no form while the links load', () => {
+    vi.mocked(global.fetch).mockImplementation(() =>
       new Promise(() => {}) // Never resolves
     );
-    
-    render(<Dashboard />);
-    // Loading skeleton should be shown
+
+    const { container } = render(<Dashboard />);
+    expect(container.querySelector('.animate-pulse')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Destination URL')).not.toBeInTheDocument();
   });
 
   it('fetches and displays links', async () => {
@@ -1001,5 +1002,70 @@ describe('Dashboard Page', () => {
         }),
       );
     });
+  });
+
+  it('leaves no error on the page once a refused edit was corrected and saved', async () => {
+    let refused = false;
+    mockDashboardFetch((requestUrl, options) => {
+      if (options?.method === 'PUT') {
+        if (refused) return mockFetchResponse(linkA);
+        refused = true;
+        return mockFetchError('Invalid URL format', 400);
+      }
+      return mockFetchResponse(isLinkList(requestUrl) ? [linkA] : []);
+    });
+    const { user } = render(<Dashboard />);
+    await user.click(await findRowAction('Edit link aaa111'));
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Invalid URL format');
+
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [403, { error: "You don't have permission to delete this link" }, "You don't have permission to delete this link"],
+    [429, { error: 'Too many requests', message: 'Rate limit exceeded. Please try again in 12 seconds.' }, 'Please try again in 12 seconds.'],
+  ])('says why a delete was refused (%s)', async (status, body, text) => {
+    mockDashboardFetch((requestUrl, options) => {
+      if (options?.method === 'DELETE') {
+        return Promise.resolve({ ok: false, status, json: () => Promise.resolve(body) });
+      }
+      return mockFetchResponse(isLinkList(requestUrl) ? [linkA] : []);
+    });
+    const { user } = render(<Dashboard />);
+    await user.click(await findRowAction('Delete link aaa111'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+  });
+
+  it('says why a pin was refused', async () => {
+    mockDashboardFetch((requestUrl) => {
+      if (requestUrl.endsWith('/pin')) return mockFetchError("You don't have permission to modify this link", 403);
+      return mockFetchResponse(isLinkList(requestUrl) ? [linkA] : []);
+    });
+    const { user } = render(<><Dashboard /><ToastContainer /></>);
+    await user.click(await findRowAction('Keep on top: link aaa111'));
+    expect(await screen.findByText("You don't have permission to modify this link")).toBeInTheDocument();
+  });
+
+  it.each([
+    ['AbortError', false],
+    ['NotAllowedError', true],
+  ])('after the share sheet of a phone ends with %s, its own share dialog opens: %s', async (name, opens) => {
+    const share = vi.fn().mockRejectedValue(new DOMException('', name));
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone');
+    try {
+      mockDashboardFetch((requestUrl) => mockFetchResponse(isLinkList(requestUrl) ? [linkA] : []));
+      const { user } = render(<Dashboard />);
+      await user.click(await findRowAction('Share link aaa111'));
+      expect(share).toHaveBeenCalledOnce();
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+      expect(screen.queryByRole('dialog', { name: 'Share link' }) !== null).toBe(opens);
+    } finally {
+      agent.mockRestore();
+      Reflect.deleteProperty(navigator, 'share');
+    }
   });
 });

@@ -38,7 +38,7 @@ curl -X POST ${API_BASE}/links \\
   -H "Authorization: Bearer $OPN_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
-        "original_url": "https://example.com/a/very/long/link",
+        "original_url": "https://en.wikipedia.org/wiki/URL_shortening",
         "custom_alias": "launch"
       }'
 
@@ -136,6 +136,10 @@ export default function Developers() {
                             </li>
                         </ol>
                         <CodeBlock code={QUICKSTART} name="the first request" />
+                        <p>
+                            <C>launch</C> is only an example. Choose your own ending, because each one can be used once, or leave{' '}
+                            <C>custom_alias</C> out and the server makes one.
+                        </p>
                         <p className="flex flex-wrap gap-x-7">
                             <Out href={SWAGGER_URL}>Try every address</Out>
                             <Out href={OPENAPI_URL}>OpenAPI file</Out>

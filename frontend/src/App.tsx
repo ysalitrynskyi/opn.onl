@@ -1,8 +1,9 @@
 import { Routes, Route, useLocation, useParams } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy, type ComponentType } from 'react';
 import ErrorBoundary from './components/ErrorBoundary';
 import Layout from './components/Layout';
+import ScrollToTop from './components/ScrollToTop';
 import { ToastContainer } from './components/Toast';
 import ConsentBanner from './components/ConsentBanner';
 import Home from './pages/Home';
@@ -20,32 +21,25 @@ import Contact from './pages/Contact';
 import Faq from './pages/Faq';
 import Docs from './pages/Docs';
 import Developers from './pages/Developers';
-
-// Scroll to top on route change
-function ScrollToTop() {
-  const { pathname } = useLocation();
-  
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [pathname]);
-  
-  return null;
-}
+import { pageLoaded } from './utils/newRelease';
 
 // Lazy-load heavier auth / app / dynamic pages (not prerendered)
-const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Overview = lazy(() => import('./pages/Overview'));
-const Analytics = lazy(() => import('./pages/Analytics'));
-const Settings = lazy(() => import('./pages/Settings'));
-const Organizations = lazy(() => import('./pages/Organizations'));
-const PasswordPrompt = lazy(() => import('./pages/PasswordPrompt'));
-const VerifyEmail = lazy(() => import('./pages/VerifyEmail'));
-const Preview = lazy(() => import('./pages/Preview'));
-const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
-const ResetPassword = lazy(() => import('./pages/ResetPassword'));
-const Admin = lazy(() => import('./pages/Admin'));
-const Redirect = lazy(() => import('./pages/Redirect'));
-const Bio = lazy(() => import('./pages/Bio'));
+const page = (load: () => Promise<{ default: ComponentType }>) =>
+  lazy(() => load().then((loaded) => { pageLoaded(); return loaded; }));
+
+const Dashboard = page(() => import('./pages/Dashboard'));
+const Overview = page(() => import('./pages/Overview'));
+const Analytics = page(() => import('./pages/Analytics'));
+const Settings = page(() => import('./pages/Settings'));
+const Organizations = page(() => import('./pages/Organizations'));
+const PasswordPrompt = page(() => import('./pages/PasswordPrompt'));
+const VerifyEmail = page(() => import('./pages/VerifyEmail'));
+const Preview = page(() => import('./pages/Preview'));
+const ForgotPassword = page(() => import('./pages/ForgotPassword'));
+const ResetPassword = page(() => import('./pages/ResetPassword'));
+const Admin = page(() => import('./pages/Admin'));
+const Redirect = page(() => import('./pages/Redirect'));
+const Bio = page(() => import('./pages/Bio'));
 
 // `compilePath` only treats `/:` as a param, so `@:username` matched the
 // literal path "/@:username" and /@someone fell through to the short-link
@@ -66,9 +60,11 @@ function PageLoader() {
 }
 
 function App() {
+  const { pathname } = useLocation();
+
   return (
     <HelmetProvider>
-      <ErrorBoundary>
+      <ErrorBoundary resetKey={pathname}>
         <ScrollToTop />
         <ToastContainer />
         <ConsentBanner />

@@ -26,6 +26,8 @@ interface ReportLinkDialogProps {
 export default function ReportLinkDialog({ code, onClose }: ReportLinkDialogProps) {
     const dialogRef = useRef<HTMLDivElement>(null);
     useFocusTrap(dialogRef);
+    // Selecting text and letting go outside the dialog is not a click on the backdrop.
+    const pressedInside = useRef(false);
 
     const [reason, setReason] = useState('');
     const [details, setDetails] = useState('');
@@ -90,7 +92,10 @@ export default function ReportLinkDialog({ code, onClose }: ReportLinkDialogProp
     return (
         <div
             className="fixed inset-0 z-50 flex overflow-y-auto bg-ink/60 p-4"
-            onClick={onClose}
+            onPointerDown={(event) => { pressedInside.current = event.target !== event.currentTarget; }}
+            onClick={(event) => {
+                if (event.target === event.currentTarget && !pressedInside.current) onClose();
+            }}
         >
             <div
                 ref={dialogRef}

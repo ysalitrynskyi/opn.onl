@@ -165,6 +165,21 @@ describe('ErrorBoundary Edge Cases', () => {
         console.error = originalError;
     });
 
+    it('gives a new page a chance when the address changes, and keeps the error while it does not', () => {
+        const { rerender } = render(<ErrorBoundary resetKey="/a"><ThrowError shouldThrow={true} /></ErrorBoundary>);
+        rerender(<ErrorBoundary resetKey="/a"><ThrowError shouldThrow={false} /></ErrorBoundary>);
+        expect(screen.getByText('Something went wrong')).toBeInTheDocument();
+
+        rerender(<ErrorBoundary resetKey="/b"><ThrowError shouldThrow={false} /></ErrorBoundary>);
+        expect(screen.getByText('No error')).toBeInTheDocument();
+    });
+
+    it('keeps the error when the new page fails too', () => {
+        const { rerender } = render(<ErrorBoundary resetKey="/a"><ThrowError shouldThrow={false} /></ErrorBoundary>);
+        rerender(<ErrorBoundary resetKey="/b"><ThrowError shouldThrow={true} /></ErrorBoundary>);
+        expect(screen.getByText('Something went wrong')).toBeInTheDocument();
+    });
+
     it('handles errors in event handlers gracefully', () => {
         // Note: ErrorBoundary doesn't catch event handler errors
         // This test verifies the boundary still works

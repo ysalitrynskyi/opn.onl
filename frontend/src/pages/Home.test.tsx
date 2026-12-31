@@ -203,4 +203,20 @@ describe('Home Page', () => {
     const { container } = render(<Home />);
     expect(container.querySelector('main')).toBeNull();
   });
+
+  it.each([
+    ['ftp://ftp.gnu.org/', 'URL must use http or https protocol'],
+    [`https://www.iana.org/${'a'.repeat(2048)}`, 'URL is too long (max 2048 characters)'],
+  ])('says why it cannot keep an address for a signed-out visitor: %#', async (address, reason) => {
+    mockStoredToken(null);
+    localStorage.clear();
+    window.history.pushState({}, '', '/');
+    const { user } = render(<Home />);
+    await user.click(screen.getByLabelText('URL to shorten'));
+    await user.paste(address);
+    await user.click(screen.getByRole('button', { name: /shorten/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent(reason);
+    expect(window.location.pathname).toBe('/');
+    expect(storedPendingUrl()).toBeNull();
+  });
 });

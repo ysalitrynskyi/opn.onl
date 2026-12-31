@@ -15,7 +15,10 @@ HTML_ROOT="${HTML_ROOT:-/usr/share/nginx/html}"
 # GA measurement IDs are "G-" plus alphanumerics. Anything else is rejected
 # rather than pasted into a <script> block verbatim.
 GA_ID_VALUE=""
-if [ -n "$GA_ID" ]; then
+if [ "$GA_ID" = "G-XXXXXXXXXX" ]; then
+    # The placeholder that older example files set; no property has this ID.
+    echo "GA_ID is still the example placeholder, disabling Google Analytics"
+elif [ -n "$GA_ID" ]; then
     if echo "$GA_ID" | grep -Eq '^G-[A-Za-z0-9]+$'; then
         GA_ID_VALUE="$GA_ID"
         echo "Injecting Google Analytics ID: $GA_ID_VALUE"

@@ -66,6 +66,51 @@ describe('EditModal burn after reading', () => {
         expect(payload).not.toHaveProperty('remove_max_clicks');
     });
 
+    // The server drops the cap with the burn unless the body names one, so the
+    // same number typed again is a limit the user asked for.
+    it('keeps a limit typed again after burn is un-ticked', async () => {
+        const onSave = vi.fn().mockResolvedValue(undefined);
+        const { user } = render(
+            <EditModal link={{ ...baseLink, burn_after_reading: true, max_clicks: 1 }} onClose={vi.fn()} onSave={onSave} burnEnabled />,
+        );
+        await user.click(screen.getByRole('checkbox', { name: /burn after reading/i }));
+        const limit = screen.getByLabelText('Click limit');
+        expect(limit).toHaveAttribute('placeholder', 'No limit');
+        await user.type(limit, '1');
+        await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+        await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+        expect(onSave.mock.calls[0][1]).toMatchObject({ burn_after_reading: false, max_clicks: 1 });
+    });
+
+    // The cap counts every click the link ever had; what a burn link has left
+    // is what the owner needs to know.
+    it.each([
+        { was: false, clicks: 7, cap: null, left: '1 more click', label: 'opens once more', field: 8 },
+        { was: false, clicks: 0, cap: null, left: '1 more click', label: 'opens once, then', field: 1 },
+        { was: true, clicks: 0, cap: null, left: '1 more click', label: 'opens once, then', field: 1 },
+        { was: true, clicks: 7, cap: 8, left: '1 more click', label: 'opens once more', field: 8 },
+        { was: false, clicks: 2, cap: 5, left: '3 more clicks', label: 'opens 3 more times', field: 5 },
+    ])('says how many opens are left: $clicks clicks, limit $cap', async ({ was, clicks, cap, left, label, field }) => {
+        const { user } = render(
+            <EditModal link={{ ...baseLink, burn_after_reading: was, click_count: clicks, max_clicks: cap }} onClose={vi.fn()} onSave={vi.fn()} burnEnabled />,
+        );
+        const box = screen.getByRole('checkbox', { name: /burn after reading/i });
+        if (!was) await user.click(box);
+        expect(screen.getByText(`Burn after reading stops the link after ${left}.`)).toBeInTheDocument();
+        expect(screen.getByRole('checkbox', { name: new RegExp(label) })).toBeInTheDocument();
+        expect(screen.getByLabelText('Click limit')).toHaveValue(field);
+    });
+
+    it('says when ticking burn would leave no opens', async () => {
+        const { user } = render(
+            <EditModal link={{ ...baseLink, burn_after_reading: false, click_count: 5, max_clicks: 5 }} onClose={vi.fn()} onSave={vi.fn()} burnEnabled />,
+        );
+        await user.click(screen.getByRole('checkbox', { name: /burn after reading/i }));
+        expect(screen.getByText('This link has no clicks left.')).toBeInTheDocument();
+        expect(screen.queryByText(/opens once/)).not.toBeInTheDocument();
+    });
+
     it('leaves the flag out when the instance has burn after reading switched off', async () => {
         const onSave = vi.fn().mockResolvedValue(undefined);
         const { user } = render(
@@ -144,6 +189,6 @@ describe('EditModal click limit of a burn link with the feature switched off', (
         );
         expect(screen.getByLabelText('Click limit')).toBeDisabled();
         expect(screen.getByRole('checkbox', { name: 'Remove limit' })).toBeDisabled();
-        expect(screen.getByText('Burn after reading stops the link after 3 clicks.')).toBeInTheDocument();
+        expect(screen.getByText('Burn after reading stops the link after 3 more clicks.')).toBeInTheDocument();
     });
 });

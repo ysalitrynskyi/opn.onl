@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
-import { API_ENDPOINTS } from '../config/api';
+import { API_ENDPOINTS, responseError } from '../config/api';
 import { stripQueryFromAddressBar } from '../utils/addressBar';
 
 const label = 'mb-1.5 block text-lg font-semibold';
@@ -59,9 +59,8 @@ export default function ResetPassword() {
         setMessage('Your password has been reset successfully!');
         setTimeout(() => navigate('/login'), 3000);
       } else {
-        const data = await response.json();
+        setMessage(await responseError(response, 'Failed to reset password. The link may have expired.'));
         setStatus('error');
-        setMessage(data.error || 'Failed to reset password. The link may have expired.');
       }
     } catch {
       setStatus('error');

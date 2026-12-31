@@ -42,22 +42,18 @@ describe('Layout Component', () => {
         });
 
         it('shows login button when not authenticated', () => {
-            localStorage.removeItem('token');
             render(<Layout />);
-            
-            const loginLink = screen.queryByText(/log in/i) || 
-                             screen.queryByRole('link', { name: /login/i }) ||
-                             screen.queryByText(/sign in/i);
-            expect(loginLink).toBeDefined();
+
+            expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
+            expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
         });
 
         it('shows dashboard link when authenticated', () => {
             localStorage.setItem('token', 'test-token');
             render(<Layout />);
-            
-            const dashboardLink = screen.queryByText(/dashboard/i) || 
-                                 screen.queryByRole('link', { name: /dashboard/i });
-            // May or may not be visible depending on implementation
+
+            expect(screen.getByRole('link', { name: 'Links' })).toHaveAttribute('href', '/dashboard');
+            expect(screen.queryByRole('link', { name: 'Log in' })).not.toBeInTheDocument();
         });
 
         it('links Teams to the organizations page when signed in', () => {
@@ -66,14 +62,6 @@ describe('Layout Component', () => {
             expect(screen.getByRole('link', { name: 'Teams' })).toHaveAttribute('href', '/organizations');
         });
 
-        it('has responsive mobile menu button', () => {
-            render(<Layout />);
-            
-            // Check for hamburger menu or mobile toggle
-            const menuButton = screen.queryByRole('button', { name: /menu/i }) ||
-                              screen.queryByLabelText(/menu/i);
-            // Mobile menu might only appear at certain viewport sizes
-        });
     });
 
     describe('Main Content', () => {
@@ -114,12 +102,11 @@ describe('Layout Component', () => {
             expect(termsLinks.some(l => l.getAttribute('href') === '/terms')).toBe(true);
         });
 
-        it('contains social links or contact info', () => {
+        it('contains the contact page and the source', () => {
             render(<Layout />);
-            // Check for GitHub, contact, or other links
-            const socialOrContact = screen.queryByText(/github/i) || 
-                                   screen.queryByText(/contact/i) ||
-                                   screen.queryByRole('link', { name: /github/i });
+            const footer = within(screen.getByRole('contentinfo'));
+            expect(footer.getByRole('link', { name: 'Contact' })).toHaveAttribute('href', '/contact');
+            expect(footer.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', expect.stringContaining('github.com'));
         });
     });
 
@@ -146,27 +133,6 @@ describe('Layout Component', () => {
             const docsLinks = screen.getAllByRole('link', { name: /docs/i });
             expect(docsLinks.length).toBeGreaterThan(0);
             docsLinks.forEach(link => expect(link).toHaveAttribute('href', '/docs'));
-        });
-    });
-
-    describe('User Menu', () => {
-        it('shows user menu when authenticated', () => {
-            localStorage.setItem('token', 'test-token');
-            render(<Layout />);
-            
-            // Check for user avatar, dropdown, or settings
-            const userMenu = screen.queryByRole('button', { name: /user/i }) ||
-                            screen.queryByRole('button', { name: /account/i }) ||
-                            screen.queryByLabelText(/user menu/i);
-        });
-
-        it('has logout option when authenticated', async () => {
-            localStorage.setItem('token', 'test-token');
-            render(<Layout />);
-            
-            // Look for logout button/link
-            const logoutButton = screen.queryByText(/log out/i) || 
-                                screen.queryByRole('button', { name: /logout/i });
         });
     });
 
@@ -202,16 +168,6 @@ describe('Layout Component', () => {
         it('footer has proper landmark role', () => {
             const { container } = render(<Layout />);
             expect(container.querySelector('footer')).toBeInTheDocument();
-        });
-    });
-
-    describe('Theme/Styling', () => {
-        it('has consistent styling classes', () => {
-            const { container } = render(<Layout />);
-            
-            // Check for common Tailwind classes indicating proper styling
-            expect(container.querySelector('.min-h-screen') || 
-                   container.querySelector('[class*="min-h"]')).toBeDefined();
         });
     });
 });

@@ -1,4 +1,5 @@
 import { pluralize } from '../../utils/plural';
+import type { LinkData } from './types';
 import { errorText, type CheckCodeResponse, type UrlHealthResponse } from '../../config/api';
 
 /** Matches `check_link_text` in the links handler. */
@@ -38,16 +39,30 @@ export const CLICK_LIMIT_ERROR = 'Click limit must be a positive whole number';
 export const START_BEFORE_EXPIRY = 'Start date must be before the expiration';
 export const CLICK_LIMIT_HINT = 'Link stops working after this many clicks';
 
-/**
- * Cap a burn link keeps when the request does not name one: the cap it already
- * has, otherwise one click. Sending a second number would override that.
- */
-export function burnCap(stored: number | null | undefined): number {
-    return stored != null && stored > 0 ? stored : 1;
-}
-
+/** What the create form says: a new link has all its clicks ahead of it. */
 export function burnCapHint(cap: number): string {
     return `Burn after reading stops the link after ${cap.toLocaleString()} ${pluralize(cap, 'click')}.`;
+}
+
+/**
+ * The cap a saved link has with burn on. It counts every click the link ever
+ * had: a stored cap stays, and turning burn on without one allows one more
+ * click than there have been. An old burn link without a cap is given 1.
+ */
+export function burnCap(link: Pick<LinkData, 'click_count' | 'max_clicks' | 'burn_after_reading'>): number {
+    return link.max_clicks ?? (link.burn_after_reading ? 1 : link.click_count + 1);
+}
+
+export function burnLeftHint(left: number): string {
+    return left === 0
+        ? 'This link has no clicks left.'
+        : `Burn after reading stops the link after ${left.toLocaleString()} more ${pluralize(left, 'click')}.`;
+}
+
+/** The same in the words of the checkbox: "opens once", "opens 3 more times". */
+export function burnPromise(left: number, clicks: number): string {
+    if (left > 1) return `opens ${left.toLocaleString()} more times`;
+    return left === 1 && clicks > 0 ? 'opens once more' : 'opens once';
 }
 
 export function initialClickLimit(value: number | null | undefined): string {

@@ -17,7 +17,7 @@ import {
     cityBreakdownLabel,
     destinationRows,
 } from '../utils/analyticsCsv';
-import { formatDayBucketLabel, sumClicksInUtcWindow } from '../utils/dayBuckets';
+import { formatDayBucketLabel, sumClicksInUtcWindow, utcWindowStart } from '../utils/dayBuckets';
 import { safeLocalStorage } from '../utils/storage';
 
 interface DayStats {
@@ -211,11 +211,18 @@ export default function Analytics() {
     // Calculate today and this week clicks
     const today = new Date().toISOString().split('T')[0];
     const todayClicks = stats.clicks_by_day.find(d => d.date === today)?.count || 0;
-    const weekClicks = sumClicksInUtcWindow(stats.clicks_by_day, 7);
 
     // The day buckets are built from the same clicks as the breakdowns, so
     // together they add up to the size of the sample behind them.
     const sampledClicks = stats.clicks_by_day.reduce((sum, d) => sum + d.count, 0);
+    const sampleNote = `Among the most recent ${sampledClicks.toLocaleString()} clicks`;
+    // The sample is the newest clicks, so a period that opens after its first
+    // day is counted in full. That first day itself can be cut short.
+    const sampleStart = stats.clicks_by_day.reduce((first, d) => (first === '' || d.date < first ? d.date : first), '');
+    const cutShort = (period: number) => stats.truncated && sampleStart >= utcWindowStart(period);
+    // On the 7-day range the server has counted this very period in full.
+    const weekCounted = days === 7 && stats.truncated && !loading;
+    const weekClicks = weekCounted ? stats.total_clicks : sumClicksInUtcWindow(stats.clicks_by_day, 7);
 
     // Shown only when routing rules sent clicks to more than one URL.
     const destinations = destinationRows(stats);
@@ -285,9 +292,9 @@ export default function Analytics() {
                             </div>
                             <Facts
                                 rows={[
-                                    ['Unique visitors', stats.unique_visitors, stats.truncated ? `Among the most recent ${sampledClicks.toLocaleString()} clicks` : undefined],
-                                    ['Today', todayClicks, 'UTC day'],
-                                    ['Last 7 days', weekClicks],
+                                    ['Unique visitors', stats.unique_visitors, stats.truncated ? sampleNote : undefined],
+                                    ['Today', todayClicks, cutShort(1) ? `UTC day. ${sampleNote}` : 'UTC day'],
+                                    ['Last 7 days', weekClicks, !weekCounted && cutShort(7) ? sampleNote : undefined],
                                 ]}
                             />
                         </div>

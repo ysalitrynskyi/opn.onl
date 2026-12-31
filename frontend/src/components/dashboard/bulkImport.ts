@@ -1,10 +1,4 @@
-/** One URL per line; a line that is not an http(s) URL is not sent. */
-export function parseBulkUrls(text: string): string[] {
-    return text
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line && /^https?:\/\/.+/.test(line));
-}
+import { addressProblem, withScheme } from '../../utils/withScheme';
 
 export interface BulkFailure {
     /** The submitted URL the server turned down; null when the message names none. */
@@ -16,6 +10,23 @@ export interface BulkOutcome {
     failures: BulkFailure[];
     /** The submitted URLs that did not make it, in the order they were sent. */
     remaining: string[];
+}
+
+/**
+ * One address per line, the way the create form reads one: a missing https://
+ * is added. A line that cannot be a web address is not sent but named, so it
+ * is not lost with the rest.
+ */
+export function splitBulkLines(text: string): { urls: string[]; rejected: { url: string; reason: string }[] } {
+    const urls: string[] = [];
+    const rejected: { url: string; reason: string }[] = [];
+    for (const line of text.split('\n').map(part => part.trim()).filter(Boolean)) {
+        const address = withScheme(line);
+        const reason = addressProblem(address, true);
+        if (reason) rejected.push({ url: line, reason });
+        else urls.push(address);
+    }
+    return { urls, rejected };
 }
 
 const SHORTEN_PREFIX = 'Failed to shorten ';

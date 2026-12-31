@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { parseBulkUrls, readBulkErrors } from './bulkImport';
+import { readBulkErrors, splitBulkLines } from './bulkImport';
 
-describe('parseBulkUrls', () => {
-    it('keeps the trimmed http(s) lines and drops blanks and other text', () => {
-        const text = '  https://a.example/1  \n\nnot a url\nftp://b.example\nhttp://c.example/2\n';
-        expect(parseBulkUrls(text)).toEqual(['https://a.example/1', 'http://c.example/2']);
+describe('splitBulkLines', () => {
+    it('trims the lines, drops blank ones and adds a missing scheme', () => {
+        const text = '  https://a.example/1  \n\nexample.org/page\nHTTP://c.example/2\n';
+        expect(splitBulkLines(text)).toEqual({
+            urls: ['https://a.example/1', 'https://example.org/page', 'HTTP://c.example/2'],
+            rejected: [],
+        });
+    });
+
+    it('names every line that is not a web address', () => {
+        expect(splitBulkLines('not a url\nftp://b.example\nhttps://a.example/1')).toEqual({
+            urls: ['https://a.example/1'],
+            rejected: [
+                { url: 'not a url', reason: 'This is not a web address. It looks like example.org/page.' },
+                { url: 'ftp://b.example', reason: 'This is not a web address. It looks like example.org/page.' },
+            ],
+        });
     });
 });
 

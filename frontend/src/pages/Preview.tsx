@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link as RouterLink } from 'react-router-dom';
 import { ExternalLink, EyeOff, Lock, ShieldAlert, ShieldQuestion } from 'lucide-react';
-import { API_ENDPOINTS, shortLinkHost } from '../config/api';
+import { API_BASE_URL, API_ENDPOINTS, shortLinkHost } from '../config/api';
 import SEO from '../components/SEO';
 import ReportLinkDialog from '../components/ReportLinkDialog';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 interface LinkPreview {
     code: string;
@@ -192,7 +190,7 @@ export default function Preview() {
                 <RouterLink to="/" className="button-main mt-8">Go to homepage</RouterLink>
             ) : (
                 // A flagged destination is still the visitor's choice, but not the page's suggestion.
-                <a href={`${API_URL}/${preview.code}`} className={flagged ? 'text-link mt-8 text-danger' : 'button-main mt-8'}>
+                <a href={`${API_BASE_URL}/${preview.code}`} className={flagged ? 'text-link mt-8 text-danger' : 'button-main mt-8'}>
                     Visit link
                 </a>
             )}

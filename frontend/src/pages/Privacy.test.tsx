@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '../test/test-utils';
+import { render, screen, waitFor, within } from '../test/test-utils';
+import ConsentBanner from '../components/ConsentBanner';
 import Privacy from './Privacy';
 
 // The policy is prerendered with the default windows and corrected from
@@ -95,5 +96,107 @@ describe('Privacy retention windows', () => {
 
         await waitFor(() => expect(bodyText()).toContain('permanently removed 7 days later'));
         expect(bodyText()).toContain('anonymized after 13 months by a scheduled job');
+    });
+});
+
+describe('What the policy discloses', () => {
+    const entry = (name: string) => screen.getByText(name, { selector: 'li > strong' }).closest('li');
+
+    beforeEach(() => {
+        mockSettings({});
+        render(<Privacy />);
+    });
+
+    it('names what the contact form collects and that the mail provider carries it', () => {
+        expect(entry('Contact messages:')).toHaveTextContent(/name, email address, subject and message.*not stored in our database/);
+        expect(entry('Email delivery provider')).toHaveTextContent(/contact form/);
+        expect(entry('Email delivery provider')).not.toHaveTextContent(/only/);
+    });
+
+    it('says that abuse reports are not removed automatically', () => {
+        expect(entry('Abuse reports:')).toHaveTextContent(/email address.*no automatic removal/);
+    });
+
+    it('says which organization links stop with the account', () => {
+        expect(bodyText()).toContain('an organization with other members belong to that organization and stay with it');
+        expect(bodyText()).toContain('an organization where you are the only member stop with your account');
+    });
+
+    it('names the page measurement by Cloudflare, and does not deny it elsewhere', () => {
+        expect(entry('Cloudflare')).toHaveTextContent(/Web Analytics/);
+        const cookies = document.getElementById('cookies-local-storage')!;
+        expect(cookies).toHaveTextContent(/When this site is served through Cloudflare.*Web Analytics.*sets no cookies/);
+        expect(cookies).toHaveTextContent(/Apart from that, we do not use third-party analytics or tracking pixels/);
+    });
+});
+
+describe('The analytics choice on the privacy page', () => {
+    const loadAnalytics = vi.fn();
+    const disableAnalytics = vi.fn();
+
+    function open({ mode = 'opt-out', consent, gpc = false, dnt = false }: { mode?: string; consent?: string; gpc?: boolean; dnt?: boolean } = {}) {
+        mockSettings({});
+        window.GA_ID = 'G-TEST12345';
+        window.GA_CONSENT_MODE = mode;
+        window.loadAnalytics = loadAnalytics;
+        window.disableAnalytics = disableAnalytics;
+        Object.defineProperty(navigator, 'globalPrivacyControl', { value: gpc, configurable: true });
+        Object.defineProperty(navigator, 'doNotTrack', { value: dnt ? '1' : null, configurable: true });
+        if (consent) localStorage.setItem('analytics_consent', consent);
+        return render(<><ConsentBanner /><Privacy /></>);
+    }
+    const choice = () => within(screen.getByRole('group', { name: 'Google Analytics' }));
+
+    afterEach(() => {
+        delete window.GA_ID;
+        delete window.GA_CONSENT_MODE;
+        delete window.loadAnalytics;
+        delete window.disableAnalytics;
+        Reflect.deleteProperty(navigator, 'globalPrivacyControl');
+        Reflect.deleteProperty(navigator, 'doNotTrack');
+    });
+
+    it('stops analytics for a visitor who had accepted', async () => {
+        const { user } = open({ consent: 'granted' });
+        expect(choice().getByRole('status')).toHaveTextContent('You have accepted');
+
+        await user.click(choice().getByRole('button', { name: 'Decline' }));
+
+        expect(disableAnalytics).toHaveBeenCalledTimes(1);
+        expect(localStorage.getItem('analytics_consent')).toBe('denied');
+        expect(choice().getByRole('status')).toHaveTextContent('You have declined');
+    });
+
+    it('lets a visitor who had declined accept', async () => {
+        const { user } = open({ mode: 'opt-in', consent: 'denied' });
+        await user.click(choice().getByRole('button', { name: 'Accept' }));
+
+        expect(loadAnalytics).toHaveBeenCalledTimes(1);
+        expect(localStorage.getItem('analytics_consent')).toBe('granted');
+    });
+
+    it('answers the banner too', async () => {
+        const { user } = open();
+        expect(screen.getByRole('dialog', { name: 'Analytics consent' })).toBeInTheDocument();
+        await user.click(choice().getByRole('button', { name: 'Decline' }));
+
+        expect(screen.queryByRole('dialog', { name: 'Analytics consent' })).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['Global Privacy Control', { gpc: true }],
+        ['Do-Not-Track, where nothing loads without consent', { mode: 'opt-in', dnt: true }],
+    ])('offers nothing to accept under %s', (_what, signals) => {
+        open({ ...signals, consent: 'granted' });
+
+        expect(screen.getByText(/your browser asks not to be tracked, so Google Analytics stays off/i)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
+        expect(loadAnalytics).not.toHaveBeenCalled();
+    });
+
+    it('is absent where Google Analytics is not set up', () => {
+        mockSettings({});
+        render(<Privacy />);
+        expect(screen.queryByRole('group', { name: 'Google Analytics' })).not.toBeInTheDocument();
     });
 });

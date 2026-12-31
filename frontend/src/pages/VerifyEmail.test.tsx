@@ -16,6 +16,20 @@ describe('VerifyEmail', () => {
         expect(global.fetch).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['how long to wait on a 429', 429, () => Promise.resolve({
+            error: 'Too many requests',
+            message: 'Rate limit exceeded. Please try again in 42 seconds.',
+        }), 'Rate limit exceeded. Please try again in 42 seconds.'],
+        ['its own message when the answer is not JSON', 502, () => Promise.reject(new SyntaxError('Unexpected token <')),
+            'Failed to verify email. The link may have expired.'],
+    ])('says %s', async (_what, status, json, text) => {
+        vi.mocked(global.fetch).mockResolvedValue({ ok: false, status, json } as unknown as Response);
+        render(<VerifyEmail />, { route: '/verify-email?token=t' });
+
+        expect(await screen.findByText(text)).toBeInTheDocument();
+    });
+
     it('clears the token from the address bar and still verifies with it', async () => {
         vi.mocked(global.fetch).mockResolvedValue({ ok: true, json: async () => ({}) } as Response);
 

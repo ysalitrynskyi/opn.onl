@@ -1,6 +1,6 @@
 import { Loader2, Upload } from 'lucide-react';
 import { pluralize } from '../../utils/plural';
-import { parseBulkUrls, type BulkFailure } from './bulkImport';
+import { splitBulkLines, type BulkFailure } from './bulkImport';
 import { field, label, mainButton, quietButton } from './controls';
 import DialogFrame from './DialogFrame';
 
@@ -26,19 +26,20 @@ export default function BulkImportModal({
     onImport,
     onClose,
 }: BulkImportModalProps) {
-    const validCount = parseBulkUrls(urls).length;
+    const validCount = splitBulkLines(urls).urls.length;
 
     return (
         <DialogFrame
             title="Bulk import URLs"
             wide
+            busy={importing}
             onClose={onClose}
             footer={(
                 <>
                     <span className="mr-auto text-muted">
                         {validCount} valid {pluralize(validCount, 'URL')}
                     </span>
-                    <button type="button" onClick={onClose} className={quietButton}>Cancel</button>
+                    <button type="button" onClick={onClose} disabled={importing} className={quietButton}>Cancel</button>
                     <button type="button" onClick={onImport} disabled={importing} className={mainButton}>
                         {importing
                             ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
