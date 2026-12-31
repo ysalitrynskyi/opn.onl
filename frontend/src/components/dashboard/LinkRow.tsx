@@ -15,6 +15,8 @@ import type { LinkData, SparklineSeries } from './types';
 interface LinkRowProps {
     link: LinkData;
     sparkline?: SparklineSeries;
+    /** The list is in the order of all clicks, so the row shows that number. */
+    showAll?: boolean;
     copied: boolean;
     sourceCopied: boolean;
     cloning: boolean;
@@ -40,6 +42,7 @@ interface LinkRowProps {
 export default function LinkRow({
     link,
     sparkline,
+    showAll = false,
     copied,
     sourceCopied,
     cloning,
@@ -76,8 +79,8 @@ export default function LinkRow({
         { text: 'Share', label: `Share link ${name}`, icon: <Share2 aria-hidden="true" />, onSelect: () => onShare(link) },
         { text: 'Preview the page', label: `Preview destination for ${name}`, icon: <Eye aria-hidden="true" />, onSelect: () => onPreview(link) },
         ...(readOnly ? [] : [
-            { text: link.is_pinned ? 'Unpin' : 'Keep on top', label: `${link.is_pinned ? 'Unpin' : 'Pin'} link ${name}`, icon: <Pin aria-hidden="true" />, onSelect: () => onPin(link) },
-            { text: 'Duplicate', label: `Clone link ${name}`, icon: <CopyPlus aria-hidden="true" />, onSelect: () => onClone(link), disabled: cloning },
+            { text: link.is_pinned ? 'Unpin' : 'Keep on top', label: link.is_pinned ? `Unpin link ${name}` : `Keep on top: link ${name}`, icon: <Pin aria-hidden="true" />, onSelect: () => onPin(link) },
+            { text: 'Duplicate', label: `Duplicate link ${name}`, icon: <CopyPlus aria-hidden="true" />, onSelect: () => onClone(link), disabled: cloning },
             { text: 'Delete', label: `Delete link ${name}`, icon: <Trash2 aria-hidden="true" />, onSelect: () => onDelete(link.id), danger: true },
         ]),
     ];
@@ -175,9 +178,9 @@ export default function LinkRow({
                 </span>{' '}
                 {compared && <span className="sr-only">{pluralize(recent, 'click')} in 30 days, </span>}
                 <span className="text-[0.95rem] text-muted lg:block">
-                    {compared ? `before: ${previous.toLocaleString()}` : pluralize(link.click_count, 'click')}
+                    {!compared ? `${pluralize(link.click_count, 'click')} in all` : showAll ? `in all: ${link.click_count.toLocaleString()}` : `before: ${previous.toLocaleString()}`}
                 </span>
-                <span className="sr-only">{compared && `, ${link.click_count.toLocaleString()} in all`}, analytics for {name}</span>
+                <span className="sr-only">{compared && !showAll && `, ${link.click_count.toLocaleString()} in all`}, analytics for {name}</span>
             </Link>
 
             <div className="flex justify-end [grid-area:act]">

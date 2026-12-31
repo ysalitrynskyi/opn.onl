@@ -2160,6 +2160,41 @@ describe('Admin Page', () => {
             expect(screen.getByRole('combobox', { name: 'Filter users' })).toHaveValue('all');
         });
 
+        it('keeps a search that Back brings into the address again', async () => {
+            render(<Admin />, { route: '/admin?tab=links' });
+            const box = await screen.findByRole('searchbox', { name: 'Search links' });
+            fireEvent.change(box, { target: { value: 'abc' } });
+            await waitFor(() => expect(window.location.search).toContain('q=abc'));
+            await act(async () => {
+                window.history.pushState({}, '', '/admin?tab=links&user=2');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+                await wait(50);
+            });
+            expect(box).toHaveValue('');
+
+            await act(async () => {
+                window.history.back();
+                await wait(400);
+            });
+
+            expect(box).toHaveValue('abc');
+            expect(window.location.search).toContain('q=abc');
+        });
+
+        it('says that a list did not load, without a count, and offers it again', async () => {
+            let broken = true;
+            intercept((url) => (broken && url.includes('/admin/users') ? answer({}, 500) : undefined));
+            render(<Admin />, { route: '/admin?tab=users' });
+            expect(await screen.findByText('This list did not load.')).toBeInTheDocument();
+            expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
+            expect(screen.queryByText('0 users')).not.toBeInTheDocument();
+            expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+
+            broken = false;
+            fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+            expect(await screen.findByRole('heading', { name: /^\d+ users?$/ })).toBeInTheDocument();
+        });
+
         it('moves between the tabs with the arrow keys', async () => {
             render(<Admin />);
             const overview = await screen.findByRole('tab', { name: /^overview$/i });

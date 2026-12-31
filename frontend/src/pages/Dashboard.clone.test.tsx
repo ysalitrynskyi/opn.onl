@@ -65,7 +65,7 @@ describe('Dashboard clone', () => {
         const { clonePosts } = mockDashboard(clone.reply);
 
         const { user } = render(<Dashboard />);
-        const button = () => rowAction('Clone link aaa111');
+        const button = () => rowAction('Duplicate link aaa111');
         await screen.findByRole('button', { name: 'More for aaa111' });
         await user.dblClick(button());
 
@@ -78,7 +78,7 @@ describe('Dashboard clone', () => {
         const { clonePosts } = mockDashboard(clone.reply);
 
         render(<Dashboard />);
-        const button = () => rowAction('Clone link aaa111');
+        const button = () => rowAction('Duplicate link aaa111');
         await screen.findByRole('button', { name: 'More for aaa111' });
         fireEvent.click(button());
         fireEvent.click(button());
@@ -93,7 +93,7 @@ describe('Dashboard clone', () => {
         const { clonePosts } = mockDashboard(() => reply());
 
         const { user } = render(<Dashboard />);
-        const button = () => rowAction('Clone link aaa111');
+        const button = () => rowAction('Duplicate link aaa111');
         await screen.findByRole('button', { name: 'More for aaa111' });
         expect(button()).toBeEnabled();
         await user.click(button());
@@ -118,7 +118,7 @@ describe('Dashboard clone', () => {
         const { clonePosts } = mockDashboard(() => reply());
 
         const { user } = render(<Dashboard />);
-        const button = () => rowAction('Clone link aaa111');
+        const button = () => rowAction('Duplicate link aaa111');
         await screen.findByRole('button', { name: 'More for aaa111' });
         await user.click(button());
         refused.finish(false);

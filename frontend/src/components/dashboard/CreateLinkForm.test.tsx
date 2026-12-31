@@ -645,4 +645,14 @@ describe('CreateLinkForm', () => {
         await user.click(screen.getByRole('button', { name: 'Copy the new link' }));
         expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
     });
+
+    it('checks an address typed without its scheme the way it will be saved', async () => {
+        renderForm();
+        fireEvent.change(screen.getByLabelText('Destination URL'), { target: { value: 'example.org/page' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Check destination' }));
+        await waitFor(() => {
+            const bodies = vi.mocked(fetch).mock.calls.map(([, init]) => String(init?.body ?? ''));
+            expect(bodies).toContain(JSON.stringify({ url: 'https://example.org/page' }));
+        });
+    });
 });

@@ -1,7 +1,7 @@
 import { API_ENDPOINTS } from '../../config/api';
 import { pluralize } from '../../utils/plural';
 import { formatDate, listClass, pageOf, PER_PAGE, usePagedList } from './lib';
-import { ListHead, Pager, SearchField } from './parts';
+import { ListHead, NotLoaded, Pager, SearchField } from './parts';
 import type { AdminOrg, AdminTools } from './types';
 
 export default function OrgsTab({ tools }: { tools: AdminTools }) {
@@ -12,12 +12,12 @@ export default function OrgsTab({ tools }: { tools: AdminTools }) {
 
     return (
         <div>
-            <ListHead count={list.total} noun="organization" />
+            <ListHead list={list} noun="organization" />
             <div className="mt-3 flex">
                 <SearchField label="Search organizations" placeholder="Search name or slug" tools={tools} />
             </div>
             {!list.loaded ? (
-                <p className="py-8 text-muted">Loading…</p>
+                <NotLoaded failed={list.failed} retry={list.load} />
             ) : list.rows.length === 0 ? (
                 <p className="py-8 text-lg text-muted">No organizations found.</p>
             ) : (

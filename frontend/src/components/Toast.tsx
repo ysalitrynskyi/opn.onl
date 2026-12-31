@@ -69,7 +69,7 @@ export function ToastContainer() {
     // Always on the page, so that screen readers hear what is added. One column:
     // a message that needs two lines pushes the others up instead of covering them.
     return (
-        <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col-reverse items-end gap-2">
+        <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 z-[70] flex flex-col-reverse items-end gap-2">
             {toasts.map((toast) => (
                 <Toast key={toast.id} id={toast.id} message={toast.message} type={toast.type} onClose={removeToast} />
             ))}

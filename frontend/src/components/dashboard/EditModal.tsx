@@ -28,6 +28,8 @@ interface EditModalProps {
     link: LinkData;
     onClose: () => void;
     onSave: (id: number, data: LinkUpdatePayload) => Promise<void>;
+    /** The tags changed after `onSave` had already reloaded the list. */
+    onTagsSaved?: () => void;
     burnEnabled?: boolean;
     interstitialEnabled?: boolean;
     routingEnabled?: boolean;
@@ -51,6 +53,7 @@ export default function EditModal({
     link,
     onClose,
     onSave,
+    onTagsSaved,
     burnEnabled = false,
     interstitialEnabled = false,
     routingEnabled = false,
@@ -212,19 +215,24 @@ export default function EditModal({
             const beforeTags = (link.tags ?? []).map(tag => tag.id);
             const added = selectedTagIds.filter(id => !beforeTags.includes(id));
             const removed = beforeTags.filter(id => !selectedTagIds.includes(id));
-            if (added.length > 0) {
-                const response = await authFetch(API_ENDPOINTS.linkTags(link.id), {
-                    method: 'POST',
-                    body: JSON.stringify({ tag_ids: added }),
-                });
-                if (!response.ok) throw new Error(await responseError(response, 'Failed to update tags'));
-            }
-            if (removed.length > 0) {
-                const response = await authFetch(API_ENDPOINTS.linkTags(link.id), {
-                    method: 'DELETE',
-                    body: JSON.stringify({ tag_ids: removed }),
-                });
-                if (!response.ok) throw new Error(await responseError(response, 'Failed to update tags'));
+            try {
+                if (added.length > 0) {
+                    const response = await authFetch(API_ENDPOINTS.linkTags(link.id), {
+                        method: 'POST',
+                        body: JSON.stringify({ tag_ids: added }),
+                    });
+                    if (!response.ok) throw new Error(await responseError(response, 'Failed to update tags'));
+                }
+                if (removed.length > 0) {
+                    const response = await authFetch(API_ENDPOINTS.linkTags(link.id), {
+                        method: 'DELETE',
+                        body: JSON.stringify({ tag_ids: removed }),
+                    });
+                    if (!response.ok) throw new Error(await responseError(response, 'Failed to update tags'));
+                }
+            } finally {
+                // The list was reloaded with the link itself, before its tags changed.
+                if (added.length + removed.length > 0) onTagsSaved?.();
             }
 
             const rules = routingRules.filter(r => r.destination_url.trim());

@@ -1,6 +1,6 @@
 import { rowAction, findRowAction } from '../test/rowMenu';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '../test/test-utils';
+import { fireEvent, render, screen, waitFor, within } from '../test/test-utils';
 import Dashboard from './Dashboard';
 
 type LinkTag = { id: number; name: string; color: string | null };
@@ -54,7 +54,7 @@ const SETTINGS = {
  * number of matches in X-Total-Count, like the real one. POST /links/:id/pin
  * flips the pin.
  */
-function serve(all: ReturnType<typeof makeLinks>, account = { total_clicks: 0 }) {
+function serve(all: ReturnType<typeof makeLinks>, account: { total_clicks: number; link_count?: number } = { total_clicks: 0 }) {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
         const url = new URL(String(input));
         const method = init?.method ?? 'GET';
@@ -327,7 +327,7 @@ describe('Dashboard paging', () => {
         const { user } = render(<Dashboard />);
         await screen.findByText('Link 0001');
 
-        await user.click(rowAction('Pin link code0001'));
+        await user.click(rowAction('Keep on top: link code0001'));
 
         expect(await findRowAction('Unpin link code0001')).toBeInTheDocument();
         expect(listRequests()).toHaveLength(1);
@@ -365,5 +365,40 @@ describe('Dashboard paging', () => {
         expect(listRequests()[0].get('search')).toBe('Link');
         expect(listRequests()[0].get('sort')).toBe('clicks_asc');
         expect(await screen.findByRole('searchbox', { name: 'Search links' })).toHaveValue('Link');
+    });
+
+    it('takes the size of the account from the profile when the first list is a search', async () => {
+        serve(makeLinks(3), { total_clicks: 9, link_count: 3 });
+        const { user } = render(<Dashboard />, { route: '/dashboard?q=nothing-like-it' });
+        expect(await screen.findByText(/No link matches/)).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { level: 1, name: '3 links' })).toBeInTheDocument();
+
+        await user.clear(screen.getByRole('searchbox', { name: 'Search links' }));
+        expect(screen.queryByText('No links yet')).not.toBeInTheDocument();
+        expect(await screen.findByText('Link 0001')).toBeInTheDocument();
+        expect(screen.queryByText('No links yet')).not.toBeInTheDocument();
+    });
+
+    it('names no number of links while it is unknown', async () => {
+        serve(makeLinks(3));
+        render(<Dashboard />, { route: '/dashboard?q=0001' });
+        expect(await screen.findByText('Link 0001')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Your links' })).toBeInTheDocument();
+    });
+
+    it('keeps the loaded pages when the order changed before a reload', async () => {
+        serve(makeLinks(150));
+        const { user } = render(<Dashboard />);
+        await user.click(await screen.findByRole('button', { name: 'Load more' }));
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument());
+        await user.selectOptions(screen.getByLabelText('Sort links by'), 'clicks');
+        await new Promise(resolve => setTimeout(resolve, 50));
+
+        await user.click(screen.getByRole('button', { name: 'Import' }));
+        await user.type(screen.getByRole('dialog').querySelector('textarea')!, 'https://example.org/new');
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Import/ }));
+        await waitFor(() => expect(listRequests()).toHaveLength(3));
+        expect(listRequests()[2].get('limit')).toBe('150');
+        expect(listRequests()[2].get('sort')).toBe('clicks_desc');
     });
 });

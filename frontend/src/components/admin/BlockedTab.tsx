@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { API_ENDPOINTS, authFetch, failureMessage } from '../../config/api';
 import { pluralize } from '../../utils/plural';
 import { dangerButton, fieldClass, formatDate, listClass, plainButton } from './lib';
+import { NotLoaded } from './parts';
 import type { AdminTools, BlockedEntry } from './types';
 
 interface Kind {
@@ -73,6 +74,7 @@ const KINDS: Kind[] = [
 
 export default function BlockedTab({ tools }: { tools: AdminTools }) {
     const [lists, setLists] = useState<(BlockedEntry[] | null)[]>([null, null, null]);
+    const [failed, setFailed] = useState(false);
     const { fail } = tools;
 
     const load = useCallback(async () => {
@@ -82,7 +84,15 @@ export default function BlockedTab({ tools }: { tools: AdminTools }) {
         if (answers.some((res) => !res.ok)) throw new Error('not loaded');
     }, []);
     const reload = useCallback(
-        () => load().catch((err) => fail(failureMessage(err, 'Failed to load blocked content'))),
+        async () => {
+            setFailed(false);
+            try {
+                await load();
+            } catch (err) {
+                setFailed(true);
+                fail(failureMessage(err, 'Failed to load blocked content'));
+            }
+        },
         [load, fail],
     );
 
@@ -95,13 +105,13 @@ export default function BlockedTab({ tools }: { tools: AdminTools }) {
     return (
         <div className="space-y-12">
             {KINDS.map((kind, i) => (
-                <BlockSection key={kind.title} kind={kind} entries={lists[i]} reload={reload} tools={tools} />
+                <BlockSection key={kind.title} kind={kind} entries={lists[i]} failed={failed} reload={reload} tools={tools} />
             ))}
         </div>
     );
 }
 
-function BlockSection({ kind, entries, reload, tools }: { kind: Kind; entries: BlockedEntry[] | null; reload: () => Promise<void>; tools: AdminTools }) {
+function BlockSection({ kind, entries, failed, reload, tools }: { kind: Kind; entries: BlockedEntry[] | null; failed: boolean; reload: () => Promise<void>; tools: AdminTools }) {
     const id = useId();
     const [value, setValue] = useState('');
     const [reason, setReason] = useState('');
@@ -163,7 +173,7 @@ function BlockSection({ kind, entries, reload, tools }: { kind: Kind; entries: B
 
             <h3 className="mt-6 text-lg">{kind.listTitle}</h3>
             {entries === null ? (
-                <p className="py-3 text-muted">Loading…</p>
+                <NotLoaded failed={failed} retry={() => void reload()} />
             ) : entries.length === 0 ? (
                 <p className="py-3 text-muted">None.</p>
             ) : (

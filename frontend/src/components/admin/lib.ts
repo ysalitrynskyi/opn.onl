@@ -34,11 +34,13 @@ export function pageOf(params: URLSearchParams) {
  */
 export function usePagedList<T>(url: string, key: string, failText: string, tools: AdminTools) {
     const [state, setState] = useState<{ rows: T[]; total: number; loaded: boolean; url: string }>({ rows: [], total: 0, loaded: false, url: '' });
+    const [failed, setFailed] = useState(false);
     const loadId = useRef(0);
     const { fail, setParams, params } = tools;
 
     const load = useCallback(async () => {
         const id = ++loadId.current;
+        setFailed(false);
         try {
             const res = await authFetch(url);
             if (id !== loadId.current) return;
@@ -52,13 +54,23 @@ export function usePagedList<T>(url: string, key: string, failText: string, tool
                 url,
             });
         } catch (err) {
-            if (id === loadId.current) fail(failureMessage(err, failText));
+            if (id !== loadId.current) return;
+            setFailed(true);
+            fail(failureMessage(err, failText));
         }
     }, [url, key, failText, fail]);
 
     useEffect(() => {
         void load();
     }, [load]);
+
+    // For an action that answers after the admin has turned the page: it
+    // reloads the page that is open then, not the one it started from.
+    const latest = useRef(load);
+    useEffect(() => {
+        latest.current = load;
+    }, [load]);
+    const reload = useCallback(() => latest.current(), []);
 
     // A delete or a filter can shrink the list below the page that is open.
     // The pager hides itself at one page, so that would leave no way back.
@@ -70,5 +82,5 @@ export function usePagedList<T>(url: string, key: string, failText: string, tool
         if (state.url === url && page > pages) setParams({ page: pages > 1 ? String(pages) : null }, true);
     }, [state.url, url, page, pages, setParams]);
 
-    return { ...state, load, page, pages };
+    return { ...state, failed, load: reload, page, pages };
 }

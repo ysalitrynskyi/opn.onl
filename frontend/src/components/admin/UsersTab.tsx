@@ -4,7 +4,7 @@ import { API_ENDPOINTS, authFetch } from '../../config/api';
 import RowMenu, { type RowMenuItem } from '../dashboard/RowMenu';
 import { pluralize } from '../../utils/plural';
 import { fieldClass, formatDate, listClass, pageOf, PER_PAGE, plainButton, rowClass, usePagedList, wordLink } from './lib';
-import { ListHead, Pager, SearchField, States } from './parts';
+import { ListHead, NotLoaded, Pager, SearchField, States } from './parts';
 import type { AdminTools, AdminUser, StateWord } from './types';
 
 const STATUSES = ['all', 'active', 'deleted', 'disabled', 'admins', 'unverified'];
@@ -79,7 +79,7 @@ export default function UsersTab({ tools }: { tools: AdminTools }) {
 
     return (
         <div>
-            <ListHead count={list.total} noun="user" />
+            <ListHead list={list} noun="user" />
             <div className="mt-3 flex flex-wrap gap-2 sm:gap-3">
                 <SearchField label="Search users" placeholder="Search email, name or bio username" tools={tools} />
                 <select
@@ -98,7 +98,7 @@ export default function UsersTab({ tools }: { tools: AdminTools }) {
             </div>
 
             {!list.loaded ? (
-                <p className="py-8 text-muted">Loading…</p>
+                <NotLoaded failed={list.failed} retry={list.load} />
             ) : list.rows.length === 0 ? (
                 <p className="py-8 text-lg text-muted">No users match this filter.</p>
             ) : (

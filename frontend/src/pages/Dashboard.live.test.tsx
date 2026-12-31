@@ -81,7 +81,7 @@ describe('Dashboard live clicks', () => {
 
         expect(await screen.findByRole('status', { name: 'Live' })).toBeInTheDocument();
         expect(screen.getByText('2 clicks in all', { exact: true })).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: /^2 clicks ?, analytics for abc123$/ })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /^2 clicks in all ?, analytics for abc123$/ })).toBeInTheDocument();
 
         await act(async () => {
             push(event(99));
@@ -90,9 +90,9 @@ describe('Dashboard live clicks', () => {
             await Promise.resolve();
         });
 
-        expect(await screen.findByRole('link', { name: /^4 clicks ?, analytics for abc123$/ })).toBeInTheDocument();
+        expect(await screen.findByRole('link', { name: /^4 clicks in all ?, analytics for abc123$/ })).toBeInTheDocument();
         expect(screen.getByText('4 clicks in all', { exact: true })).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: /^4 clicks ?, analytics for abc123$/ }).querySelector('.animate-live-click')).not.toBeNull();
+        expect(screen.getByRole('link', { name: /^4 clicks in all ?, analytics for abc123$/ }).querySelector('.animate-live-click')).not.toBeNull();
         expect(screen.queryByRole('link', { name: /99/ })).not.toBeInTheDocument();
 
         const sseCall = vi.mocked(global.fetch).mock.calls.find(([input]) => String(input).endsWith('/sse'));
@@ -177,6 +177,6 @@ describe('Dashboard live clicks', () => {
         });
 
         expect(await screen.findByText('4,322 clicks in all', { exact: true })).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: /^3 clicks ?, analytics for abc123$/ })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /^3 clicks in all ?, analytics for abc123$/ })).toBeInTheDocument();
     });
 });

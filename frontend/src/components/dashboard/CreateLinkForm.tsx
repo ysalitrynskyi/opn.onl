@@ -75,13 +75,13 @@ export default function CreateLinkForm({
     const [safeLinkInterstitial, setSafeLinkInterstitial] = useState(false);
     const [folderId, setFolderId] = useState('');
     const [tagIds, setTagIds] = useState<number[]>([]);
-    const destination = useDestinationCheck(newUrl);
+    const destination = useDestinationCheck(withScheme(newUrl));
 
     // A UTM answer can land after a create cleared the form, while the panel it
     // came from animates away with the old destination still in its props.
     // Only the destination it was built from may be replaced.
     const applyUtm = (next: string, builtFrom: string) => {
-        setNewUrl(current => (current.trim() === builtFrom ? next : current));
+        setNewUrl(current => (withScheme(current) === builtFrom ? next : current));
     };
 
     // A folder or tag from the previous context cannot be filed on a link in this one.
@@ -137,11 +137,12 @@ export default function CreateLinkForm({
     const pasteClipboardUrl = async () => {
         try {
             const text = (await navigator.clipboard.readText()).trim();
-            if (/^https?:\/\/.+/.test(text)) {
+            const address = withScheme(text);
+            if (/^https?:/i.test(address) && !addressProblem(address)) {
                 setNewUrl(text);
                 onError('');
             } else {
-                onError('Clipboard does not contain an http(s) URL');
+                onError('The clipboard does not hold a web address');
             }
         } catch {
             onError('Clipboard access was denied. Paste the URL into the field instead.');
@@ -571,7 +572,7 @@ export default function CreateLinkForm({
                                 </div>
                             </div>
 
-                            <UtmBuilder url={newUrl} onApply={applyUtm} />
+                            <UtmBuilder url={withScheme(newUrl)} onApply={applyUtm} />
 
                             {appSettings.burn_after_reading_enabled && (
                                 <label className="flex items-center gap-2.5 text-sm text-muted cursor-pointer">

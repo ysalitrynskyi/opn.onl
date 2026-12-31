@@ -42,7 +42,8 @@ export default function Settings() {
         fetchData();
     }, [navigate]);
 
-    // Also after a passkey change. The page stays up meanwhile.
+    // Also after a passkey change. The page stays up meanwhile, and after a
+    // failure too: a new API key on it is shown only once.
     const fetchData = async () => {
         try {
             const [profileRes, settingsRes, passkeysRes, apiKeysRes] = await Promise.all([
@@ -55,7 +56,6 @@ export default function Settings() {
             if (!profileRes.ok) {
                 const data = await profileRes.json().catch(() => null) as { error?: string } | null;
                 setError(data?.error || 'Failed to load account settings. Please try again.');
-                setProfile(null);
                 return;
             }
 
@@ -73,7 +73,6 @@ export default function Settings() {
         } catch (err) {
             logger.error('Failed to fetch settings data', err);
             setError(failureMessage(err, 'Failed to load account settings. Please try again.'));
-            setProfile(null);
         } finally {
             setLoading(false);
         }

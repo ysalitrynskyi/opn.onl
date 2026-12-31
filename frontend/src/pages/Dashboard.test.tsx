@@ -409,8 +409,8 @@ describe('Dashboard Page', () => {
       }
       for (const name of [
         `Preview destination for ${code}`,
-        `Pin link ${code}`,
-        `Clone link ${code}`,
+        `Keep on top: link ${code}`,
+        `Duplicate link ${code}`,
         `Share link ${code}`,
         `Show QR code for ${code}`,
         `Edit link ${code}`,
@@ -418,7 +418,7 @@ describe('Dashboard Page', () => {
       ]) {
         expect(rowAction(name)).toBeInTheDocument();
       }
-      expect(screen.getByRole('link', { name: new RegExp(`^42 clicks ?, analytics for ${code}$`) })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: new RegExp(`^42 clicks in all ?, analytics for ${code}$`) })).toBeInTheDocument();
     }
   });
 
@@ -633,7 +633,7 @@ describe('Dashboard Page', () => {
     expect(sparklineRequests()).toEqual([[1, 2]]);
 
     // Pinning replaces the links array without changing which links there are.
-    await user.click(rowAction('Pin link aaa111'));
+    await user.click(rowAction('Keep on top: link aaa111'));
     await findRowAction('Unpin link aaa111');
     await settle();
     expect(sparklineRequests()).toEqual([[1, 2]]);
@@ -661,7 +661,7 @@ describe('Dashboard Page', () => {
     const { user } = render(<Dashboard />);
     await waitFor(() => expect(comparisons()).toHaveLength(2));
 
-    await user.click(rowAction('Clone link aaa111'));
+    await user.click(rowAction('Duplicate link aaa111'));
     await waitFor(() => expect(comparisons()).toHaveLength(3));
     expect(sparklineRequests()).toEqual([[1, 2], [3]]);
   });
@@ -672,7 +672,7 @@ describe('Dashboard Page', () => {
     const { user } = render(<Dashboard />);
     await waitFor(() => expect(comparisons()).toHaveLength(2));
 
-    await user.click(rowAction('Clone link aaa111'));
+    await user.click(rowAction('Duplicate link aaa111'));
     await waitFor(() => expect(sparklineRequests()).toEqual([[1, 2], [3]]));
     expect(await screen.findAllByText(/clone3/i)).not.toHaveLength(0);
     await settle();
@@ -753,8 +753,8 @@ describe('Dashboard Page', () => {
     });
 
     const { user } = render(<Dashboard />);
-    await user.click(await findRowAction('Pin link aaa111'));
-    await user.click(rowAction('Pin link bbb222'));
+    await user.click(await findRowAction('Keep on top: link aaa111'));
+    await user.click(rowAction('Keep on top: link bbb222'));
     expect(pinResolvers.length).toBe(2);
     pinResolvers.forEach((resolve) => resolve());
 
@@ -788,7 +788,7 @@ describe('Dashboard Page', () => {
         <ToastContainer />
       </>,
     );
-    await user.click(await findRowAction(/clone link/i));
+    await user.click(await findRowAction(/duplicate link/i));
 
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith(
@@ -814,7 +814,7 @@ describe('Dashboard Page', () => {
         <ToastContainer />
       </>,
     );
-    await user.click(await findRowAction(/clone link/i));
+    await user.click(await findRowAction(/duplicate link/i));
 
     expect(await screen.findByText(/clone failed/i)).toBeInTheDocument();
     expect(screen.queryAllByText(/cloned9/i)).toHaveLength(0);
@@ -837,7 +837,7 @@ describe('Dashboard Page', () => {
         expect.objectContaining({ method: 'POST' }),
       );
     });
-    expect(await findRowAction(/^pin link /i)).toBeInTheDocument();
+    expect(await findRowAction(/^keep on top: link /i)).toBeInTheDocument();
   });
 
   it('lists pinned links before unpinned links even when the pinned one is older', async () => {

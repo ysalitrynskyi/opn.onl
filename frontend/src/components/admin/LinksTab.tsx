@@ -7,7 +7,7 @@ import { API_ENDPOINTS, authFetch, shortLinkBase } from '../../config/api';
 import RowMenu from '../dashboard/RowMenu';
 import { pluralize } from '../../utils/plural';
 import { dangerButton, fieldClass, formatDate, listClass, pageOf, PER_PAGE, plainButton, usePagedList } from './lib';
-import { ListHead, Pager, SearchField, States } from './parts';
+import { ListHead, NotLoaded, Pager, SearchField, States } from './parts';
 import type { AdminLink, AdminTools, StateWord } from './types';
 
 const SORTS = ['created_desc', 'created_asc', 'clicks_desc'];
@@ -141,7 +141,7 @@ export default function LinksTab({ tools }: { tools: AdminTools }) {
 
     return (
         <div>
-            <ListHead count={list.total} noun="link" />
+            <ListHead list={list} noun="link" />
             <div className="mt-3 flex flex-wrap gap-2 sm:gap-3">
                 <SearchField label="Search links" placeholder="Search code, URL, title or owner email" tools={tools} />
                 <select
@@ -189,7 +189,7 @@ export default function LinksTab({ tools }: { tools: AdminTools }) {
             </div>
 
             {!list.loaded ? (
-                <p className="py-8 text-muted">Loading…</p>
+                <NotLoaded failed={list.failed} retry={list.load} />
             ) : links.length === 0 ? (
                 <p className="py-8 text-lg text-muted">No links match this filter.</p>
             ) : (

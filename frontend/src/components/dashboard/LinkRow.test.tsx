@@ -139,7 +139,7 @@ describe('LinkRow status badges', () => {
 
     it('flashes the count after a live click and leaves it alone otherwise', () => {
         const { rerender } = renderRow({}, null, 1);
-        const flashed = screen.getByRole('link', { name: /^3 clicks ?, analytics for abc123$/ });
+        const flashed = screen.getByRole('link', { name: /^3 clicks in all ?, analytics for abc123$/ });
         expect(flashed.querySelector('.animate-live-click')).not.toBeNull();
         rerender(
             <LinkRow
@@ -162,7 +162,7 @@ describe('LinkRow status badges', () => {
             />,
         );
         expect(
-            screen.getByRole('link', { name: /^3 clicks ?, analytics for abc123$/ }).querySelector('.animate-live-click'),
+            screen.getByRole('link', { name: /^3 clicks in all ?, analytics for abc123$/ }).querySelector('.animate-live-click'),
         ).toBeNull();
     });
 
@@ -270,7 +270,7 @@ describe('LinkRow for a team viewer', () => {
         render(row({ ...base, is_pinned: true }, { readOnly: true }));
         expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
         expect(rowAction('Share link abc123')).toBeInTheDocument();
-        for (const name of ['Unpin link abc123', 'Clone link abc123', 'Edit link abc123', 'Delete link abc123']) {
+        for (const name of ['Unpin link abc123', 'Duplicate link abc123', 'Edit link abc123', 'Delete link abc123']) {
             expect(screen.queryByRole('menuitem', { name })).not.toBeInTheDocument();
         }
         expect(screen.getByLabelText('Pinned')).toBeInTheDocument();
@@ -283,7 +283,7 @@ describe('LinkRow for a team viewer', () => {
     it('keeps every action for anyone else', () => {
         render(row(base));
         expect(screen.getByRole('checkbox', { name: 'Select link abc123' })).toBeInTheDocument();
-        for (const name of ['Pin link abc123', 'Clone link abc123', 'Edit link abc123', 'Delete link abc123']) {
+        for (const name of ['Keep on top: link abc123', 'Duplicate link abc123', 'Edit link abc123', 'Delete link abc123']) {
             expect(rowAction(name)).toBeInTheDocument();
         }
     });
@@ -328,7 +328,7 @@ describe('LinkRow clicks', () => {
 
     it('shows the total while there is no comparison', () => {
         render(row(base));
-        expect(screen.getByRole('link', { name: /^3 clicks ?, analytics for abc123$/ })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /^3 clicks in all ?, analytics for abc123$/ })).toBeInTheDocument();
     });
 });
 

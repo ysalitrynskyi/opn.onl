@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
-import { fieldClass } from './lib';
+import { fieldClass, plainButton } from './lib';
 import type { AdminTools, StateWord } from './types';
 
 /** The search box of a list. It waits for a pause in typing, and follows the address on back and forward. */
@@ -11,7 +11,10 @@ export function SearchField({ label, placeholder, tools }: { label: string; plac
     const [seen, setSeen] = useState(value);
     if (value !== seen) {
         setSeen(value);
-        if (value !== sent) setDraft(value);
+        if (value !== sent) {
+            setDraft(value);
+            setSent(value);
+        }
     }
     const { setParams } = tools;
 
@@ -74,11 +77,25 @@ export function States({ states }: { states: StateWord[] }) {
     );
 }
 
-/** The count above a list, and the line shown while it is empty or still loading. */
-export function ListHead({ count, noun, plural }: { count: number; noun: string; plural?: string }) {
+/** The count above a list; only the name until the list has arrived. */
+export function ListHead({ list, noun }: { list: { total: number; loaded: boolean }; noun: string }) {
+    const many = `${noun}s`;
     return (
         <h2 className="text-2xl lg:text-3xl">
-            {count.toLocaleString()} {count === 1 ? noun : plural ?? `${noun}s`}
+            {list.loaded
+                ? `${list.total.toLocaleString()} ${list.total === 1 ? noun : many}`
+                : many[0].toUpperCase() + many.slice(1)}
         </h2>
+    );
+}
+
+/** What stands in place of a list that has not arrived. The page says why above. */
+export function NotLoaded({ failed, retry }: { failed: boolean; retry: () => void }) {
+    if (!failed) return <p className="py-8 text-muted">Loading…</p>;
+    return (
+        <div className="py-8">
+            <p className="text-lg text-muted">This list did not load.</p>
+            <button type="button" onClick={retry} className={`${plainButton} mt-3`}>Try again</button>
+        </div>
     );
 }

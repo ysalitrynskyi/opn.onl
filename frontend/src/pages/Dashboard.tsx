@@ -67,8 +67,9 @@ export default function Dashboard() {
     // server holds the rest.
     const [total, setTotal] = useState(0);
     const [activeSearch, setActiveSearch] = useState('');
-    // How many links the account has, searched or not.
-    const [accountTotal, setAccountTotal] = useState(0);
+    // How many links the account has, searched or not. Unknown while the only
+    // list that has arrived is a search or a filter.
+    const [accountTotal, setAccountTotal] = useState<number | null>(null);
     const [accountClicks, setAccountClicks] = useState<number | null>(null);
     const [loadingMore, setLoadingMore] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -463,7 +464,12 @@ export default function Dashboard() {
         const current = listRef.current.scope;
         // With every link loaded a new order is a matter for this page alone.
         const sameOrder = current.sort === sort || listRef.current.loaded >= total;
-        if (current.orgId === orgId && current.folderId === folderId && current.tagId === tagId && sameOrder) return;
+        if (current.orgId === orgId && current.folderId === folderId && current.tagId === tagId && sameOrder) {
+            // Remember it all the same, or the next reload takes the new order
+            // for a new list and folds away the pages that are open.
+            listRef.current.scope = { ...current, sort };
+            return;
+        }
         const timer = window.setTimeout(() => { void fetchLinks(searchTerm); }, 0);
         return () => window.clearTimeout(timer);
     }, [loading, orgId, folderId, tagId, searchTerm, sort, total]);
@@ -558,6 +564,7 @@ export default function Dashboard() {
                 if (!res.ok) return;
                 const profile = await res.json();
                 if (typeof profile?.total_clicks === 'number') setAccountClicks(profile.total_clicks);
+                if (typeof profile?.link_count === 'number') setAccountTotal(known => known ?? profile.link_count);
             } catch (error) {
                 logger.error('Failed to fetch account totals', error);
             }
@@ -713,7 +720,7 @@ export default function Dashboard() {
                 linksFetchId.current += 1;
                 setLinks(prev => prev.filter(l => l.id !== id));
                 setTotal(t => Math.max(0, t - 1));
-                setAccountTotal(t => Math.max(0, t - 1));
+                setAccountTotal(t => t === null ? null : Math.max(0, t - 1));
             } else {
                 setError('Failed to delete link');
             }
@@ -1003,6 +1010,7 @@ export default function Dashboard() {
                     link={editingLink}
                     onClose={() => setEditingLink(null)}
                     onSave={handleUpdate}
+                    onTagsSaved={() => fetchLinks()}
                     burnEnabled={appSettings.burn_after_reading_enabled}
                     interstitialEnabled={appSettings.safe_link_interstitial_enabled}
                     routingEnabled={appSettings.conditional_routing_enabled}
@@ -1076,7 +1084,7 @@ export default function Dashboard() {
                     <div className="mb-4 mt-8 flex flex-wrap items-center gap-x-6 gap-y-1 lg:mt-10">
                         <div className="mr-auto">
                             <h1 className="text-3xl leading-tight lg:text-[2.75rem]">
-                                {linkCount.toLocaleString()} {pluralize(linkCount, 'link')}
+                                {linkCount === null ? 'Your links' : `${linkCount.toLocaleString()} ${pluralize(linkCount, 'link')}`}
                             </h1>
                             <p className="flex flex-wrap items-center gap-x-4 text-muted">
                                 {totalClicks !== null && (
@@ -1164,16 +1172,19 @@ export default function Dashboard() {
 
             {/* Links List */}
             <div className={showBulkBar ? 'pb-24 sm:pb-0' : undefined}>
-                {paginatedLinks.length > 0 && !readOnly && (
+                {paginatedLinks.length > 0 && (
                     <div className="mt-4 flex min-h-11 items-center justify-between gap-4 text-muted">
-                        <div className="flex items-center gap-3">
-                        <SelectAllCheckbox
-                            checked={allOnPage}
-                            indeterminate={selectedOnPage.length > 0 && !allOnPage}
-                            onChange={toggleSelectPage}
-                        />
-                        </div>
-                        <p className="text-right text-[0.95rem]">Clicks in 30 days<span className="max-sm:hidden">, and in the 30 before</span></p>
+                        {!readOnly && (
+                            <SelectAllCheckbox
+                                checked={allOnPage}
+                                indeterminate={selectedOnPage.length > 0 && !allOnPage}
+                                onChange={toggleSelectPage}
+                            />
+                        )}
+                        <p className="ml-auto text-right text-[0.95rem]">
+                            Clicks in 30 days
+                            {sortBy === 'clicks' ? ', and in all' : <span className="max-sm:hidden">, and in the 30 before</span>}
+                        </p>
                     </div>
                 )}
                 {showBulkBar && (
@@ -1194,6 +1205,7 @@ export default function Dashboard() {
                                 key={link.id}
                                 link={link}
                                 sparkline={sparklineData[link.id]}
+                                showAll={sortBy === 'clicks'}
                                 copied={copiedId === link.id}
                                 sourceCopied={copiedSourceId === link.id}
                                 cloning={cloningIds.has(link.id)}

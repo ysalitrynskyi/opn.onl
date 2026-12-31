@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Ban, Check, Trash2 } from 'lucide-react';
 import { API_ENDPOINTS, authFetch } from '../../config/api';
 import { dangerButton, fieldClass, formatDate, listClass, pageOf, PER_PAGE, plainButton, usePagedList, wordLink } from './lib';
-import { ListHead, Pager } from './parts';
+import { ListHead, NotLoaded, Pager } from './parts';
 import type { AdminReport, AdminTools } from './types';
 
 type ReportFilter = 'open' | 'resolved' | 'dismissed';
@@ -59,7 +59,7 @@ export default function ReportsTab({ tools }: { tools: AdminTools }) {
     return (
         <div>
             <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-                <ListHead count={list.total} noun="report" />
+                <ListHead list={list} noun="report" />
                 <label className="flex items-center gap-3 font-medium text-ink">
                     Show
                     <select
@@ -81,7 +81,7 @@ export default function ReportsTab({ tools }: { tools: AdminTools }) {
             )}
 
             {!list.loaded ? (
-                <p className="py-8 text-muted">Loading…</p>
+                <NotLoaded failed={list.failed} retry={list.load} />
             ) : list.rows.length === 0 ? (
                 <p className="py-8 text-lg text-muted">No {status} reports</p>
             ) : (
