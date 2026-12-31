@@ -6857,8 +6857,8 @@ async fn compared_clicks(
     link_ids: Vec<i32>,
     today: chrono::NaiveDate,
 ) -> Result<HashMap<i32, (i64, i64)>, sea_orm::DbErr> {
-    let recent_start = (today - chrono::Duration::days(COMPARED_DAYS - 1))
-        .and_time(chrono::NaiveTime::MIN);
+    let recent_start =
+        (today - chrono::Duration::days(COMPARED_DAYS - 1)).and_time(chrono::NaiveTime::MIN);
     let previous_start = recent_start - chrono::Duration::days(COMPARED_DAYS);
     // `count` skips NULL, which is what the CASE gives a click outside the period.
     let recent = Func::count(Expr::case(
