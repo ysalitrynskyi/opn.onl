@@ -123,16 +123,16 @@ describe('Overview page', () => {
         expect(cell('Oct 17')).toHaveTextContent('1');
     });
 
-    it('compares the week with the 7 whole days before it and names them', async () => {
-        // Oct 1 to Oct 16. The last 7 × 24 hours can reach into Oct 9, so the week before is Oct 2 to Oct 8.
+    it('compares the week with the 7 days before it', async () => {
+        // Oct 1 to Oct 16: this week is Oct 10 to Oct 16, the week before Oct 3 to Oct 9.
         const days = Array.from({ length: 16 }, (_, i) => ({
             date: `2026-10-${String(i + 1).padStart(2, '0')}`,
-            count: i === 0 ? 1000 : i === 8 ? 500 : i < 8 ? 5 : 4,
+            count: i < 2 ? 1000 : i < 9 ? 5 : 4,
         }));
         global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve({ ...stats, clicks_by_day: days }) });
         render(<Overview />);
 
-        expect(await screen.findByText('Fewer than in the week of Oct 2 to Oct 8: 35 clicks')).toBeInTheDocument();
+        expect(await screen.findByText('Fewer than in the 7 days before: 35 clicks')).toBeInTheDocument();
     });
 
     it('says how many links do not open, and nothing when all do', async () => {

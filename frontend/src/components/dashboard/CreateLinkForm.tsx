@@ -620,7 +620,7 @@ export default function CreateLinkForm({
                         className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-ink px-4 font-bold text-white hover:bg-primary-900"
                     >
                         {createdCopied ? <Check className="h-5 w-5" aria-hidden="true" /> : <Copy className="h-5 w-5" aria-hidden="true" />}
-                        {createdCopied ? 'Copied' : 'Copy the new link'}
+                        {createdCopied ? 'Copied' : <span>Copy<span className="max-sm:sr-only"> the new link</span></span>}
                     </button>
                 </div>
             )}

@@ -1811,7 +1811,7 @@ describe('Admin Page', () => {
             expect(screen.getByText('owner@users.opn.onl')).toBeInTheDocument();
             expect(screen.getByText(new Date('2026-10-16T12:00:00Z').toLocaleDateString())).toBeInTheDocument();
             expect(screen.getByText('1 report')).toBeInTheDocument();
-            expect(screen.getByRole('link', { name: 'Open https://www.iana.org/help/example-domains' })).toHaveAttribute(
+            expect(screen.getByRole('link', { name: 'Open it: https://www.iana.org/help/example-domains' })).toHaveAttribute(
                 'rel',
                 'noopener noreferrer nofollow',
             );
@@ -1843,7 +1843,7 @@ describe('Admin Page', () => {
             await openReports();
 
             expect(screen.getByText(/^Now/)).toBeInTheDocument();
-            expect(screen.getByRole('link', { name: 'Open https://iana.org/moved-after-the-report' })).toHaveAttribute(
+            expect(screen.getByRole('link', { name: 'Open it: https://iana.org/moved-after-the-report' })).toHaveAttribute(
                 'rel',
                 'noopener noreferrer nofollow',
             );

@@ -65,14 +65,18 @@ input:-webkit-autofill:focus {
 ::-webkit-scrollbar-thumb:hover { background: oklch(0.78 0.012 266); }
 
 *:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px white, 0 0 0 4px oklch(0.458 0.242 267);
+  /* An outline, not a shadow: Safari draws no shadow on a checkbox, and
+     Windows high contrast removes shadows everywhere. */
+  outline: 2px solid oklch(0.458 0.242 267);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px white;
   border-radius: 4px;
 }
 
 /* On cobalt and ink the cobalt ring would vanish. */
 .on-dark *:focus-visible {
-  box-shadow: 0 0 0 2px oklch(0.217 0.050 270), 0 0 0 5px oklch(0.904 0.097 83);
+  outline: 3px solid oklch(0.904 0.097 83);
+  box-shadow: 0 0 0 2px oklch(0.217 0.050 270);
 }
 
 ::selection {
@@ -91,11 +95,12 @@ input:-webkit-autofill:focus {
 
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-delay: 0s !important; transition-duration: 0s !important; scroll-behavior: auto !important; }
 }
 
 
-.font-mono { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; }
+/* Addresses are read letter by letter: no joined :// or ->. */
+.font-mono { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; font-variant-ligatures: none; }
 
 /* ===== Editorial prose ===== */
 .prose h2 { font-family: var(--font-display); @apply text-2xl font-bold text-ink mt-10 mb-4 tracking-tight; }

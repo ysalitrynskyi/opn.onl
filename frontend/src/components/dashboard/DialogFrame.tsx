@@ -38,6 +38,8 @@ export default function DialogFrame({ title, onClose, busy = false, wide = false
         return () => document.removeEventListener('keydown', onKeyDown);
     }, [busy, onClose]);
 
+    // On a very low screen (a phone on its side, 400 % zoom) a fixed title and
+    // footer would leave no room for the fields: there the whole dialog scrolls.
     return (
         <div
             className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/70 p-2 sm:p-6"
@@ -52,7 +54,7 @@ export default function DialogFrame({ title, onClose, busy = false, wide = false
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={titleId}
-                className={`flex max-h-full w-full flex-col rounded-2xl bg-surface shadow-lift ${wide ? 'max-w-2xl' : 'max-w-md'}`}
+                className={`flex max-h-full w-full flex-col rounded-2xl bg-surface shadow-lift [@media(max-height:480px)]:block [@media(max-height:480px)]:overflow-y-auto ${wide ? 'max-w-2xl' : 'max-w-md'}`}
             >
                 <div className="flex items-center justify-between gap-3 border-b border-line2 py-2 pl-4 pr-2 sm:pl-6 sm:pr-4">
                     <h2 id={titleId} className="min-w-0 text-xl [overflow-wrap:anywhere]">{title}</h2>
@@ -60,7 +62,7 @@ export default function DialogFrame({ title, onClose, busy = false, wide = false
                         <X className="h-6 w-6" aria-hidden="true" />
                     </button>
                 </div>
-                <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">{children}</div>
+                <div className="min-h-0 overflow-y-auto overscroll-contain [@media(max-height:480px)]:overflow-visible px-4 py-4 sm:px-6 sm:py-5">{children}</div>
                 {footer && (
                     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line2 px-4 py-3 sm:px-6">{footer}</div>
                 )}

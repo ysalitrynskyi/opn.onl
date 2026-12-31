@@ -75,15 +75,15 @@ test.describe('Password prompt page', () => {
         await expect(page.getByLabel('Password')).toBeFocused();
     });
 
-    test('enables Continue only while a password is typed', async ({ page }) => {
-        const button = page.getByRole('button', { name: 'Continue' });
-        await expect(button).toBeDisabled();
+    test('sends nothing without a password and puts the cursor in the field', async ({ page }) => {
+        let sent = 0;
+        page.on('request', (r) => { if (r.url().endsWith('/verify')) sent += 1; });
+        await page.getByRole('button', { name: 'Continue' }).click();
 
-        await page.getByLabel('Password').fill('something');
-        await expect(button).toBeEnabled();
-
-        await page.getByLabel('Password').fill('');
-        await expect(button).toBeDisabled();
+        const password = page.getByLabel('Password');
+        await expect(password).toBeFocused();
+        expect(await password.evaluate((field: HTMLInputElement) => field.validity.valueMissing)).toBe(true);
+        expect(sent).toBe(0);
     });
 
     test('offers a way back to the homepage', async ({ page }) => {

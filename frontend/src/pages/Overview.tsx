@@ -60,10 +60,9 @@ export default function Overview() {
     // only the gaps inside that series; the browser clock must not add or
     // drop days. "Today" on the tiles is the server's UTC day.
     const series = stats ? zeroFillUtcDays(stats.clicks_by_day) : [];
-    // `clicks_this_week` is the last 7 × 24 hours, so it reaches into the 8th
-    // day from the end. The 7 whole days before that one are the week to
-    // compare with; the line names them.
-    const weekBefore = series.length >= 15 ? series.slice(-15, -8) : [];
+    // `clicks_this_week` counts the last 7 UTC days; the 7 before them are
+    // the week to compare with.
+    const weekBefore = series.length >= 14 ? series.slice(-14, -7) : [];
     const closed = stats ? stats.total_links - stats.active_links : 0;
 
     return (
@@ -99,7 +98,7 @@ export default function Overview() {
                                         <Change
                                             recent={stats.clicks_this_week}
                                             previous={weekBefore.reduce((sum, day) => sum + day.count, 0)}
-                                            period={`the week of ${formatDayBucketLabel(weekBefore[0].date)} to ${formatDayBucketLabel(weekBefore[6].date)}`}
+                                            period="the 7 days before"
                                         />
                                     )}
                                     {closed > 0 && (

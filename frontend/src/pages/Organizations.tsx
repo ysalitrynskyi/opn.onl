@@ -772,7 +772,7 @@ export default function Organizations() {
                 <div className="grid items-start gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
                     <div className={selected ? 'hidden lg:block' : undefined}>
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <h2 ref={listHeading} tabIndex={-1} className="text-2xl outline-none">Your teams</h2>
+                            <h2 ref={listHeading} tabIndex={-1} className="text-2xl focus:outline-none focus-visible:shadow-none">Your teams</h2>
                             <p className="text-muted">{orgs.length} {pluralize(orgs.length, 'team')}</p>
                         </div>
                         {orgs.length === 0 ? (

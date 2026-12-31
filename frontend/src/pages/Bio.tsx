@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, Link as RouterLink } from 'react-router-dom';
 import { MapPin, ArrowUpRight } from 'lucide-react';
 import { API_ENDPOINTS } from '../config/api';
@@ -8,7 +8,7 @@ import { bioThemeId, type BioThemeId } from './bioThemes';
 
 /** Colour classes for one bio theme: the page, its quiet text and its lines. */
 const BIO_LOOK: Record<BioThemeId, { page: string; quiet: string; line: string }> = {
-    '': { page: '', quiet: 'text-muted', line: 'border-line2' },
+    '': { page: 'bg-paper', quiet: 'text-muted', line: 'border-line2' },
     ink: { page: 'on-dark bg-ink text-white', quiet: 'text-white/80', line: 'border-white/40' },
     cobalt: { page: 'on-dark bg-primary-700 text-white', quiet: 'text-white/90', line: 'border-white/40' },
 };
@@ -59,6 +59,15 @@ export default function Bio() {
         return () => { cancelled = true; };
     }, [username]);
 
+    // Safari on a phone paints the strips behind its own bars in the colour of
+    // the body, not of the page that fills it.
+    const sheet = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (!sheet.current) return;
+        document.body.style.backgroundColor = getComputedStyle(sheet.current).backgroundColor;
+        return () => { document.body.style.backgroundColor = ''; };
+    }, [profile]);
+
     if (loading) {
         return <p role="status" className="page-frame min-h-[60vh] py-12 text-lg text-muted lg:py-24">Loading the page…</p>;
     }
@@ -80,7 +89,7 @@ export default function Bio() {
     const look = BIO_LOOK[theme];
 
     return (
-        <div data-bio-theme={theme || 'light'} className={`min-h-screen ${look.page}`}>
+        <div ref={sheet} data-bio-theme={theme || 'light'} className={`min-h-screen ${look.page}`}>
             {/* Bio pages are not indexed by default — they're public only to those
                 who have the link. */}
             <SEO

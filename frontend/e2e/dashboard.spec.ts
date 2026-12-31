@@ -487,6 +487,19 @@ test.describe('Dashboard - Link Actions', () => {
         await expect.poll(() => qr.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     });
 
+    test('the edit dialog scrolls as a whole on a very low screen', async ({ page }) => {
+        // An iPhone on its side; 400 % zoom on a laptop is as low.
+        await page.setViewportSize({ width: 740, height: 340 });
+        await chooseRowAction(linkRow(page, link), 'Edit link');
+        const dialog = page.getByRole('dialog');
+        const save = dialog.getByRole('button', { name: 'Save changes' });
+        await expect(save).not.toBeInViewport();
+        await save.scrollIntoViewIfNeeded();
+        await expect(save).toBeInViewport();
+        // The title made room for the fields.
+        await expect(dialog.getByRole('heading', { name: 'Edit link' })).not.toBeInViewport();
+    });
+
     test('should edit a link destination', async ({ page, request }) => {
         await chooseRowAction(linkRow(page, link), 'Edit link');
         const dialog = page.getByRole('dialog');

@@ -5,8 +5,8 @@ What was found, what may not change, and what was decided. Add to it as work goe
 ## State
 
 - Chosen: direction A, the folding ruler.
-- Done: home, Features, Pricing, About and the dashboard; share pictures; head tags.
-- In work: the remaining pages, speed, and the [device tests](device-tests.md).
+- Done: every page, the admin panel, share pictures, head tags, and the fixes from an outside review.
+- Open: what the [device tests](device-tests.md) mark `-`, and loading speed on a slow line.
 
 ## Measured before (1.9.0, sample data)
 
@@ -21,9 +21,7 @@ What was found, what may not change, and what was decided. Add to it as work goe
 | Analytics at 390 px | up to 6 px of sideways scrolling with a longer code |
 | First link from nothing | 5 steps to the dashboard, then verification |
 
-Not measured yet: contrast and roles with axe, the consent bar (it needs a build with an analytics
-id), speed, Firefox and WebKit, a screen reader, a real phone, and the other main jobs (change a
-destination, QR code, team link, API key, bio page, password recovery, self-hosting from the README).
+Never measured: the consent bar (it needs a build with an analytics id) and speed on a slow line.
 
 ## May not change
 
@@ -47,8 +45,8 @@ destination, QR code, team link, API key, bio page, password recovery, self-host
 ## The look
 
 - **The ruler** is the one strong picture. The visitor's own address is printed on its slats and it
-  folds up when the address becomes short. It stands on the home page and on the share pictures,
-  nowhere else: used everywhere it would turn into decoration.
+  folds up when the address becomes short, with the number of characters before and after. It stands
+  on the home page, on the share pictures and on the page for a wrong address, nowhere else: used everywhere it would turn into decoration.
 - **Colors.** Cobalt is the ground of the header and of the opening of a public page, and the color of
   links and of what is active. Sand is the action on cobalt and the wood of the ruler. Ink is text,
   the action on white and the footer. Red and green only accompany a word.
@@ -59,6 +57,24 @@ destination, QR code, team link, API key, bio page, password recovery, self-host
   Nothing floats on a shadow except an open menu or dialog.
 - **Navigation** is in the header itself, also when signed in. There is no account menu: it hid four
   addresses behind an icon.
+
+- **Focus** is an outline with a gap, cobalt on white and sand on dark. Not a shadow: Safari draws none
+  on a checkbox, and Windows high contrast removes shadows.
+- **Profile pages** (`/@name`) belong to their owner: no header or footer of the site.
+- **Low screens** (under 480 px: a phone on its side, 400 % zoom) scroll a dialog as a whole.
+
+## What behaves differently
+
+For the release notes.
+
+| Change | Reason |
+|---|---|
+| `GET /links/{id}/stats` and `GET /analytics/dashboard` count whole UTC days, today included. 30 days are 30 entries, not 31 | The window began at the hour of the request, so the first day was cut and the dashboard and statistics showed two numbers for one period |
+| `GET /links` takes `sort`; `GET /links/sparklines` adds `last_30_days` and `previous_30_days` | Sorting by clicks covered only the links already loaded |
+| `GET /admin/stats` answers 500 when the database fails | It answered zeros |
+| The admin filter for suspicious links includes reserved hosts | The count left them out |
+
+No database migration.
 
 ## Head tags and share pictures: what changed and why
 

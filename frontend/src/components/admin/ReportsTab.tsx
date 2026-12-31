@@ -16,7 +16,7 @@ function ReportedAddress({ url }: { url: string }) {
     return (
         <>
             <span className="text-ink">{url}</span>{' '}
-            <a href={url} {...outside} aria-label={`Open ${url}`} className={wordLink}>Open it</a>
+            <a href={url} {...outside} aria-label={`Open it: ${url}`} className={wordLink}>Open it</a>
         </>
     );
 }

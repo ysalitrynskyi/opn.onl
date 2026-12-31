@@ -237,15 +237,19 @@ test.describe('Register page', () => {
         await expect(page).toHaveURL('/terms');
     });
 
-    test('enables Create account only from 8 characters', async ({ page }) => {
-        const submit = page.getByRole('button', { name: 'Create account' });
+    test('sends nothing with fewer than 8 characters and puts the cursor in the password', async ({ page }) => {
+        let sent = 0;
+        page.on('request', (r) => { if (r.url().endsWith('/auth/register')) sent += 1; });
+        const password = page.getByLabel('Password');
         await page.getByLabel('Email address').fill(uniqueEmail());
+        // Typed, not filled: a browser checks the length only of what a person entered.
+        await password.pressSequentially('1234567');
+        await page.getByRole('button', { name: 'Create account' }).click();
 
-        await page.getByLabel('Password').fill('1234567');
-        await expect(submit).toBeDisabled();
-
-        await page.getByLabel('Password').fill('12345678');
-        await expect(submit).toBeEnabled();
+        await expect(password).toBeFocused();
+        expect(await password.evaluate((field: HTMLInputElement) => field.validity.valid)).toBe(false);
+        await expect(page).toHaveURL('/register');
+        expect(sent).toBe(0);
     });
 });
 

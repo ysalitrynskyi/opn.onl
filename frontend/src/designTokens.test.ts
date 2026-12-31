@@ -118,6 +118,18 @@ describe('design token contrast (WCAG AA, 4.5:1 for body text)', () => {
     });
 });
 
+describe('keyboard focus', () => {
+    // Safari draws no shadow on a checkbox and Windows high contrast removes
+    // shadows, so a ring made of a shadow is no ring there.
+    it('is drawn with an outline', () => {
+        const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+        const rule = css.match(/\n\*:focus-visible \{([^}]*)\}/)![1];
+        expect(rule).toMatch(/outline: 2px solid/);
+        const onDark = css.match(/\.on-dark \*:focus-visible \{([^}]*)\}/)![1];
+        expect(onDark).toMatch(/outline: 3px solid/);
+    });
+});
+
 describe('screen variants', () => {
     // One screen with a raw or combined query silently turns every `max-*`
     // variant off, and what they hide on a phone shows again.
