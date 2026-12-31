@@ -160,11 +160,20 @@ pub async fn create_api_key(
         );
     }
 
-    let count = api_keys::Entity::find()
+    let count = match api_keys::Entity::find()
         .filter(api_keys::Column::UserId.eq(auth.user_id))
         .count(&txn)
         .await
-        .unwrap_or(0);
+    {
+        Ok(count) => count,
+        Err(_) => {
+            let _ = txn.rollback().await;
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to create API key",
+            );
+        }
+    };
     if count >= MAX_API_KEYS {
         let _ = txn.rollback().await;
         return json_error(
@@ -237,6 +246,7 @@ pub async fn create_api_key(
     responses(
         (status = 200, description = "The caller's API keys (secrets never returned)", body = [ApiKeyInfo]),
         (status = 401, description = "Unauthorized"),
+        (status = 500, description = "The keys could not be read"),
     ),
     tag = "Authentication",
     security(("bearer_auth" = []))
@@ -247,12 +257,19 @@ pub async fn list_api_keys(State(state): State<AppState>, headers: HeaderMap) ->
         Err(unavailable) => return unavailable.into_response(),
         Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
-    let keys = api_keys::Entity::find()
+    // An empty list would tell the owner that no key can reach the account.
+    let keys = match api_keys::Entity::find()
         .filter(api_keys::Column::UserId.eq(auth.user_id))
         .order_by_desc(api_keys::Column::CreatedAt)
         .all(&state.db)
         .await
-        .unwrap_or_default();
+    {
+        Ok(keys) => keys,
+        Err(error) => {
+            tracing::error!("Failed to list API keys: {error}");
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error");
+        }
+    };
     let out: Vec<ApiKeyInfo> = keys
         .into_iter()
         .map(|k| {

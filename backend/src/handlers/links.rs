@@ -213,6 +213,23 @@ fn link_state_unavailable() -> (StatusCode, &'static str) {
     )
 }
 
+/// The live link under a code a visitor typed. The database refuses a NUL in a
+/// text value, and no stored code can hold one, so such a code is a missing
+/// link, not a failed lookup.
+pub(crate) async fn live_link_by_code<C: ConnectionTrait>(
+    db: &C,
+    code: &str,
+) -> Result<Option<links::Model>, DbErr> {
+    if code.contains('\0') {
+        return Ok(None);
+    }
+    links::Entity::find()
+        .filter(links::Column::Code.eq(code))
+        .filter(links::Column::DeletedAt.is_null())
+        .one(db)
+        .await
+}
+
 /// Validate organization membership plus exact folder/tag ownership scope.
 ///
 /// Call this inside the same transaction that inserts or updates the link. Row
@@ -2248,11 +2265,10 @@ pub async fn create_link(
 
     // Check email verification for authenticated users
     if let Some(uid) = user_id {
-        let user = users::Entity::find_by_id(uid)
-            .one(&state.db)
-            .await
-            .ok()
-            .flatten();
+        let user = match users::Entity::find_by_id(uid).one(&state.db).await {
+            Ok(user) => user,
+            Err(error) => return CredentialCheckFailed::log(error).into_response(),
+        };
 
         if let Some(u) = user
             && !verification_satisfied(&state, &u)
@@ -2274,7 +2290,10 @@ pub async fn create_link(
     if let Some(uid) = user_id
         && let Some(cap) = get_max_links_per_user()
     {
-        let existing = count_own_live_links(&state.db, uid).await;
+        let existing = match count_own_live_links(&state.db, uid).await {
+            Ok(existing) => existing,
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
+        };
         if existing >= cap {
             return (
                 StatusCode::FORBIDDEN,
@@ -2351,12 +2370,10 @@ pub async fn create_link(
         }
 
         // Check if alias exists (active links)
-        let exists_active = links::Entity::find()
-            .filter(links::Column::Code.eq(&alias))
-            .filter(links::Column::DeletedAt.is_null())
-            .one(&state.db)
-            .await
-            .unwrap_or(None);
+        let exists_active = match live_link_by_code(&state.db, &alias).await {
+            Ok(link) => link,
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
+        };
 
         if exists_active.is_some() {
             return (
@@ -2373,12 +2390,15 @@ pub async fn create_link(
         // fail. Reject explicitly with a clear message rather than 500 later.
         // A code whose link row was purged is reserved the same way, but only
         // the retired_codes table remembers it.
-        let exists_deleted = links::Entity::find()
+        let exists_deleted = match links::Entity::find()
             .filter(links::Column::Code.eq(&alias))
             .filter(links::Column::DeletedAt.is_not_null())
             .one(&state.db)
             .await
-            .unwrap_or(None);
+        {
+            Ok(link) => link,
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
+        };
         let retired = match retired_codes::is_retired(&state.db, &alias).await {
             Ok(retired) => retired,
             Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
@@ -2713,12 +2733,7 @@ pub async fn preview_link(
         json_error(status, message)
     };
 
-    let link = match links::Entity::find()
-        .filter(links::Column::Code.eq(clean_code))
-        .filter(links::Column::DeletedAt.is_null())
-        .one(&state.db)
-        .await
-    {
+    let link = match live_link_by_code(&state.db, clean_code).await {
         Ok(link) => link,
         Err(error) => return preview_unavailable(error),
     };
@@ -2735,7 +2750,8 @@ pub async fn preview_link(
     };
 
     match link {
-        Some(link) => {
+        Some(mut link) => {
+            state.click_buffer.include_pending(&mut link);
             let is_expired = if let Some(exp) = link.expires_at {
                 exp < Utc::now().naive_utc()
             } else {
@@ -3186,12 +3202,7 @@ pub async fn redirect_link(
 
     // Fallback to database lookup. A pool error is not "no such link": that
     // 404 is what a visitor (and a cache) would treat as the code being free.
-    let link = match links::Entity::find()
-        .filter(links::Column::Code.eq(&code))
-        .filter(links::Column::DeletedAt.is_null())
-        .one(&state.db)
-        .await
-    {
+    let link = match live_link_by_code(&state.db, &code).await {
         Ok(link) => link,
         Err(error) => {
             tracing::error!("Failed to load link {}: {}", code, error);
@@ -3663,12 +3674,7 @@ pub async fn verify_link_password(
     _headers: HeaderMap,
     Json(payload): Json<VerifyPasswordRequest>,
 ) -> impl IntoResponse {
-    let link = match links::Entity::find()
-        .filter(links::Column::Code.eq(&code))
-        .filter(links::Column::DeletedAt.is_null())
-        .one(&state.db)
-        .await
-    {
+    let link = match live_link_by_code(&state.db, &code).await {
         Ok(Some(link)) => link,
         Ok(None) => {
             return (
@@ -4869,13 +4875,16 @@ pub async fn get_user_links(
 
     // A failed read is a 500: an empty 200 would show the dashboard's "no links
     // yet" state for an account that has links.
-    let user_links = match link_query.all(&state.db).await {
+    let mut user_links = match link_query.all(&state.db).await {
         Ok(rows) => rows,
         Err(error) => {
             tracing::error!("Failed to list links: {}", error);
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error");
         }
     };
+    for link in &mut user_links {
+        state.click_buffer.include_pending(link);
+    }
     let page_ids: Vec<i32> = user_links.iter().map(|l| l.id).collect();
     let mut tags_by_link = match get_tags_by_link_ids(&state.db, &page_ids).await {
         Ok(tags) => tags,
@@ -4914,6 +4923,7 @@ pub async fn get_user_links(
         (status = 200, description = "The link", body = LinkResponse),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "No such link, or the caller may not read it"),
+        (status = 500, description = "The link could not be read"),
     ),
     tag = "Links",
     security(("bearer_auth" = []), ("api_key" = []))
@@ -4929,12 +4939,20 @@ pub async fn get_link(
         Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
 
-    let link = match live_link_for(&state.db, id, user_id, LinkAction::Read).await {
+    let mut link = match live_link_for(&state.db, id, user_id, LinkAction::Read).await {
         Ok(link) => link,
         Err(denied) => return denied.into_response(),
     };
+    state.click_buffer.include_pending(&mut link);
 
-    let tags = get_link_tags(&state.db, link.id).await;
+    // An editor that is told "no tags" would save that.
+    let tags = match get_tags_by_link_ids(&state.db, &[link.id]).await {
+        Ok(mut by_link) => by_link.remove(&link.id).unwrap_or_default(),
+        Err(error) => {
+            tracing::error!("Failed to load tags for link {}: {}", link.id, error);
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error");
+        }
+    };
     (
         StatusCode::OK,
         Json(LinkResponse::from_model(
@@ -5615,7 +5633,7 @@ pub async fn update_link(
     }
 
     match active_link.update(&txn).await {
-        Ok(updated) => {
+        Ok(mut updated) => {
             if txn.commit().await.is_err() {
                 state
                     .click_buffer
@@ -5642,6 +5660,7 @@ pub async fn update_link(
                     .into_response();
             }
 
+            state.click_buffer.include_pending(&mut updated);
             let tags = get_link_tags(&state.db, updated.id).await;
             let base_url = get_base_url();
             let api_url = get_api_url();
@@ -5748,11 +5767,10 @@ pub async fn bulk_create_links(
 
     // Check email verification for authenticated users
     if let Some(uid) = user_id {
-        let user = users::Entity::find_by_id(uid)
-            .one(&state.db)
-            .await
-            .ok()
-            .flatten();
+        let user = match users::Entity::find_by_id(uid).one(&state.db).await {
+            Ok(user) => user,
+            Err(error) => return CredentialCheckFailed::log(error).into_response(),
+        };
 
         if let Some(u) = user
             && !verification_satisfied(&state, &u)
@@ -5784,7 +5802,10 @@ pub async fn bulk_create_links(
     // anonymous. Tracks the remaining budget as links are created.
     let mut remaining_budget: Option<u64> = None;
     if let (Some(uid), Some(cap)) = (user_id, get_max_links_per_user()) {
-        let existing = count_own_live_links(&state.db, uid).await;
+        let existing = match count_own_live_links(&state.db, uid).await {
+            Ok(existing) => existing,
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
+        };
         remaining_budget = Some(cap.saturating_sub(existing));
     }
 
@@ -6055,15 +6076,21 @@ pub async fn bulk_delete_links(
     };
 
     let mut deleted = 0u64;
+    let mut failed = false;
     let mut invalidated: Vec<String> = Vec::new();
 
     // Ids the caller may not delete are skipped; `deleted` counts rows changed.
+    // A link that could not be read or written is not one of those: the rest
+    // is still done, and the answer is an error.
     for id in unique_ids(payload.ids) {
-        let link = links::Entity::find_by_id(id)
-            .one(&state.db)
-            .await
-            .ok()
-            .flatten();
+        let link = match links::Entity::find_by_id(id).one(&state.db).await {
+            Ok(link) => link,
+            Err(error) => {
+                tracing::error!("Bulk delete could not read link {id}: {error}");
+                failed = true;
+                continue;
+            }
+        };
 
         if let Some(link) = link
             && access.can(&link, LinkAction::Delete)
@@ -6074,9 +6101,15 @@ pub async fn bulk_delete_links(
             let mut active_link: links::ActiveModel = link.into();
             active_link.deleted_at = Set(Some(chrono::Utc::now().naive_utc()));
 
-            if active_link.update(&state.db).await.is_ok() {
-                deleted += 1;
-                invalidated.push(code);
+            match active_link.update(&state.db).await {
+                Ok(_) => {
+                    deleted += 1;
+                    invalidated.push(code);
+                }
+                Err(error) => {
+                    tracing::error!("Bulk delete could not delete link {id}: {error}");
+                    failed = true;
+                }
             }
         }
     }
@@ -6094,6 +6127,13 @@ pub async fn bulk_delete_links(
             }),
         )
             .into_response();
+    }
+
+    if failed {
+        return json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Some links could not be deleted. Please try again",
+        );
     }
 
     (StatusCode::OK, Json(BulkDeleteResponse { deleted })).into_response()
@@ -6151,15 +6191,21 @@ pub async fn bulk_update_links(
     };
 
     let mut updated = 0u64;
+    let mut failed = false;
     let mut invalidated: Vec<String> = Vec::new();
 
     // Ids the caller may not edit are skipped; `updated` counts rows changed.
+    // A link that could not be read or written is not one of those: the rest
+    // is still done, and the answer is an error.
     for id in unique_ids(payload.ids) {
-        let link = links::Entity::find_by_id(id)
-            .one(&state.db)
-            .await
-            .ok()
-            .flatten();
+        let link = match links::Entity::find_by_id(id).one(&state.db).await {
+            Ok(link) => link,
+            Err(error) => {
+                tracing::error!("Bulk update could not read link {id}: {error}");
+                failed = true;
+                continue;
+            }
+        };
 
         if let Some(link) = link
             && access.can(&link, LinkAction::Write)
@@ -6181,7 +6227,10 @@ pub async fn bulk_update_links(
 
             let txn = match state.db.begin().await {
                 Ok(txn) => txn,
-                Err(_) => continue,
+                Err(_) => {
+                    failed = true;
+                    continue;
+                }
             };
             if payload.remove_folder == Some(true) {
                 active_link.folder_id = Set(None);
@@ -6192,8 +6241,14 @@ pub async fn bulk_update_links(
                     Ok(true) => {
                         active_link.folder_id = Set(Some(folder_id));
                     }
-                    _ => {
+                    Ok(false) => {
                         let _ = txn.rollback().await;
+                        continue;
+                    }
+                    Err(error) => {
+                        tracing::error!("Bulk update could not read folder {folder_id}: {error}");
+                        let _ = txn.rollback().await;
+                        failed = true;
                         continue;
                     }
                 }
@@ -6210,10 +6265,13 @@ pub async fn bulk_update_links(
                     if txn.commit().await.is_ok() {
                         updated += 1;
                         invalidated.push(code);
+                    } else {
+                        failed = true;
                     }
                 }
                 Err(_) => {
                     let _ = txn.rollback().await;
+                    failed = true;
                 }
             }
         }
@@ -6232,6 +6290,13 @@ pub async fn bulk_update_links(
             }),
         )
             .into_response();
+    }
+
+    if failed {
+        return json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Some links could not be updated. Please try again",
+        );
     }
 
     (StatusCode::OK, Json(BulkUpdateResponse { updated })).into_response()
@@ -6602,7 +6667,10 @@ pub async fn clone_link(
     // create_link / bulk_create_links. Skipping it lets a user at the
     // advertised MAX_LINKS_PER_USER mint extra active links.
     if let Some(cap) = get_max_links_per_user() {
-        let existing = count_own_live_links(&state.db, user_id).await;
+        let existing = match count_own_live_links(&state.db, user_id).await {
+            Ok(existing) => existing,
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
+        };
         if existing >= cap {
             return (
                 StatusCode::FORBIDDEN,

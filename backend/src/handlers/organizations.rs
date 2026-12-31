@@ -5,8 +5,8 @@ use axum::{
 };
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, QuerySelect, Set, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -172,6 +172,13 @@ async fn check_org_permission(
     Ok(member)
 }
 
+fn db_error() -> (StatusCode, Json<serde_json::Value>) {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(serde_json::json!({"error": "Database error"})),
+    )
+}
+
 /// Lock the organization row and refuse unless `user_id` is still the owner.
 ///
 /// The membership check above runs before this transaction. Two transfers (or a
@@ -235,29 +242,25 @@ pub(crate) async fn member_can_edit(
     db: &sea_orm::DatabaseConnection,
     org_id: i32,
     user_id: i32,
-) -> bool {
-    org_members::Entity::find()
+) -> Result<bool, DbErr> {
+    Ok(org_members::Entity::find()
         .filter(org_members::Column::OrgId.eq(org_id))
         .filter(org_members::Column::UserId.eq(user_id))
         .one(db)
-        .await
-        .ok()
-        .flatten()
-        .map(|m| m.can_edit())
-        .unwrap_or(false)
+        .await?
+        .is_some_and(|m| m.can_edit()))
 }
 
 /// Members of an organization whose accounts are not deleted. Soft-deleting an
 /// account leaves its `org_members` row, and the member list skips those users,
 /// so the count has to skip them too.
-async fn live_member_count(db: &sea_orm::DatabaseConnection, org_id: i32) -> i64 {
-    org_members::Entity::find()
+async fn live_member_count(db: &sea_orm::DatabaseConnection, org_id: i32) -> Result<i64, DbErr> {
+    Ok(org_members::Entity::find()
         .inner_join(users::Entity)
         .filter(org_members::Column::OrgId.eq(org_id))
         .filter(users::Column::DeletedAt.is_null())
         .count(db)
-        .await
-        .unwrap_or(0) as i64
+        .await? as i64)
 }
 
 /// Organizations owned by a user, split by what deleting that user would do
@@ -650,7 +653,7 @@ pub async fn get_user_organizations(
             .into_tuple()
             .all(&state.db)
             .await
-            .unwrap_or_default();
+            .map_err(|_| db_error())?;
         member_counts.extend(rows);
 
         let rows: Vec<(Option<i32>, i64)> = crate::entity::links::Entity::find()
@@ -663,7 +666,7 @@ pub async fn get_user_organizations(
             .into_tuple()
             .all(&state.db)
             .await
-            .unwrap_or_default();
+            .map_err(|_| db_error())?;
         for (org_id, count) in rows {
             if let Some(org_id) = org_id {
                 link_counts.insert(org_id, count);
@@ -736,14 +739,16 @@ pub async fn get_organization(
             )
         })?;
 
-    let member_count = live_member_count(&state.db, org.id).await;
+    let member_count = live_member_count(&state.db, org.id)
+        .await
+        .map_err(|_| db_error())?;
 
     let link_count = crate::entity::links::Entity::find()
         .filter(crate::entity::links::Column::OrgId.eq(org.id))
         .filter(crate::entity::links::Column::DeletedAt.is_null())
         .count(&state.db)
         .await
-        .unwrap_or(0) as i64;
+        .map_err(|_| db_error())? as i64;
 
     Ok(Json(OrgResponse {
         id: org.id,
@@ -876,7 +881,7 @@ pub async fn update_organization(
     )
     .await;
 
-    let member_count = live_member_count(&state.db, org.id).await;
+    let member_count = live_member_count(&state.db, org.id).await.unwrap_or(0);
 
     let link_count = crate::entity::links::Entity::find()
         .filter(crate::entity::links::Column::OrgId.eq(org.id))
@@ -1004,7 +1009,7 @@ pub async fn get_organization_members(
             .filter(users::Column::DeletedAt.is_null())
             .all(&state.db)
             .await
-            .unwrap_or_default();
+            .map_err(|_| db_error())?;
         users_by_id.extend(loaded.into_iter().map(|u| (u.id, u)));
     }
 
@@ -1684,7 +1689,7 @@ pub async fn transfer_ownership(
     )
     .await;
 
-    let member_count = live_member_count(&state.db, org.id).await;
+    let member_count = live_member_count(&state.db, org.id).await.unwrap_or(0);
 
     let link_count = links::Entity::find()
         .filter(links::Column::OrgId.eq(org.id))
@@ -1779,7 +1784,7 @@ pub async fn get_audit_log(
             .filter(users::Column::Id.is_in(user_ids))
             .all(&state.db)
             .await
-            .unwrap_or_default();
+            .map_err(|_| db_error())?;
         emails.extend(loaded.into_iter().map(|u| (u.id, u.email)));
     }
 

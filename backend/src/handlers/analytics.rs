@@ -879,10 +879,11 @@ pub async fn get_realtime_clicks(
         }
     };
 
-    let link = match live_link_for(&state.db, id, user_id, LinkAction::Read).await {
+    let mut link = match live_link_for(&state.db, id, user_id, LinkAction::Read).await {
         Ok(link) => link,
         Err(denied) => return denied.into_response(),
     };
+    state.click_buffer.include_pending(&mut link);
 
     (
         StatusCode::OK,

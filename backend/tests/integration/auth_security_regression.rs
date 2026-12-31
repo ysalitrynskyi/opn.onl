@@ -2,14 +2,15 @@
 //! Real router + real Postgres via `common::spawn_real_app`.
 
 use crate::common;
+use crate::last_admin_delete_tests::ScratchDb;
 
 use common::{mark_email_verified, spawn_real_app, unique_email};
 use opn_onl_backend::entity::{api_keys, passkeys, users};
 use opn_onl_backend::handlers::auth::hash_secret_token;
 use opn_onl_backend::handlers::links::hash_api_key;
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection,
-    EntityTrait, PaginatorTrait, QueryFilter,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait,
+    PaginatorTrait, QueryFilter,
 };
 use serde_json::{Value, json};
 
@@ -35,54 +36,6 @@ async fn promote_directly(db: &DatabaseConnection, user_id: i32) {
     let mut active: users::ActiveModel = user.into();
     active.is_admin = Set(true);
     active.update(db).await.expect("promote admin");
-}
-
-/// Session-scoped advisory lock so last-admin and non-last-admin tests cannot
-/// interleave while one of them temporarily demotes other live admins.
-const ADMIN_COUNT_LOCK: i64 = 872_364_198;
-
-async fn lock_admin_count() -> DatabaseConnection {
-    let mut opts = sea_orm::ConnectOptions::new(
-        std::env::var("DATABASE_URL").expect("DATABASE_URL must be set"),
-    );
-    opts.max_connections(1);
-    let db = sea_orm::Database::connect(opts)
-        .await
-        .expect("admin-count lock connection");
-    db.execute_unprepared(&format!("SELECT pg_advisory_lock({ADMIN_COUNT_LOCK})"))
-        .await
-        .expect("pg_advisory_lock");
-    db
-}
-
-async fn unlock_admin_count(lock_db: &DatabaseConnection) {
-    let _ = lock_db
-        .execute_unprepared(&format!("SELECT pg_advisory_unlock({ADMIN_COUNT_LOCK})"))
-        .await;
-}
-
-async fn demote_other_live_admins(db: &DatabaseConnection, keep_id: i32) -> Vec<i32> {
-    let others: Vec<i32> = users::Entity::find()
-        .filter(users::Column::IsAdmin.eq(true))
-        .filter(users::Column::DeletedAt.is_null())
-        .filter(users::Column::Id.ne(keep_id))
-        .all(db)
-        .await
-        .expect("list other live admins")
-        .into_iter()
-        .map(|u| u.id)
-        .collect();
-    for id in &others {
-        let user = users::Entity::find_by_id(*id)
-            .one(db)
-            .await
-            .expect("db")
-            .expect("user");
-        let mut active: users::ActiveModel = user.into();
-        active.is_admin = Set(false);
-        active.update(db).await.expect("demote other admin");
-    }
-    others
 }
 
 async fn seed_credentials(db: &DatabaseConnection, user_id: i32) -> String {
@@ -234,7 +187,6 @@ async fn credential_creation_requires_a_verified_jwt() {
 
 #[tokio::test]
 async fn admin_delete_and_restore_revoke_sessions_and_credentials() {
-    let lock_db = lock_admin_count().await;
     let (server, db) = spawn_real_app().await;
     let (admin_token, admin_id) = register(&server, &unique_email()).await;
     promote_directly(&db, admin_id).await;
@@ -313,7 +265,6 @@ async fn admin_delete_and_restore_revoke_sessions_and_credentials() {
         401,
         "restore must not revive old API key"
     );
-    unlock_admin_count(&lock_db).await;
 }
 
 #[tokio::test]
@@ -379,7 +330,6 @@ async fn self_delete_revokes_sessions_and_credentials() {
 
 #[tokio::test]
 async fn admin_promotion_revokes_the_pre_promotion_jwt() {
-    let lock_db = lock_admin_count().await;
     let (server, db) = spawn_real_app().await;
     let (admin_token, admin_id) = register(&server, &unique_email()).await;
     promote_directly(&db, admin_id).await;
@@ -433,7 +383,6 @@ async fn admin_promotion_revokes_the_pre_promotion_jwt() {
             .status_code(),
         200
     );
-    unlock_admin_count(&lock_db).await;
 }
 
 #[tokio::test]
@@ -475,7 +424,6 @@ async fn password_change_consumes_outstanding_reset_token() {
 #[tokio::test]
 async fn a_non_last_admin_can_self_delete() {
     common::set_env("ENABLE_ACCOUNT_DELETION", "true");
-    let lock_db = lock_admin_count().await;
     let (server, db) = spawn_real_app().await;
 
     let (jwt_a, user_a) = register(&server, &unique_email()).await;
@@ -490,7 +438,6 @@ async fn a_non_last_admin_can_self_delete() {
         .await;
     let status = res.status_code();
     let body = res.text();
-    unlock_admin_count(&lock_db).await;
     assert_eq!(
         status, 200,
         "non-last admin must still be able to leave: {body}"
@@ -513,55 +460,29 @@ async fn a_non_last_admin_can_self_delete() {
 
 #[tokio::test]
 async fn last_remaining_admin_cannot_self_delete() {
-    common::set_env("ENABLE_ACCOUNT_DELETION", "true");
-    let lock_db = lock_admin_count().await;
-    let (server, db) = spawn_real_app().await;
-
+    // The guard counts every live admin there is, so the test has a database
+    // of its own instead of demoting the admins of other tests.
+    let scratch = ScratchDb::migrated().await;
+    let server = scratch.app().await;
     let (jwt, user_id) = register(&server, &unique_email()).await;
-    promote_directly(&db, user_id).await;
-
-    // The production guard counts every live admin in the shared database.
-    // Temporarily demote the others so this test is actually the last admin
-    // and can assert 409 unconditionally, then restore them. Parallel tests
-    // in other binaries may promote during the gap; re-demote until we are
-    // the sole live admin, then delete immediately.
-    let mut others = Vec::new();
-    for _ in 0..8 {
-        others = demote_other_live_admins(&db, user_id).await;
-        let live = users::Entity::find()
-            .filter(users::Column::IsAdmin.eq(true))
-            .filter(users::Column::DeletedAt.is_null())
-            .count(&db)
-            .await
-            .expect("count live admins");
-        if live == 1 {
-            break;
-        }
-    }
+    promote_directly(&scratch.db, user_id).await;
 
     let res = server
         .post("/auth/delete-account")
         .authorization_bearer(&jwt)
         .json(&json!({ "password": "password123" }))
         .await;
-    let status = res.status_code();
     let body = res.text();
-    let still = users::Entity::find_by_id(user_id)
-        .one(&db)
-        .await
-        .unwrap()
-        .unwrap();
-
-    for id in others {
-        promote_directly(&db, id).await;
-    }
-    unlock_admin_count(&lock_db).await;
-
-    assert_eq!(status, 409, "last admin must be refused: {body}");
+    assert_eq!(res.status_code(), 409, "last admin must be refused: {body}");
     assert!(
         body.contains("last remaining admin"),
         "last admin body: {body}"
     );
+    let still = users::Entity::find_by_id(user_id)
+        .one(&scratch.db)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(still.deleted_at.is_none());
     assert!(still.is_admin);
 }

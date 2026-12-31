@@ -86,3 +86,68 @@ async fn expired_link_page_gives_the_reason() {
     assert!(html.contains("<h1>Link unavailable</h1>"), "{html}");
     assert!(html.contains("<p>Link has expired.</p>"), "{html}");
 }
+
+/// The database refuses a NUL in a text value, so such a code used to look
+/// like an outage. No code can hold one: it is a missing link like any other.
+#[tokio::test]
+async fn a_code_with_a_nul_character_is_an_ordinary_missing_link() {
+    let (server, _db) = spawn_real_app().await;
+    let missing = format!("zz{}", unique_code());
+    let nul = format!("{missing}%00");
+
+    for accept in [BROWSER_ACCEPT, "*/*"] {
+        let get = |code: &str| {
+            server
+                .get(&format!("/{code}"))
+                .add_header(header::ACCEPT, HeaderValue::from_static(accept))
+        };
+        let (ordinary, res) = (get(&missing).await, get(&nul).await);
+        assert_eq!(res.status_code(), 404, "{accept}: {}", res.text());
+        assert_eq!(res.text(), ordinary.text(), "{accept}");
+    }
+    let ordinary = server.get(&format!("/{missing}/preview")).await;
+    let res = server.get(&format!("/{nul}/preview")).await;
+    assert_eq!(res.status_code(), 404, "preview: {}", res.text());
+    assert_eq!(res.text(), ordinary.text());
+
+    let verify = |code: &str| {
+        server
+            .post(&format!("/{code}/verify"))
+            .json(&json!({ "password": "password123" }))
+    };
+    let (ordinary, res) = (verify(&missing).await, verify(&nul).await);
+    assert_eq!(res.status_code(), 404, "verify: {}", res.text());
+    assert_eq!(res.text(), ordinary.text());
+}
+
+/// The same for the other names a stranger can ask for: nobody has them.
+#[tokio::test]
+async fn a_name_or_address_with_a_nul_character_is_one_nobody_has() {
+    let (server, _db) = spawn_real_app().await;
+
+    let bio = server.get("/api/bio/some%00body").await;
+    assert_eq!(bio.status_code(), 404, "bio: {}", bio.text());
+    let report = server
+        .post("/report")
+        .json(&json!({ "code": "ab\u{0}cd", "reason": "spam" }))
+        .await;
+    assert_eq!(report.status_code(), 404, "report: {}", report.text());
+
+    let address = "no\u{0}body@users.opn.onl";
+    for (path, body, status) in [
+        (
+            "/auth/login",
+            json!({ "email": address, "password": "password123" }),
+            401,
+        ),
+        ("/auth/forgot-password", json!({ "email": address }), 200),
+        (
+            "/auth/passkey/login/start",
+            json!({ "username": address }),
+            200,
+        ),
+    ] {
+        let res = server.post(path).json(&body).await;
+        assert_eq!(res.status_code(), status, "{path}: {}", res.text());
+    }
+}

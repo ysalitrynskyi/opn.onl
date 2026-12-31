@@ -28,7 +28,9 @@ use crate::utils::time::utc_rfc3339;
 use crate::utils::url_policy::{
     canonical_blocked_url, domain_matches, normalize_domain_input, normalize_hostname,
 };
-use crate::utils::validation::{MAX_IDS_PER_REQUEST, ilike_pattern, validation_error_message};
+use crate::utils::validation::{
+    MAX_IDS_PER_REQUEST, check_no_nul, ilike_pattern, validation_error_message,
+};
 use validator::{Validate, ValidationError};
 
 /// A failed count or page is a 500. An empty 200 would show the admin an
@@ -2782,6 +2784,7 @@ pub async fn unblock_email_domain(
     params(AdminUsersQuery),
     responses(
         (status = 200, description = "Paginated list of users with link/click aggregates", body = AdminUsersListResponse),
+        (status = 400, description = "`search` holds a NUL character"),
         (status = 403, description = "Admin access required"),
         (status = 500, description = "Database error"),
     ),
@@ -2832,6 +2835,9 @@ pub async fn get_all_users(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
+        if let Err(e) = check_no_nul("search", search) {
+            return json_error(StatusCode::BAD_REQUEST, e);
+        }
         let pattern = ilike_pattern(search);
         finder = finder.filter(
             Condition::any()
@@ -3032,8 +3038,8 @@ pub struct AdminLinkResponse {
     /// or deleted, or its destination is blocked.
     pub is_active: bool,
     pub inactive_reason: Option<String>,
-    /// True when the destination trips an abuse heuristic (dangerous file type
-    /// or raw-IP host). Computed live, independent of the creation-time guard.
+    /// True when the destination trips an abuse heuristic (dangerous file type,
+    /// raw-IP host, or a name reserved for tests and examples). Computed live, independent of the creation-time guard.
     pub suspicious: bool,
     /// Human-readable reason the link is flagged, when `suspicious`.
     pub suspicion_reason: Option<String>,
@@ -3054,6 +3060,7 @@ pub struct AdminLinksListResponse {
     params(AdminLinksQuery),
     responses(
         (status = 200, description = "Paginated list of all links with owner info", body = AdminLinksListResponse),
+        (status = 400, description = "`search` holds a NUL character"),
         (status = 403, description = "Admin access required"),
         (status = 500, description = "Database error"),
     ),
@@ -3095,6 +3102,9 @@ pub async fn get_all_links(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
+        if let Err(e) = check_no_nul("search", search) {
+            return json_error(StatusCode::BAD_REQUEST, e);
+        }
         let pattern = ilike_pattern(search);
         finder = finder.filter(
             Condition::any()
@@ -3817,6 +3827,7 @@ pub struct AdminOrgsListResponse {
     params(AdminOrgsQuery),
     responses(
         (status = 200, description = "Paginated list of all organizations", body = AdminOrgsListResponse),
+        (status = 400, description = "`search` holds a NUL character"),
         (status = 403, description = "Admin access required"),
         (status = 500, description = "Database error"),
     ),
@@ -3842,6 +3853,9 @@ pub async fn get_all_orgs(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
+        if let Err(e) = check_no_nul("search", search) {
+            return json_error(StatusCode::BAD_REQUEST, e);
+        }
         let pattern = ilike_pattern(search);
         finder = finder.filter(
             Condition::any()

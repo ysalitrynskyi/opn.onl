@@ -426,6 +426,10 @@ pub async fn get_public_bio(
         return json_error(StatusCode::NOT_FOUND, "Not found");
     }
     let uname = username.trim().to_lowercase();
+    // The database refuses a NUL in a text value, and no username holds one.
+    if uname.contains('\0') {
+        return json_error(StatusCode::NOT_FOUND, "Not found");
+    }
     let user = match users::Entity::find()
         .filter(users::Column::BioUsername.eq(uname))
         .filter(users::Column::DeletedAt.is_null())

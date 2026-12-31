@@ -954,8 +954,8 @@ async fn link_search_matches_an_in_scope_tag_and_not_someone_elses() {
 /// A database of its own, created for one test, whose tables a test can break
 /// after the user and links exist. Sign-in keeps working (it only reads
 /// `users`), so what is left to fail is the read the endpoint under test does.
+/// The database goes with the value, after a failed assertion too.
 pub(crate) struct Scratch {
-    base: DatabaseConnection,
     pub(crate) db: DatabaseConnection,
     name: String,
 }
@@ -978,13 +978,14 @@ impl Scratch {
         let db = Database::connect(url.as_str())
             .await
             .expect("connect to scratch database");
+        let scratch = Scratch { db, name };
         {
             use migration::{Migrator, MigratorTrait};
-            Migrator::up(&db, None)
+            Migrator::up(&scratch.db, None)
                 .await
                 .expect("migrate scratch database");
         }
-        Scratch { base, db, name }
+        scratch
     }
 
     /// A new app over the scratch database (own rate limiters).
@@ -1001,11 +1002,32 @@ impl Scratch {
     }
 
     pub(crate) async fn drop_database(self) {
-        let Scratch { base, db, name } = self;
-        let _ = db.close().await;
-        base.execute_unprepared(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
-            .await
-            .expect("drop scratch database");
+        let _ = self.db.close_by_ref().await;
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let name = self.name.clone();
+        // A fresh runtime on its own thread: Drop cannot await, and the test's
+        // runtime may be the one running us.
+        let _ = std::thread::spawn(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                return;
+            };
+            runtime.block_on(async {
+                let url = std::env::var("DATABASE_URL").unwrap_or_default();
+                if let Ok(base) = Database::connect(&url).await {
+                    let _ = base
+                        .execute_unprepared(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+                        .await;
+                }
+            });
+        })
+        .join();
     }
 }
 
@@ -1911,4 +1933,102 @@ async fn adding_a_cap_does_not_undo_a_flush_that_lands_mid_request() {
         110,
         "100 stored + 7 flushed meanwhile + 3 that were buffered"
     );
+}
+
+/// A live event counts a click the moment it happens; the row is written at
+/// the next flush. Reading the link in between used to take the click back.
+#[tokio::test]
+async fn a_click_still_in_the_buffer_is_in_every_count_and_only_once() {
+    let (_, db) = spawn_real_app().await;
+    let user = person(&db).await;
+    let folder = {
+        let res = send(
+            &user.token,
+            "POST",
+            "/folders",
+            Some(json!({ "name": "live" })),
+        )
+        .await;
+        res.json::<Value>()["id"].as_i64().unwrap() as i32
+    };
+    let mut open = new_link(user.id);
+    open.folder_id = Set(Some(folder));
+    let open = insert(&db, open).await;
+    // A capped click is written at once; only its event row waits.
+    let mut capped = new_link(user.id);
+    capped.folder_id = Set(Some(folder));
+    capped.max_clicks = Set(Some(5));
+    let capped = insert(&db, capped).await;
+    let tag = tags::ActiveModel {
+        name: Set("live".to_string()),
+        user_id: Set(Some(user.id)),
+        ..Default::default()
+    }
+    .insert(&db)
+    .await
+    .expect("insert tag");
+    for link_id in [open.id, capped.id] {
+        link_tags::ActiveModel {
+            link_id: Set(link_id),
+            tag_id: Set(tag.id),
+            ..Default::default()
+        }
+        .insert(&db)
+        .await
+        .expect("attach tag");
+    }
+
+    let (server, buffer) = app_with_buffer(&db).await;
+    for code in [&open.code, &capped.code] {
+        let res = server.get(&format!("/{code}")).await;
+        assert_eq!(res.status_code(), 307, "{}", res.text());
+    }
+    assert_eq!(row(&db, open.id).await.click_count, 0, "not flushed yet");
+
+    let mut wrong = Vec::new();
+    for moment in ["before the flush", "after the flush"] {
+        for path in [
+            "/links".to_string(),
+            format!("/folders/{folder}/links"),
+            format!("/tags/{}/links", tag.id),
+        ] {
+            let res = server.get(&path).authorization_bearer(&user.token).await;
+            assert_eq!(res.status_code(), 200, "{path}: {}", res.text());
+            for link in res.json::<Value>().as_array().unwrap() {
+                if link["click_count"] != 1 {
+                    wrong.push(format!("{path} {moment}: {}", link["click_count"]));
+                }
+            }
+        }
+        for id in [open.id, capped.id] {
+            for path in [
+                format!("/links/{id}"),
+                format!("/links/{id}/clicks/realtime"),
+            ] {
+                let res = server.get(&path).authorization_bearer(&user.token).await;
+                let body: Value = res.json();
+                if body["click_count"] != 1 {
+                    wrong.push(format!("{path} {moment}: {body}"));
+                }
+            }
+            let res = server
+                .put(&format!("/links/{id}"))
+                .authorization_bearer(&user.token)
+                .json(&json!({ "notes": moment }))
+                .await;
+            let body: Value = res.json();
+            if body["click_count"] != 1 {
+                wrong.push(format!("PUT /links/{id} {moment}: {body}"));
+            }
+        }
+        for code in [&open.code, &capped.code] {
+            let res = server.get(&format!("/{code}/preview")).await;
+            let body: Value = res.json();
+            if body["click_count"] != 1 {
+                wrong.push(format!("/{code}/preview {moment}: {body}"));
+            }
+        }
+        assert!(!buffer.flush(&db).await, "nothing is requeued");
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

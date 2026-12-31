@@ -1017,6 +1017,40 @@ mod tests {
             );
         }
 
+        /// What the README tells a self-hoster behind a proxy of their own. The
+        /// API host reaches the backend straight from that proxy; short links on
+        /// the site host pass through the bundled nginx too, which overwrites
+        /// `X-Real-IP` with its peer (the proxy), appends that peer to
+        /// `X-Forwarded-For` and leaves every other header alone.
+        #[test]
+        fn behind_an_own_proxy_only_a_dedicated_header_gives_the_visitor_on_both_paths() {
+            const VISITOR: &str = "203.0.113.7";
+            const PROXY: &str = "172.18.0.9";
+            let api = headers_of(&[
+                ("x-client-ip", VISITOR),
+                ("x-real-ip", VISITOR),
+                ("x-forwarded-for", VISITOR),
+            ]);
+            let through_nginx = headers_of(&[
+                ("x-client-ip", VISITOR),
+                ("x-real-ip", PROXY),
+                ("x-forwarded-for", "203.0.113.7, 172.18.0.9"),
+            ]);
+            let seen = |setting: &str, hops: usize| {
+                let config = cfg(true, parse_real_ip_header(Some(setting)).as_deref(), hops);
+                [&api, &through_nginx].map(|headers| client_ip_with(headers, &config))
+            };
+            let both = |api: Option<&str>, nginx: Option<&str>| {
+                [api.map(str::to_string), nginx.map(str::to_string)]
+            };
+
+            assert_eq!(seen("X-Client-IP", 0), both(Some(VISITOR), Some(VISITOR)));
+            assert_eq!(seen("x-real-ip", 0), both(Some(VISITOR), Some(PROXY)));
+            // No hop count fits both paths either.
+            assert_eq!(seen("none", 0), both(Some(VISITOR), Some(PROXY)));
+            assert_eq!(seen("none", 1), both(None, Some(VISITOR)));
+        }
+
         #[test]
         fn malformed_values_resolve_to_none_without_panicking() {
             for value in ["", "not-an-ip", "  ,  ,", "999.999.999.999", "1.2.3.4;evil"] {

@@ -636,3 +636,297 @@ async fn admin_lists_and_counts_that_cannot_be_read_are_500() {
     scratch.drop_database().await;
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+// ------------------------------------------------- lists, folders and teams
+
+/// One request while one table cannot be read, and the answer it must get.
+struct Broken {
+    table: &'static str,
+    method: &'static str,
+    path: String,
+    body: Value,
+    status: u16,
+}
+
+/// "You have none", "not yours" and "0 changed" are statements about the data.
+/// None of them may be made from a read that failed.
+#[tokio::test]
+async fn a_list_or_membership_that_cannot_be_read_is_an_error() {
+    let scratch = Scratch::new().await;
+    let user = person(&scratch.db).await;
+    let link = insert(&scratch.db, new_link(user.id)).await;
+    let post = |path: &'static str, body: Value| {
+        let (scratch, token) = (&scratch, &user.token);
+        async move {
+            let res = scratch
+                .app()
+                .await
+                .post(path)
+                .authorization_bearer(token)
+                .json(&body)
+                .await;
+            assert_eq!(res.status_code(), 201, "{path}: {}", res.text());
+            res.json::<Value>()["id"].as_i64().unwrap()
+        }
+    };
+    let org = post("/orgs", json!({ "name": "Team", "slug": "outage-team" })).await;
+    let folder = post("/folders", json!({ "name": "f", "org_id": org })).await;
+    let own_folder = post("/folders", json!({ "name": "own" })).await;
+    let tag = post("/tags", json!({ "name": "t", "org_id": org })).await;
+
+    let case = |table, method, path: String, body, status| Broken {
+        table,
+        method,
+        path,
+        body,
+        status,
+    };
+    let none = || Value::Null;
+    let cases = vec![
+        case("api_keys", "GET", "/auth/api-keys".into(), none(), 500),
+        case("passkeys", "GET", "/auth/passkeys".into(), none(), 500),
+        case(
+            "passkeys",
+            "POST",
+            "/auth/passkey/rename".into(),
+            json!({ "passkey_id": 1, "name": "x" }),
+            500,
+        ),
+        case(
+            "passkeys",
+            "POST",
+            "/auth/passkey/delete".into(),
+            json!({ "passkey_id": 1 }),
+            500,
+        ),
+        case(
+            "link_tags",
+            "GET",
+            format!("/links/{}", link.id),
+            none(),
+            500,
+        ),
+        case(
+            "folders",
+            "POST",
+            "/links/bulk/update".into(),
+            json!({ "ids": [link.id], "folder_id": own_folder }),
+            500,
+        ),
+        case(
+            "links",
+            "POST",
+            "/links/bulk/update".into(),
+            json!({ "ids": [link.id], "remove_folder": true }),
+            500,
+        ),
+        case(
+            "links",
+            "POST",
+            "/links/bulk/delete".into(),
+            json!({ "ids": [link.id] }),
+            500,
+        ),
+        case("links", "GET", format!("/folders/{folder}"), none(), 500),
+        case("links", "GET", "/orgs".into(), none(), 500),
+        case("links", "GET", format!("/orgs/{org}"), none(), 500),
+        case(
+            "org_members",
+            "GET",
+            format!("/folders?org_id={org}"),
+            none(),
+            500,
+        ),
+        case(
+            "org_members",
+            "POST",
+            "/folders".into(),
+            json!({ "name": "g", "org_id": org }),
+            500,
+        ),
+        case(
+            "org_members",
+            "GET",
+            format!("/folders/{folder}"),
+            none(),
+            500,
+        ),
+        case(
+            "org_members",
+            "GET",
+            format!("/folders/{folder}/links"),
+            none(),
+            500,
+        ),
+        case(
+            "org_members",
+            "PUT",
+            format!("/folders/{folder}"),
+            json!({ "name": "h" }),
+            500,
+        ),
+        case(
+            "org_members",
+            "POST",
+            format!("/folders/{folder}/links"),
+            json!({ "link_ids": [link.id] }),
+            500,
+        ),
+        case(
+            "org_members",
+            "DELETE",
+            format!("/folders/{folder}"),
+            none(),
+            500,
+        ),
+        case(
+            "org_members",
+            "GET",
+            format!("/tags?org_id={org}"),
+            none(),
+            500,
+        ),
+        case(
+            "org_members",
+            "POST",
+            "/tags".into(),
+            json!({ "name": "u", "org_id": org }),
+            500,
+        ),
+        case("org_members", "GET", format!("/tags/{tag}"), none(), 500),
+        case(
+            "org_members",
+            "GET",
+            format!("/tags/{tag}/links"),
+            none(),
+            500,
+        ),
+        case(
+            "org_members",
+            "PUT",
+            format!("/tags/{tag}"),
+            json!({ "name": "v" }),
+            500,
+        ),
+        case("org_members", "DELETE", format!("/tags/{tag}"), none(), 500),
+    ];
+
+    let mut failures = Vec::new();
+    for Broken {
+        table,
+        method,
+        path,
+        body,
+        status,
+    } in cases
+    {
+        scratch
+            .exec(&format!("ALTER TABLE {table} RENAME TO {table}_gone"))
+            .await;
+        let mut request = scratch
+            .app()
+            .await
+            .method(method.parse().unwrap(), &path)
+            .authorization_bearer(&user.token);
+        if !body.is_null() {
+            request = request.json(&body);
+        }
+        let res = request.await;
+        if res.status_code() != status || !is_json_error(&res) {
+            failures.push(format!(
+                "{method} {path} without {table}: {} {}",
+                res.status_code(),
+                res.text().chars().take(100).collect::<String>()
+            ));
+        }
+        scratch
+            .exec(&format!("ALTER TABLE {table}_gone RENAME TO {table}"))
+            .await;
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    // A bulk change that stopped at a failed read changed nothing here.
+    assert!(row(&scratch.db, link.id).await.deleted_at.is_none());
+}
+
+/// Password reset, the anonymous resend and passkey sign-in say the same for
+/// every address. In an outage that is "try again", and it must be the same
+/// "try again" for an address with an account, for an admin's, and for one
+/// nobody has.
+#[tokio::test]
+async fn an_address_that_cannot_be_looked_up_is_503_and_reveals_nothing() {
+    let scratch = Scratch::new().await;
+    let mut addresses = vec![common::unique_email()];
+    for admin in [false, true] {
+        let user = person(&scratch.db).await;
+        let row = users::ActiveModel {
+            id: Set(user.id),
+            is_admin: Set(admin),
+            ..Default::default()
+        }
+        .update(&scratch.db)
+        .await
+        .expect("set admin");
+        addresses.push(row.email);
+    }
+    let endpoints = [
+        ("/auth/forgot-password", "email"),
+        ("/auth/resend-verification", "email"),
+        ("/auth/passkey/login/start", "username"),
+    ];
+
+    let mut failures = Vec::new();
+    for (what, breakage, repair, endpoints) in [
+        (
+            "accounts",
+            "ALTER TABLE users RENAME COLUMN bio TO bio_gone",
+            "ALTER TABLE users RENAME COLUMN bio_gone TO bio",
+            &endpoints[..],
+        ),
+        (
+            "blocked domains",
+            "ALTER TABLE blocked_email_domains RENAME TO blocked_email_domains_gone",
+            "ALTER TABLE blocked_email_domains_gone RENAME TO blocked_email_domains",
+            &endpoints[..],
+        ),
+        (
+            "passkeys",
+            "ALTER TABLE passkeys RENAME TO passkeys_gone",
+            "ALTER TABLE passkeys_gone RENAME TO passkeys",
+            &endpoints[2..],
+        ),
+    ] {
+        scratch.exec(breakage).await;
+        for (path, field) in endpoints {
+            let mut answers = std::collections::BTreeSet::new();
+            for address in &addresses {
+                let res = scratch
+                    .app()
+                    .await
+                    .post(path)
+                    .json(&json!({ *field: address }))
+                    .await;
+                let text: String = res.text().chars().take(90).collect();
+                answers.insert((res.status_code().as_u16(), text));
+            }
+            let retry = answers
+                .iter()
+                .all(|(status, text)| *status == 503 && text.to_lowercase().contains("try again"));
+            if answers.len() != 1 || !retry {
+                failures.push(format!("{path}, {what} unreadable: {answers:?}"));
+            }
+        }
+        scratch.exec(repair).await;
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+
+    // Control: with everything readable all of them get the usual answer.
+    for address in &addresses {
+        let res = scratch
+            .app()
+            .await
+            .post("/auth/forgot-password")
+            .json(&json!({ "email": address }))
+            .await;
+        assert_eq!(res.status_code(), 200, "{}", res.text());
+    }
+}

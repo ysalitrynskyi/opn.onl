@@ -598,3 +598,20 @@ async fn links_stopped_by_a_block_or_their_owner_are_not_shown_as_active() {
     disable(owner_id).await;
     assert_eq!(shown(team).await, stopped);
 }
+
+#[tokio::test]
+async fn an_admin_search_with_a_nul_character_is_a_400() {
+    let (server, db) = spawn_real_app().await;
+    let (token, _) = register_admin(&server, &db).await;
+    let mut wrong = Vec::new();
+    for path in ["/admin/users", "/admin/links", "/admin/orgs"] {
+        let res = server
+            .get(&format!("{path}?search=a%00b"))
+            .authorization_bearer(&token)
+            .await;
+        if res.status_code() != 400 || !res.text().contains("NUL") {
+            wrong.push(format!("{path}: {} {}", res.status_code(), res.text()));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

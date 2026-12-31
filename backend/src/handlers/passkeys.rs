@@ -19,7 +19,8 @@ use crate::handlers::links::CredentialCheckFailed;
 use crate::handlers::{json_error, verification_satisfied};
 use crate::utils::email::generate_token;
 use crate::utils::email_domain_policy::{
-    ensure_sign_in_domain_allowed, live_users_by_email, normalize_email,
+    EmailDomainRejection, ensure_sign_in_domain_allowed_unnamed, live_users_by_email,
+    normalize_email,
 };
 use crate::utils::env::env_flag;
 use crate::utils::jwt::create_jwt;
@@ -339,7 +340,8 @@ pub async fn register_start(
         .await
     {
         Ok(Some(u)) => u,
-        _ => return json_error(StatusCode::NOT_FOUND, "User not found"),
+        Ok(None) => return json_error(StatusCode::NOT_FOUND, "User not found"),
+        Err(error) => return CredentialCheckFailed::log(error).into_response(),
     };
     if !verification_satisfied(&state, &user) {
         return json_error(
@@ -495,7 +497,11 @@ pub async fn register_finish(
                 "Verify your email and start registration again",
             );
         }
-        _ => {
+        Err(error) => {
+            let _ = txn.rollback().await;
+            return CredentialCheckFailed::log(error).into_response();
+        }
+        Ok(None) => {
             let _ = txn.rollback().await;
             return json_error(StatusCode::NOT_FOUND, "User not found");
         }
@@ -510,13 +516,20 @@ pub async fn register_finish(
     // silently creating a duplicate row (the insert result was previously
     // discarded, so a duplicate — or, with the new UNIQUE index, a constraint
     // violation — went unnoticed).
-    let already_registered = passkeys::Entity::find()
+    let already_registered = match passkeys::Entity::find()
         .filter(passkeys::Column::CredId.is_in(credential_keys(passkey.cred_id())))
         .one(&txn)
         .await
-        .ok()
-        .flatten()
-        .is_some();
+    {
+        Ok(known) => known.is_some(),
+        Err(_) => {
+            let _ = txn.rollback().await;
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to register passkey",
+            );
+        }
+    };
     if already_registered {
         let _ = txn.rollback().await;
         return json_error(StatusCode::CONFLICT, "This passkey is already registered");
@@ -770,29 +783,41 @@ const STORED_CREDENTIAL_ID_LENGTHS: &str = "SELECT DISTINCT (CASE \
 /// length a passkey stored on this instance has, so that a real id of an
 /// unusual length is never the only id of that length in the lists the
 /// instance hands out. Read on every `login/start`, real or decoy alike.
-async fn decoy_id_lengths(db: &DatabaseConnection) -> Vec<usize> {
+async fn decoy_id_lengths(db: &DatabaseConnection) -> Result<Vec<usize>, DbErr> {
     let mut lengths = COMMON_CREDENTIAL_ID_LENGTHS.to_vec();
-    match db
+    let rows = db
         .query_all(Statement::from_string(
             DbBackend::Postgres,
             STORED_CREDENTIAL_ID_LENGTHS,
         ))
-        .await
-    {
-        Ok(rows) => lengths.extend(
-            rows.iter()
-                .filter_map(|row| row.try_get_by_index::<i64>(0).ok())
-                .filter_map(|length| usize::try_from(length).ok())
-                .filter(|length| CREDENTIAL_ID_LENGTHS.contains(length)),
-        ),
-        Err(e) => tracing::warn!("Could not read stored passkey id lengths: {e}"),
-    }
+        .await?;
+    lengths.extend(
+        rows.iter()
+            .filter_map(|row| row.try_get_by_index::<i64>(0).ok())
+            .filter_map(|length| usize::try_from(length).ok())
+            .filter(|length| CREDENTIAL_ID_LENGTHS.contains(length)),
+    );
     lengths.sort_unstable();
     lengths.dedup();
-    lengths
+    Ok(lengths)
 }
 
-/// The 200 every `login/start` that gets this far answers with.
+/// The answer when what a sign-in needs could not be read, the same for every
+/// address. A list of decoys would make a real passkey look unknown.
+fn login_lookup_failed(error: DbErr) -> axum::response::Response {
+    tracing::error!("Failed to read what a passkey sign-in needs: {error}");
+    login_unavailable()
+}
+
+fn login_unavailable() -> axum::response::Response {
+    json_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Temporarily unavailable. Please try again in a moment.",
+    )
+}
+
+/// The 200 every `login/start` that gets this far answers with, unless the
+/// read it makes for every address alike fails.
 async fn login_start_answer(
     db: &DatabaseConnection,
     username: &str,
@@ -800,7 +825,10 @@ async fn login_start_answer(
     login_id: String,
 ) -> axum::response::Response {
     let secret = std::env::var("JWT_SECRET").unwrap_or_default();
-    let lengths = decoy_id_lengths(db).await;
+    let lengths = match decoy_id_lengths(db).await {
+        Ok(lengths) => lengths,
+        Err(error) => return login_lookup_failed(error),
+    };
     let options = login_options(issued, secret.as_bytes(), username, &lengths);
     (
         StatusCode::OK,
@@ -842,6 +870,7 @@ async fn decoy_login_start(db: &DatabaseConnection, username: &str) -> axum::res
     responses(
         (status = 200, description = "WebAuthn assertion challenge and the login_id that names this attempt. allowCredentials always lists 10 credential ids, real and decoy alike", body = LoginStartResponse),
         (status = 403, description = "Passkeys are disabled on this instance"),
+        (status = 503, description = "The address could not be looked up (database unavailable). The same for every address"),
     ),
     tag = "Authentication"
 )]
@@ -856,30 +885,39 @@ pub async fn login_start(
         );
     }
     let username = normalize_email(&payload.username);
-    if ensure_sign_in_domain_allowed(&state.db, &username)
-        .await
-        .is_err()
-    {
+    let domain = ensure_sign_in_domain_allowed_unnamed(&state.db, &username).await;
+    if domain == Err(EmailDomainRejection::Unverified) {
+        return login_unavailable();
+    }
+    if domain.is_err() {
         return decoy_login_start(&state.db, &username).await;
     }
 
-    let user = live_users_by_email(&payload.username)
+    let user = match live_users_by_email(&payload.username)
         .filter(users::Column::DisabledAt.is_null())
         .one(&state.db)
         .await
-        .unwrap_or(None);
+    {
+        Ok(user) => user,
+        Err(error) => return login_lookup_failed(error),
+    };
+
+    // In row order, so the account's ids sit in the same slots every time. Read
+    // for an address without an account too (no row has user 0): a 503 that only
+    // an existing account can get would tell them apart.
+    let db_passkeys = match passkeys::Entity::find()
+        .filter(passkeys::Column::UserId.eq(user.as_ref().map_or(0, |user| user.id)))
+        .order_by_asc(passkeys::Column::Id)
+        .all(&state.db)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(error) => return login_lookup_failed(error),
+    };
 
     let Some(user) = user else {
         return decoy_login_start(&state.db, &username).await;
     };
-
-    // In row order, so the account's ids sit in the same slots every time.
-    let db_passkeys = passkeys::Entity::find()
-        .filter(passkeys::Column::UserId.eq(user.id))
-        .order_by_asc(passkeys::Column::Id)
-        .all(&state.db)
-        .await
-        .unwrap_or(vec![]);
 
     let allow_credentials: Vec<Passkey> = db_passkeys
         .iter()
@@ -995,7 +1033,11 @@ pub async fn login_finish(
         .await
     {
         Ok(Some(passkey)) => passkey,
-        _ => {
+        Err(error) => {
+            let _ = txn.rollback().await;
+            return CredentialCheckFailed::log(error).into_response();
+        }
+        Ok(None) => {
             let _ = txn.rollback().await;
             return json_error(
                 StatusCode::UNAUTHORIZED,
@@ -1074,6 +1116,7 @@ pub struct PasskeyListResponse {
     responses(
         (status = 200, description = "The caller's registered passkeys", body = PasskeyListResponse),
         (status = 401, description = "Unauthorized"),
+        (status = 500, description = "The passkeys could not be read"),
     ),
     tag = "Authentication",
     security(("bearer_auth" = []))
@@ -1095,11 +1138,17 @@ pub async fn list_passkeys(
         }
     };
 
-    let user_passkeys = passkeys::Entity::find()
+    let user_passkeys = match passkeys::Entity::find()
         .filter(passkeys::Column::UserId.eq(user_id))
         .all(&state.db)
         .await
-        .unwrap_or_default();
+    {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::error!("Failed to list passkeys: {error}");
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error");
+        }
+    };
 
     let passkey_list: Vec<PasskeyInfo> = user_passkeys
         .into_iter()
@@ -1204,7 +1253,14 @@ pub async fn delete_passkey(
         .await
     {
         Ok(Some(passkey)) => passkey,
-        _ => {
+        Err(_) => {
+            let _ = txn.rollback().await;
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to delete passkey",
+            );
+        }
+        Ok(None) => {
             let _ = txn.rollback().await;
             return (
                 StatusCode::NOT_FOUND,
@@ -1215,11 +1271,20 @@ pub async fn delete_passkey(
     };
 
     if user.password_hash.is_empty() {
-        let passkey_count = passkeys::Entity::find()
+        let passkey_count = match passkeys::Entity::find()
             .filter(passkeys::Column::UserId.eq(auth.user_id))
             .count(&txn)
             .await
-            .unwrap_or(0);
+        {
+            Ok(count) => count,
+            Err(_) => {
+                let _ = txn.rollback().await;
+                return json_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Failed to delete passkey",
+                );
+            }
+        };
         if passkey_count <= 1 {
             let _ = txn.rollback().await;
             return (
@@ -1327,11 +1392,19 @@ pub async fn rename_passkey(
     };
 
     // Verify the passkey belongs to the user
-    let passkey = passkeys::Entity::find_by_id(payload.passkey_id)
+    let passkey = match passkeys::Entity::find_by_id(payload.passkey_id)
         .filter(passkeys::Column::UserId.eq(user_id))
         .one(&state.db)
         .await
-        .unwrap_or(None);
+    {
+        Ok(passkey) => passkey,
+        Err(_) => {
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to rename passkey",
+            );
+        }
+    };
 
     if let Some(pk) = passkey {
         let mut active_pk: passkeys::ActiveModel = pk.into();

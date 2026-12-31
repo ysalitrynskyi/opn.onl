@@ -204,14 +204,14 @@ pub fn listed_links(user_id: i32, org_id: Option<i32>) -> Condition {
 /// Live links that still belong to this account: [`own_links`], excluding
 /// soft-deleted rows. Create, bulk create, clone and the profile's
 /// `link_count` all use this, so a link in an organization the user has left
-/// cannot keep counting after they lose the ability to delete it.
-pub async fn count_own_live_links<C: ConnectionTrait>(db: &C, user_id: i32) -> u64 {
+/// cannot keep counting after they lose the ability to delete it. A failed count
+/// is an error: read as 0, it would lift the link cap.
+pub async fn count_own_live_links<C: ConnectionTrait>(db: &C, user_id: i32) -> Result<u64, DbErr> {
     links::Entity::find()
         .filter(own_links(user_id))
         .filter(links::Column::DeletedAt.is_null())
         .count(db)
         .await
-        .unwrap_or(0)
 }
 
 /// `(link_count, total_clicks)` for `/auth/me` and `PUT /auth/profile`.
@@ -220,7 +220,7 @@ pub async fn count_own_live_links<C: ConnectionTrait>(db: &C, user_id: i32) -> u
 /// with no `deleted_at` filter: a click on a soft-deleted personal link still
 /// counts, and a click on a link in an organization the user has left does not.
 pub async fn own_link_totals<C: ConnectionTrait>(db: &C, user_id: i32) -> (i64, i64) {
-    let link_count = count_own_live_links(db, user_id).await as i64;
+    let link_count = count_own_live_links(db, user_id).await.unwrap_or(0) as i64;
     let total_clicks = crate::entity::click_events::Entity::find()
         .inner_join(links::Entity)
         .filter(own_links(user_id))

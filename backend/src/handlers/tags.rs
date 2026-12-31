@@ -77,25 +77,33 @@ async fn get_user_id_from_header(
 
 /// Organization ownership always wins over the legacy `user_id` creator field.
 /// A removed creator must not retain access to an organization tag.
-async fn can_view_tag(db: &sea_orm::DatabaseConnection, tag: &tags::Model, user_id: i32) -> bool {
-    match tag.org_id {
+async fn can_view_tag(
+    db: &sea_orm::DatabaseConnection,
+    tag: &tags::Model,
+    user_id: i32,
+) -> Result<bool, DbErr> {
+    Ok(match tag.org_id {
         Some(org_id) => org_members::Entity::find()
             .filter(org_members::Column::OrgId.eq(org_id))
             .filter(org_members::Column::UserId.eq(user_id))
             .one(db)
-            .await
-            .ok()
-            .flatten()
+            .await?
             .is_some(),
         None => tag.user_id == Some(user_id),
-    }
+    })
 }
 
-async fn can_edit_tag(db: &sea_orm::DatabaseConnection, tag: &tags::Model, user_id: i32) -> bool {
-    match tag.org_id {
-        Some(org_id) => crate::handlers::organizations::member_can_edit(db, org_id, user_id).await,
+async fn can_edit_tag(
+    db: &sea_orm::DatabaseConnection,
+    tag: &tags::Model,
+    user_id: i32,
+) -> Result<bool, DbErr> {
+    Ok(match tag.org_id {
+        Some(org_id) => {
+            crate::handlers::organizations::member_can_edit(db, org_id, user_id).await?
+        }
         None => tag.user_id == Some(user_id),
-    }
+    })
 }
 
 /// Tags and links cannot cross personal/organization ownership boundaries.
@@ -175,7 +183,9 @@ pub async fn create_tag(
 
     // Org tags can only be created by members with edit rights (not viewers).
     if let Some(org_id) = payload.org_id
-        && !crate::handlers::organizations::member_can_edit(&state.db, org_id, user_id).await
+        && !crate::handlers::organizations::member_can_edit(&state.db, org_id, user_id)
+            .await
+            .map_err(|_| db_error())?
     {
         return Err((
             StatusCode::FORBIDDEN,
@@ -265,8 +275,7 @@ pub async fn get_tags(
             .filter(org_members::Column::UserId.eq(user_id))
             .one(&state.db)
             .await
-            .ok()
-            .flatten()
+            .map_err(|_| db_error())?
             .is_some();
 
         if !is_member {
@@ -373,7 +382,10 @@ pub async fn get_tag(
             )
         })?;
 
-    if !can_view_tag(&state.db, &tag, user_id).await {
+    if !can_view_tag(&state.db, &tag, user_id)
+        .await
+        .map_err(|_| db_error())?
+    {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "Access denied"})),
@@ -445,7 +457,10 @@ pub async fn update_tag(
             )
         })?;
 
-    if !can_edit_tag(&state.db, &tag, user_id).await {
+    if !can_edit_tag(&state.db, &tag, user_id)
+        .await
+        .map_err(|_| db_error())?
+    {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "Insufficient permissions"})),
@@ -541,7 +556,10 @@ pub async fn delete_tag(
             )
         })?;
 
-    if !can_edit_tag(&state.db, &tag, user_id).await {
+    if !can_edit_tag(&state.db, &tag, user_id)
+        .await
+        .map_err(|_| db_error())?
+    {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "Insufficient permissions"})),
@@ -801,7 +819,10 @@ pub async fn get_links_by_tag(
             )
         })?;
 
-    if !can_view_tag(&state.db, &tag, user_id).await {
+    if !can_view_tag(&state.db, &tag, user_id)
+        .await
+        .map_err(|_| db_error())?
+    {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "Access denied"})),
@@ -830,7 +851,7 @@ pub async fn get_links_by_tag(
     let links_query = links_query
         .order_by_desc(links::Column::CreatedAt)
         .order_by_desc(links::Column::Id);
-    let links_list = page_links(links_query, page.limit, page.offset)
+    let mut links_list = page_links(links_query, page.limit, page.offset)
         .all(&state.db)
         .await
         .map_err(|_| {
@@ -840,6 +861,9 @@ pub async fn get_links_by_tag(
             )
         })?;
 
+    for link in &mut links_list {
+        state.click_buffer.include_pending(link);
+    }
     let link_ids: Vec<i32> = links_list.iter().map(|l| l.id).collect();
     let mut tags_by_link = crate::handlers::links::get_tags_by_link_ids(&state.db, &link_ids)
         .await

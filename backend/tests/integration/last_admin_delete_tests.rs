@@ -27,14 +27,14 @@ use sea_orm::{
 };
 use serde_json::{Value, json};
 
-struct ScratchDb {
-    db: DatabaseConnection,
+pub(crate) struct ScratchDb {
+    pub(crate) db: DatabaseConnection,
     admin_url: String,
     name: String,
 }
 
 impl ScratchDb {
-    async fn migrated() -> Self {
+    pub(crate) async fn migrated() -> Self {
         crate::common::load_database_url();
         let admin_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
         let name = format!("opn_scratch_{}", uuid::Uuid::new_v4().simple());
@@ -57,7 +57,7 @@ impl ScratchDb {
 
     /// A new app over the scratch database. The mock transport puts every
     /// caller in one per-second bucket, so each request takes its own.
-    async fn app(&self) -> axum_test::TestServer {
+    pub(crate) async fn app(&self) -> axum_test::TestServer {
         common::set_env("FORCE_HTTPS", "false");
         common::set_env("TRUST_PROXY_HEADERS", "false");
         common::set_env("ENABLE_ACCOUNT_DELETION", "true");

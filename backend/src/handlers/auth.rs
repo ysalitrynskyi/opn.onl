@@ -15,7 +15,7 @@ use crate::utils::email::{
 };
 use crate::utils::email_domain_policy::{
     EmailDomainRejection, ensure_email_domain_allowed, ensure_sign_in_domain_allowed,
-    live_users_by_email, normalize_email,
+    ensure_sign_in_domain_allowed_unnamed, live_users_by_email, normalize_email,
 };
 use crate::utils::email_limits::{MailDenied, MailKind};
 use crate::utils::env::env_flag;
@@ -459,6 +459,12 @@ fn token_check_failed() -> axum::response::Response {
     )
 }
 
+/// The answer when an address could not be looked up, whichever it was: the
+/// usual "if account exists, a mail was sent" would leave its owner waiting.
+fn account_lookup_failed() -> axum::response::Response {
+    token_check_failed()
+}
+
 /// SHA-256 hex of an email verification or password-reset secret. The raw
 /// token is mailed to the user; only this digest is stored, so a database
 /// dump cannot be replayed against `/auth/verify-email` or `/auth/reset-password`.
@@ -842,11 +848,19 @@ pub async fn resend_verification(
             .into_response();
     }
 
-    let user = live_users_by_email(&payload.email)
+    // The lookup is made for every address, so its failure says nothing about
+    // this one.
+    let user = match live_users_by_email(&payload.email)
         .filter(users::Column::DisabledAt.is_null())
         .one(&state.db)
         .await
-        .unwrap_or(None);
+    {
+        Ok(user) => user,
+        Err(error) => {
+            tracing::error!("Failed to look up an account to verify: {error}");
+            return account_lookup_failed();
+        }
+    };
 
     // The owner of the account asking about it gets the honest answer.
     let user = match user {
@@ -913,6 +927,7 @@ pub async fn resend_verification(
     request_body = ForgotPasswordRequest,
     responses(
         (status = 200, description = "Reset email sent if account exists", body = MessageResponse),
+        (status = 503, description = "The address could not be looked up (database unavailable). The same for every address"),
     ),
     tag = "Authentication"
 )]
@@ -929,10 +944,14 @@ pub async fn forgot_password(
         let _ = verify_password("not-a-real-password", dummy_password_hash()).await;
     };
 
-    if ensure_sign_in_domain_allowed(&state.db, &email)
-        .await
-        .is_err()
-    {
+    // The domain check and the account lookup are made for every address, so
+    // "try again" when they fail says nothing about this one. What only an
+    // existing account can run into below stays inside the usual answer.
+    let domain = ensure_sign_in_domain_allowed_unnamed(&state.db, &email).await;
+    if domain == Err(EmailDomainRejection::Unverified) {
+        return account_lookup_failed();
+    }
+    if domain.is_err() {
         equalize_work().await;
         return (
             StatusCode::OK,
@@ -943,11 +962,17 @@ pub async fn forgot_password(
             .into_response();
     }
 
-    let user = live_users_by_email(&payload.email)
+    let user = match live_users_by_email(&payload.email)
         .filter(users::Column::DisabledAt.is_null())
         .one(&state.db)
         .await
-        .unwrap_or(None);
+    {
+        Ok(user) => user,
+        Err(error) => {
+            tracing::error!("Failed to look up an account to reset: {error}");
+            return account_lookup_failed();
+        }
+    };
 
     equalize_work().await;
 
@@ -1483,11 +1508,14 @@ pub async fn delete_account(
     };
     let user_id = auth.user_id;
 
-    let user = users::Entity::find_by_id(user_id)
+    let user = match users::Entity::find_by_id(user_id)
         .filter(users::Column::DeletedAt.is_null())
         .one(&state.db)
         .await
-        .unwrap_or(None);
+    {
+        Ok(user) => user,
+        Err(error) => return CredentialCheckFailed::log(error).into_response(),
+    };
 
     if let Some(user) = user {
         // Verify password
@@ -1997,11 +2025,14 @@ pub async fn get_current_user(
         }
     };
 
-    let user = users::Entity::find_by_id(user_id)
+    let user = match users::Entity::find_by_id(user_id)
         .filter(users::Column::DeletedAt.is_null())
         .one(&state.db)
         .await
-        .unwrap_or(None);
+    {
+        Ok(user) => user,
+        Err(error) => return CredentialCheckFailed::log(error).into_response(),
+    };
 
     if let Some(user) = user {
         let (link_count, total_clicks) =
@@ -2073,11 +2104,14 @@ pub async fn update_profile(
         }
     };
 
-    let user = users::Entity::find_by_id(user_id)
+    let user = match users::Entity::find_by_id(user_id)
         .filter(users::Column::DeletedAt.is_null())
         .one(&state.db)
         .await
-        .unwrap_or(None);
+    {
+        Ok(user) => user,
+        Err(error) => return CredentialCheckFailed::log(error).into_response(),
+    };
 
     if let Some(user) = user {
         let mut active_user: users::ActiveModel = user.clone().into();

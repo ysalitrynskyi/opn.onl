@@ -89,6 +89,11 @@ pub fn normalize_email(email: &str) -> String {
 /// also matches: a Unicode-domain address that stayed unfolded because it
 /// collides is otherwise unreachable by its owner.
 pub fn live_users_by_email(email: &str) -> Select<users::Entity> {
+    // The database refuses a NUL in a text value. No stored address holds one,
+    // so this is an address nobody has, not a lookup that failed.
+    if email.contains('\0') {
+        return users::Entity::find().filter(Expr::cust("FALSE"));
+    }
     let as_typed = email.trim().to_string();
     let typed = trim_email(email);
     users::Entity::find()
@@ -237,6 +242,30 @@ pub async fn ensure_sign_in_domain_allowed<C: ConnectionTrait>(
     email: &str,
 ) -> Result<(), EmailDomainRejection> {
     let verdict = ensure_email_domain_allowed(db, email).await;
+    waive_block_for_admin(db, email, verdict).await
+}
+
+/// [`ensure_sign_in_domain_allowed`] for the endpoints that anyone may ask
+/// about any address and that must not say whether it has an account (password
+/// reset, passkey sign-in). A blocklist nobody could read is not waived for an
+/// admin here: every other address is told to try again then, so the exception
+/// would name the admins.
+pub async fn ensure_sign_in_domain_allowed_unnamed<C: ConnectionTrait>(
+    db: &C,
+    email: &str,
+) -> Result<(), EmailDomainRejection> {
+    let verdict = ensure_email_domain_allowed(db, email).await;
+    if verdict == Err(EmailDomainRejection::Unverified) {
+        return verdict;
+    }
+    waive_block_for_admin(db, email, verdict).await
+}
+
+async fn waive_block_for_admin<C: ConnectionTrait>(
+    db: &C,
+    email: &str,
+    verdict: Result<(), EmailDomainRejection>,
+) -> Result<(), EmailDomainRejection> {
     if !matches!(
         verdict,
         Err(EmailDomainRejection::Blocked(_) | EmailDomainRejection::Unverified)
