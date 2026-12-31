@@ -80,6 +80,9 @@ pub struct LinkStatsResponse {
     /// Breakdown maps below may be computed from a newest-first sample when
     /// `truncated` is true.
     pub total_clicks: i32,
+    /// Clicks in the period of the same length just before the window. `null`
+    /// when that period would open more than 366 days ago.
+    pub previous_clicks: Option<i64>,
     /// True when the window contained more click rows than the per-request
     /// cap, so country/city/day percentages describe the newest sample.
     pub truncated: bool,
@@ -223,6 +226,7 @@ pub struct TopLink {
         (status = 200, description = "Link statistics", body = LinkStatsResponse),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden, also for a link that does not exist"),
+        (status = 500, description = "The clicks could not be read"),
     ),
     tag = "Analytics",
     security(("bearer_auth" = []), ("api_key" = []))
@@ -254,17 +258,31 @@ pub async fn get_link_stats(
     let days = clamp_stats_days(query.days);
     let start_date = window_start(chrono::Utc::now().naive_utc(), days);
 
+    // A failed read is a 500: an empty 200 would show a busy link as one that
+    // nobody clicks.
+    let failed = |error: DbErr| {
+        tracing::error!("Failed to load link stats: {}", error);
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": "Database error"})),
+        )
+            .into_response()
+    };
+
     // Fetch click events. Newest-first with a hard row cap so a busy link's
     // year of clicks cannot OOM the worker; aggregates then describe the most
     // recent events in the window.
-    let events = click_events::Entity::find()
+    let events = match click_events::Entity::find()
         .filter(click_events::Column::LinkId.eq(id))
         .filter(click_events::Column::CreatedAt.gte(start_date))
         .order_by_desc(click_events::Column::CreatedAt)
         .limit(MAX_STATS_EVENTS)
         .all(&state.db)
         .await
-        .unwrap_or_default();
+    {
+        Ok(events) => events,
+        Err(error) => return failed(error),
+    };
 
     // Below the row cap the sample is the whole window, so its length is the
     // total. Counting with a second query let a click flush that committed
@@ -274,12 +292,29 @@ pub async fn get_link_stats(
     let total_clicks = if (events.len() as u64) < MAX_STATS_EVENTS {
         events.len() as u64
     } else {
-        click_events::Entity::find()
+        match click_events::Entity::find()
             .filter(click_events::Column::LinkId.eq(id))
             .filter(click_events::Column::CreatedAt.gte(start_date))
             .count(&state.db)
             .await
-            .unwrap_or(0)
+        {
+            Ok(count) => count,
+            Err(error) => return failed(error),
+        }
+    };
+    let previous_clicks = if days * 2 > MAX_STATS_DAYS {
+        None
+    } else {
+        match click_events::Entity::find()
+            .filter(click_events::Column::LinkId.eq(id))
+            .filter(click_events::Column::CreatedAt.gte(start_date - chrono::Duration::days(days)))
+            .filter(click_events::Column::CreatedAt.lt(start_date))
+            .count(&state.db)
+            .await
+        {
+            Ok(count) => Some(count as i64),
+            Err(error) => return failed(error),
+        }
     };
     let truncated = total_clicks > events.len() as u64;
     let total_clicks = total_clicks.min(i32::MAX as u64) as i32;
@@ -463,6 +498,7 @@ pub async fn get_link_stats(
         code: link.code,
         original_url: link.original_url,
         total_clicks,
+        previous_clicks,
         truncated,
         unique_visitors,
         clicks_by_day,

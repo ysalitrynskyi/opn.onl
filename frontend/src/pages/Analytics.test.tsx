@@ -673,43 +673,34 @@ describe('Analytics Page', () => {
     });
 
     describe('Compared with the period before', () => {
-        /** Answers each `days` with its total; a missing one fails. */
-        function totals(byDays: Record<string, number>) {
+        /** Answers each `days` with the clicks of that period and of the one before. */
+        function totals(byDays: Record<string, [number, number | null]>) {
             global.fetch = vi.fn((url: string) => {
-                const total = byDays[new URL(url, 'http://localhost').searchParams.get('days') ?? ''];
+                const [total, previous] = byDays[new URL(url, 'http://localhost').searchParams.get('days') ?? ''];
                 return Promise.resolve({
-                    ok: total !== undefined,
-                    status: total === undefined ? 500 : 200,
-                    json: () => Promise.resolve({ ...mockLinkStats, total_clicks: total }),
+                    ok: true,
+                    status: 200,
+                    json: () => Promise.resolve({ ...mockLinkStats, total_clicks: total, previous_clicks: previous }),
                 });
             }) as unknown as typeof fetch;
         }
 
-        it('takes this period from twice the days and says which one had more', async () => {
-            totals({ 30: 70, 60: 100, 7: 10, 14: 35 });
+        it('says which of the two periods had more, from one request each', async () => {
+            totals({ 30: [70, 30], 7: [10, 25] });
             const { user } = render(<Analytics />);
             expect(await screen.findByText('More than in the 30 days before: 30 clicks')).toBeInTheDocument();
+            expect(global.fetch).toHaveBeenCalledTimes(1);
 
             await user.selectOptions(screen.getByLabelText('Time range'), '7');
             expect(await screen.findByText('Fewer than in the 7 days before: 25 clicks')).toBeInTheDocument();
             expect(screen.queryByText(/30 days before/)).not.toBeInTheDocument();
         });
 
-        it('says nothing when the earlier period cannot be loaded', async () => {
-            totals({ 30: 70 });
-            render(<Analytics />);
-            expect(await screen.findByText('clicks in the last 30 days')).toBeInTheDocument();
-            await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
-            expect(screen.queryByText(/days before/)).not.toBeInTheDocument();
-            expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-        });
-
-        it('does not ask for more days than the server keeps in one answer', async () => {
-            totals({ 30: 70, 60: 100, 365: 400, 730: 900 });
+        it('says nothing when the server keeps no earlier period', async () => {
+            totals({ 30: [70, 30], 365: [400, null] });
             const { user } = render(<Analytics />);
             await user.selectOptions(await screen.findByLabelText('Time range'), '365');
             expect(await screen.findByText('clicks in the last year')).toBeInTheDocument();
-            expect(vi.mocked(global.fetch).mock.calls.some(([url]) => String(url).includes('days=730'))).toBe(false);
             expect(screen.queryByText(/days before/)).not.toBeInTheDocument();
         });
     });

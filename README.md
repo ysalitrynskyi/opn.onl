@@ -20,7 +20,7 @@ A privacy-focused, open-source URL shortener built with Rust and React. Self-hos
 - **Smart Conditional Routing** - Optionally route one short link to different destinations by device, OS, country or language, with weighted A/B splits
 - **Link-in-Bio** - Privacy-first public profile page (`/@username`) aggregating your links — public only when you opt in: each user claims a username and enables their own page
 - **API & MCP Server** - Personal API keys + an [official MCP server](#mcp-server) so AI assistants (Claude, etc.) can manage links — against opn.onl or your own self-hosted instance
-- **Branded QR Codes** - Generate a QR for any link, with optional brand colour, centre logo and PNG/SVG export
+- **Branded QR Codes** - Generate a QR for any link, with optional brand colour, the opn.onl logo in the centre and PNG/SVG export
 
 ### Organization & Management
 - **Organizations** - Team workspaces with role-based access (owner, admin, editor, viewer; see [Organizations](#organizations)). A team's links open on the dashboard
@@ -460,7 +460,7 @@ up pointing at someone else's page.
 | POST | `/admin/users/{id}/make-admin` | Promote to admin |
 | POST | `/admin/users/{id}/remove-admin` | Demote from admin |
 | POST | `/admin/users/{id}/verify-email` | Force-verify a user's email |
-| GET | `/admin/links` | List every link across all users — paginated, searchable (code/URL/title/owner email), filter by user, deleted status, or `suspicious=true` (dangerous file type / raw-IP host); each row carries a `suspicious` flag + reason |
+| GET | `/admin/links` | List every link across all users — paginated, searchable (code/URL/title/owner email), filter by user, deleted status, or `suspicious=true` (dangerous file type, raw-IP host, or a host reserved for tests and examples); each row carries a `suspicious` flag + reason |
 | DELETE | `/admin/links/{id}` | Soft delete any link (takedown; stops redirecting immediately) |
 | POST | `/admin/links/{id}/restore` | Restore a deleted link |
 | POST | `/admin/links/bulk/delete` | Soft delete many links at once (body: `{"ids":[…]}`) |

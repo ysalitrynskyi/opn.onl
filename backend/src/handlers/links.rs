@@ -4587,10 +4587,11 @@ fn tag_name_matches(user_id: i32, pattern: &str) -> sea_orm::sea_query::SimpleEx
     responses(
         (
             status = 200,
-            description = "The caller's non-deleted links, or every non-deleted link of the organization given by `org_id` when the caller is a member. Pinned links first, then newest first (limit defaults to 1000, maximum 1000). `search` is a case-insensitive substring match on URL, code, title, notes and the name of a tag in the link's scope. `bio_visible` keeps only links that are or are not on a bio page",
+            description = "The caller's non-deleted links, or every non-deleted link of the organization given by `org_id` when the caller is a member. Pinned links first, then in the order given by `sort`, newest first by default (limit defaults to 1000, maximum 1000). `search` is a case-insensitive substring match on URL, code, title, notes and the name of a tag in the link's scope. `bio_visible` keeps only links that are or are not on a bio page",
             body = Vec<LinkResponse>,
             headers(("X-Total-Count" = u64, description = "How many links match the filters, ignoring `limit` and `offset`"))
         ),
+        (status = 400, description = "A query parameter has an unknown value"),
         (status = 401, description = "Unauthorized"),
         (status = 500, description = "The links could not be read"),
     ),
@@ -6870,7 +6871,7 @@ async fn compared_clicks(
         .select_only()
         .column(click_events::Column::LinkId)
         .column_as(Expr::expr(recent), "recent")
-        .column_as(click_events::Column::Id.count(), "both")
+        .column_as(Expr::cust("COUNT(*)"), "both")
         .filter(click_events::Column::LinkId.is_in(link_ids))
         .filter(click_events::Column::CreatedAt.gte(previous_start))
         .group_by(click_events::Column::LinkId)

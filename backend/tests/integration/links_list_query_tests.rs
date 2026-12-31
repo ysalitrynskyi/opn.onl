@@ -257,12 +257,19 @@ async fn list_can_be_ordered_by_clicks_and_by_age() {
     let (token, user_id) = register_verified(&server, &db).await;
 
     let mut ids = Vec::new();
-    for (clicks, pinned) in [(5, false), (50, false), (0, false), (1, true)] {
+    // Two links share a count, and age runs against the ids, so neither can
+    // stand in for the other.
+    let now = chrono::Utc::now().naive_utc();
+    for (age, (clicks, pinned)) in [(5, false), (50, false), (5, false), (1, true)]
+        .into_iter()
+        .enumerate()
+    {
         let id = insert_link(&db, user_id, "https://iana.org/ordered").await;
         links::ActiveModel {
             id: Set(id),
             click_count: Set(clicks),
             is_pinned: Set(pinned),
+            created_at: Set(now - chrono::Duration::hours(age as i64)),
             ..Default::default()
         }
         .update(&db)
@@ -270,15 +277,15 @@ async fn list_can_be_ordered_by_clicks_and_by_age() {
         .expect("set clicks");
         ids.push(i64::from(id));
     }
-    let [five, fifty, none, pinned] = ids[..] else {
+    let [five, fifty, five_too, pinned] = ids[..] else {
         unreachable!()
     };
 
     for (sort, expected) in [
-        ("clicks_desc", vec![pinned, fifty, five, none]),
-        ("clicks_asc", vec![pinned, none, five, fifty]),
-        ("created_asc", vec![pinned, five, fifty, none]),
-        ("created_desc", vec![pinned, none, fifty, five]),
+        ("clicks_desc", vec![pinned, fifty, five_too, five]),
+        ("clicks_asc", vec![pinned, five, five_too, fifty]),
+        ("created_asc", vec![pinned, five_too, fifty, five]),
+        ("created_desc", vec![pinned, five, fifty, five_too]),
     ] {
         // Two pages of two, the way the dashboard loads a long list.
         let mut listed = Vec::new();

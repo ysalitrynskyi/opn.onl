@@ -293,6 +293,15 @@ async fn admin_suspicious_filter_agrees_with_the_label_on_every_row() {
         ("https://example.com.iana.org/a", false),
         ("https://www.iana.org/example.test", false),
         ("https://latest.iana.org/", false),
+        ("https://iana.org/tool.exe/", true),
+        ("https://iana.org/a%2Eexe", true),
+        ("https://iana.org/a.exe?download=1", true),
+        ("http://user@93.184.216.34/", true),
+        ("https://github.com/vercel/next.js/issues", false),
+        (
+            "https://web.archive.org/web/2020/https://iana.com/page",
+            false,
+        ),
     ];
     for (url, _) in cases {
         insert_raw_link(&db, user_id, url).await;

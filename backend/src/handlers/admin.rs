@@ -55,21 +55,23 @@ fn sum_click_count_as_bigint() -> sea_orm::sea_query::SimpleExpr {
 /// A `WHERE` fragment matching links whose destination is suspicious — a
 /// dangerous file extension at the end of the path, a raw IPv4/bracketed IPv6
 /// host, or a name reserved for tests and examples. The same three rules as
-/// `url_policy::suspicion_reason`, which labels the rows. Built entirely from the static extension list (no user input), so
-/// embedding it as raw SQL is injection-safe. Kept in SQL so the "suspicious
+/// `url_policy::suspicion_reason`, which labels the rows. Built entirely
+/// from the static extension list (no user input), so embedding it as raw SQL is injection-safe. Kept in SQL so the "suspicious
 /// only" filter and the suspicious count both stay correct under pagination
 /// instead of loading every row to test in Rust.
 fn suspicious_sql_condition() -> Condition {
     let alt = crate::utils::url_policy::dangerous_extensions().join("|");
-    // Case-insensitive: dangerous extension inside the PATH (after the host's
-    // first '/'), at a segment boundary. Anchoring to the path is essential —
-    // otherwise a plain `.com` / `.run` domain in the host would match.
+    // Case-insensitive: dangerous extension at the end of the PATH (after the
+    // host's first '/'), trailing slashes aside, its dot plain or encoded.
+    // Anchoring to the path is essential — otherwise a plain `.com` / `.run`
+    // domain in the host would match. Only the last segment counts: a
+    // repository called `next.js` is not a file.
     let ext_re = format!(
-        "links.original_url ~* '^https?://[^/?#]+/[^?#]*\\.({})($|[?#/])'",
+        "links.original_url ~* '^https?://[^/?#]+/[^?#]*(\\.|%2e)({})(/|%2f)*([?#]|$)'",
         alt
     );
     // Case-insensitive: host is a bare IPv4 or bracketed IPv6 literal.
-    let ip_re = "links.original_url ~* '^https?://(\\[[0-9a-f:]+\\]|[0-9]{1,3}(\\.[0-9]{1,3}){3})([:/?#]|$)'";
+    let ip_re = "links.original_url ~* '^https?://([^/?#@]*@)?(\\[[0-9a-f:]+\\]|[0-9]{1,3}(\\.[0-9]{1,3}){3})([:/?#]|$)'";
     // The names of `url_policy::is_reserved_hostname`, after an optional user part.
     let reserved_re = "links.original_url ~* '^https?://([^/?#@]*@)?(([^/?#:@]+\\.)?example\\.(com|net|org)|[^/?#:@]+\\.(example|test|invalid))\\.?(:[0-9]*)?([/?#]|$)'";
     Condition::any()

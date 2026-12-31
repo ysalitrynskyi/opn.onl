@@ -83,6 +83,8 @@ interface LinkStats {
     code: string;
     original_url: string;
     total_clicks: number;
+    /** Clicks in the same number of days just before; null when that lies too far back. */
+    previous_clicks?: number | null;
     /** True when the period held more clicks than the server analyses; everything but `total_clicks` then covers only the most recent ones. */
     truncated: boolean;
     unique_visitors: number;
@@ -105,8 +107,6 @@ const RANGES = [
     { days: 365, name: 'Last year' },
 ];
 
-/** The server looks back at most this many days, so a year has no year before it. */
-const MAX_DAYS = 366;
 
 function ranked<T>(data: T[], label: (row: T) => string | null, count: (row: T) => number): BreakdownRow[] {
     const total = data.reduce((sum, row) => sum + count(row), 0);
@@ -136,8 +136,6 @@ export default function Analytics() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [days, setDays] = useState(30);
-    /** Clicks in the same number of days before the period on screen; null while unknown. */
-    const [previous, setPrevious] = useState<number | null>(null);
     const requestGen = useRef(0);
     const loadedId = useRef<string | undefined>(undefined);
 
@@ -148,10 +146,8 @@ export default function Analytics() {
             setStats(null);
         }
         setError('');
-        setPrevious(null);
         setLoading(true);
 
-        let total: number | null = null;
         try {
             const res = await authFetch(`${API_ENDPOINTS.linkStats(Number(id))}?days=${days}`);
             if (gen !== requestGen.current) return;
@@ -160,7 +156,6 @@ export default function Analytics() {
                 const data = await res.json();
                 if (gen !== requestGen.current) return;
                 setStats(data);
-                total = data.total_clicks;
             } else if (res.status === 403) {
                 // A link that does not exist is refused like one the user may
                 // not read, so ids cannot be probed.
@@ -178,19 +173,6 @@ export default function Analytics() {
             if (gen === requestGen.current) {
                 setLoading(false);
             }
-        }
-
-        // `total_clicks` counts every click of its period, so twice the days
-        // less this period is the period before. Only the comparison line
-        // waits for it, and it stays away when this fails.
-        if (total === null || gen !== requestGen.current || days * 2 > MAX_DAYS) return;
-        try {
-            const res = await authFetch(`${API_ENDPOINTS.linkStats(Number(id))}?days=${days * 2}`);
-            if (!res.ok) return;
-            const both = (await res.json()).total_clicks;
-            if (gen === requestGen.current) setPrevious(Math.max(0, both - total));
-        } catch (error) {
-            logger.error('Failed to fetch the earlier period', error);
         }
     }, [id, days]);
 
@@ -224,6 +206,7 @@ export default function Analytics() {
     }
 
     if (!stats) return null;
+    const previous = stats.previous_clicks ?? null;
 
     // Calculate today and this week clicks
     const today = new Date().toISOString().split('T')[0];

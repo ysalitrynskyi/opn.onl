@@ -355,7 +355,7 @@ async fn every_page_counts_the_same_thirty_days() {
         }
 
         let stats = link_stats(&server, &token, link_id, 30).await;
-        let both = link_stats(&server, &token, link_id, 60).await;
+        let too_far = link_stats(&server, &token, link_id, 184).await;
         let row: Value = server
             .get("/links/sparklines")
             .authorization_bearer(&token)
@@ -376,7 +376,8 @@ async fn every_page_counts_the_same_thirty_days() {
         }
 
         assert_eq!(stats["total_clicks"], 1, "{stats}");
-        assert_eq!(both["total_clicks"], 2, "{both}");
+        assert_eq!(stats["previous_clicks"], 1, "{stats}");
+        assert!(too_far["previous_clicks"].is_null(), "{too_far}");
         let row = &row["sparklines"][0];
         assert_eq!(row["last_30_days"], 1, "{row}");
         assert_eq!(row["previous_30_days"], 1, "{row}");
