@@ -28,6 +28,14 @@ fn clamp_stats_days(days: Option<i64>) -> i64 {
         .clamp(MIN_STATS_DAYS, MAX_STATS_DAYS)
 }
 
+/// Midnight that opens a window of `days` whole UTC days, today included. The
+/// dashboard rows count the same days (`last_30_days` in `links.rs`), so one
+/// period shows one number everywhere. A window counted back from this moment
+/// also cut its first day short, and the chart drew that as a quiet day.
+fn window_start(now: chrono::NaiveDateTime, days: i64) -> chrono::NaiveDateTime {
+    (now.date() - chrono::Duration::days(days - 1)).and_time(chrono::NaiveTime::MIN)
+}
+
 /// One entry per UTC day from `first` through today, zero where no click
 /// landed. A series with only the days that had clicks makes a chart's
 /// categorical axis join days that are weeks apart.
@@ -59,7 +67,7 @@ type GeoAggregate = (f64, f64, Option<String>, Option<String>, i64);
 
 #[derive(Deserialize, ToSchema, utoipa::IntoParams)]
 pub struct AnalyticsQuery {
-    /// Stats window in days. Omitted defaults to 30; values are clamped to 1..=366.
+    /// Stats window in whole UTC days, today included. Omitted defaults to 30; values are clamped to 1..=366.
     pub days: Option<i64>,
 }
 
@@ -181,7 +189,9 @@ pub struct DashboardStats {
     pub active_links: i64,
     /// Clicks since 00:00:00 UTC of the current UTC day. Not the caller's local day.
     pub clicks_today: i64,
+    /// The last 7 UTC days, today included.
     pub clicks_this_week: i64,
+    /// The last 30 UTC days, today included.
     pub clicks_this_month: i64,
     pub top_links: Vec<TopLink>,
     /// One entry per UTC day for the last 30 days through today, oldest first;
@@ -242,8 +252,7 @@ pub async fn get_link_stats(
     // Get time range. Clamp so a huge/negative `days` cannot panic inside
     // `TimeDelta::days` or load a link's entire click history into memory.
     let days = clamp_stats_days(query.days);
-    let start_date = chrono::Utc::now().naive_utc()
-        - chrono::Duration::try_days(days).unwrap_or(chrono::Duration::days(MAX_STATS_DAYS));
+    let start_date = window_start(chrono::Utc::now().naive_utc(), days);
 
     // Fetch click events. Newest-first with a hard row cap so a busy link's
     // year of clicks cannot OOM the worker; aggregates then describe the most
@@ -746,8 +755,8 @@ async fn dashboard_stats(db: &DatabaseConnection, user_id: i32) -> Result<Dashbo
     // does not take a timezone, so the field is documented as UTC.
     let now = chrono::Utc::now().naive_utc();
     let today_start = now.date().and_hms_opt(0, 0, 0).unwrap();
-    let week_start = now - chrono::Duration::days(7);
-    let month_start = now - chrono::Duration::days(30);
+    let week_start = window_start(now, 7);
+    let month_start = window_start(now, 30);
 
     // Aggregates stay in SQL. Loading every click in the window used to OOM
     // the worker on a busy account; a truncated row cap would silently under-
