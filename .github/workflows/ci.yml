@@ -315,7 +315,11 @@ jobs:
           test -n "${headers:-}"
           assert_security_headers "$headers"
           printf '%s\n' "$headers" | grep -iF "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://static.cloudflareinsights.com;"
-          ! printf '%s\n' "$headers" | grep -iF "unsafe-eval"
+          # A line that starts with `!` cannot fail a `bash -e` step, so every
+          # "must not be there" check below is an `if` that exits.
+          if printf '%s\n' "$headers" | grep -iF "unsafe-eval"; then
+            echo "the CSP allows unsafe-eval"; exit 1
+          fi
           printf '%s\n' "$headers" | grep -iF "connect-src 'self' https://api.smoke.test wss://api.smoke.test https://www.google-analytics.com https://region1.google-analytics.com https://www.google.com https://cloudflareinsights.com;"
           # HTML must be revalidated on every load. Without this a browser keeps
           # the previous deploy's SPA shell — stale hashed asset names and stale
@@ -336,13 +340,27 @@ jobs:
           for public_path in /favicon-32x32.png /manifest.json /photo.avif /photo.webp /robots.txt /sitemap.xml; do
             public_headers=$(curl --fail --silent --show-error --head "http://127.0.0.1:8080${public_path}")
             printf '%s\n' "$public_headers" | grep -iE "^cache-control: *no-cache"
-            ! printf '%s\n' "$public_headers" | grep -iE "cache-control:.*\bimmutable\b"
+            if printf '%s\n' "$public_headers" | grep -iE "cache-control:.*\bimmutable\b"; then
+              echo "$public_path is served as immutable"; exit 1
+            fi
             assert_security_headers "$public_headers"
           done
 
-          ! printf '%s\n' "$headers" | grep -Fq '__API_CONNECT_SRC__'
-          ! docker exec "$container_id" grep -Rq '__API_CONNECT_SRC__' /etc/nginx/conf.d
-          ! grep -R "fonts.googleapis.com" frontend/src
+          if printf '%s\n' "$headers" | grep -F '__API_CONNECT_SRC__'; then
+            echo "a response header still holds the placeholder"; exit 1
+          fi
+          # grep answers 1 when it finds nothing. Anything else is a match, or
+          # a search that did not run.
+          status=0
+          docker exec "$container_id" grep -R '__API_CONNECT_SRC__' /etc/nginx/conf.d || status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "placeholder left in the nginx config, or it could not be read ($status)"; exit 1
+          fi
+          status=0
+          grep -R "fonts.googleapis.com" frontend/src || status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "Google Fonts is referenced, or frontend/src could not be read ($status)"; exit 1
+          fi
 
   e2e:
     name: E2E (Playwright, Chromium)

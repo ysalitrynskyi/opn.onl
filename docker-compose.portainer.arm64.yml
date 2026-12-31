@@ -90,8 +90,10 @@ services:
       WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
       FORCE_HTTPS: ${FORCE_HTTPS:-true}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
-      # Not behind Cloudflare? Set REAL_IP_HEADER=none. An empty value does not
-      # disable it: compose substitutes the Cloudflare default for empty.
+      # Not behind Cloudflare? Name a header your own proxy overwrites on the site
+      # and the API (for example X-Client-IP, not x-real-ip), or set none. An
+      # empty value does not disable it: compose substitutes the Cloudflare
+      # default for empty.
       REAL_IP_HEADER: ${REAL_IP_HEADER:-cf-connecting-ip}
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
       # Open /ws and /sse connections one account may hold at once (0 = no limit).
@@ -142,13 +144,13 @@ services:
       BLOCK_RAW_IP_URLS: ${BLOCK_RAW_IP_URLS:-true}
       # Branded QR codes (brand colour / centre logo / SVG). Kill-switch, default on.
       ENABLE_QR_BRANDING: ${ENABLE_QR_BRANDING:-true}
-      # Burn-after-reading (one-time / self-destruct links). Opt-in, default off.
+      # Burn-after-reading (one-time / self-destruct links). Default on; opt-in per link.
       ENABLE_BURN_AFTER_READING: ${ENABLE_BURN_AFTER_READING:-true}
-      # Safe-link interstitial (destination preview + reputation). Opt-in, default off.
+      # Safe-link interstitial (destination preview + reputation). Default on; opt-in per link.
       ENABLE_SAFE_LINK_INTERSTITIAL: ${ENABLE_SAFE_LINK_INTERSTITIAL:-true}
-      # Smart conditional routing (device/OS/country/language + A/B). Opt-in, default off.
+      # Smart conditional routing (device/OS/country/language + A/B). Default on; opt-in per link.
       ENABLE_CONDITIONAL_ROUTING: ${ENABLE_CONDITIONAL_ROUTING:-true}
-      # Link-in-bio (opt-in public profile at /@username). Default off.
+      # Link-in-bio (public profile at /@username). Default on; opt-in per user.
       ENABLE_LINK_IN_BIO: ${ENABLE_LINK_IN_BIO:-true}
       # API keys (personal access tokens for the MCP server / API clients). Default on.
       ENABLE_API_KEYS: ${ENABLE_API_KEYS:-true}
