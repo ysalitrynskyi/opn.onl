@@ -1183,7 +1183,7 @@ export default function Dashboard() {
                         )}
                         <p className="ml-auto text-right text-[0.95rem]">
                             Clicks in 30 days
-                            {sortBy === 'clicks' ? ', and in all' : <span className="max-sm:hidden">, and in the 30 before</span>}
+                            <span className="max-sm:hidden">{sortBy === 'clicks' ? ', and in all' : ', and in the 30 before'}</span>
                         </p>
                     </div>
                 )}
