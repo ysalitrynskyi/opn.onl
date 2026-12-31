@@ -7,6 +7,7 @@ import {
 import { shortLinkBase } from '../../config/api';
 import RowMenu, { type RowMenuItem } from './RowMenu';
 import { pluralize } from '../../utils/plural';
+import { trendOf } from '../../utils/trend';
 import { swatchColor } from './linkScope';
 import { clickCapReached, clickLimitLabel, formatBadgeDay, rowStatus, type RowStatus } from './linkStatus';
 import type { LinkData, SparklineSeries } from './types';
@@ -197,8 +198,9 @@ export default function LinkRow({
 
 /** The direction is said in words on the link itself; the arrow is for the eye. */
 function Trend({ recent, previous }: { recent: number; previous: number }) {
-    if (recent === previous) return null;
-    const Icon = recent > previous ? ArrowUpRight : ArrowDownRight;
+    const trend = trendOf(recent, previous, 30);
+    if (trend === 'same' || trend === 'level') return null;
+    const Icon = trend === 'more' ? ArrowUpRight : ArrowDownRight;
     return <Icon className={`mr-1 inline h-5 w-5 align-[-0.15em] ${recent > previous ? 'text-primary-600' : 'text-muted'}`} strokeWidth={2.5} aria-hidden="true" />;
 }
 

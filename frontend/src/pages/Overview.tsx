@@ -98,7 +98,7 @@ export default function Overview() {
                                         <Change
                                             recent={stats.clicks_this_week}
                                             previous={weekBefore.reduce((sum, day) => sum + day.count, 0)}
-                                            period="the 7 days before"
+                                            days={7}
                                         />
                                     )}
                                     {closed > 0 && (

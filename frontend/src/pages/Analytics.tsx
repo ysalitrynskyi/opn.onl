@@ -290,7 +290,7 @@ export default function Analytics() {
                 {stats.total_clicks === 0 ? (
                     <div className="mt-10">
                         <h2 className="text-3xl">No clicks in the {range.name.toLowerCase()}</h2>
-                        {previous !== null && <Change recent={0} previous={previous} period={`the ${days} days before`} />}
+                        {previous !== null && <Change recent={0} previous={previous} days={days} />}
                         <p className="mt-2 text-muted">Share your link to start seeing analytics.</p>
                     </div>
                 ) : (
@@ -298,7 +298,7 @@ export default function Analytics() {
                         <div className="mt-10 grid gap-x-16 gap-y-8 lg:grid-cols-2">
                             <div>
                                 <Headline count={stats.total_clicks} period={`the ${range.name.toLowerCase()}`} />
-                                {previous !== null && <Change recent={stats.total_clicks} previous={previous} period={`the ${days} days before`} />}
+                                {previous !== null && <Change recent={stats.total_clicks} previous={previous} days={days} />}
                             </div>
                             <Facts
                                 rows={[
