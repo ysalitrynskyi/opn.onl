@@ -79,7 +79,7 @@ const faqs = [
             },
             {
                 q: "Can I generate QR codes for my links?",
-                a: "Yes! Every link automatically gets a QR code you can download for print, packaging, presentations, or anywhere else. Export as PNG or crisp SVG, and optionally drop in your brand colour and a centre logo."
+                a: "Yes! Every link automatically gets a QR code you can download for print, packaging, presentations, or anywhere else. Export as PNG or crisp SVG, in your brand colour, with or without the opn.onl logo in the middle."
             },
             {
                 q: "Do you support one-time or self-destructing links?",

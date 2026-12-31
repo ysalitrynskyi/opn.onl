@@ -22,7 +22,7 @@ const ABILITIES = [
     ['A start and an end date', 'It opens on one day and closes on another.'],
     ['A click limit', 'It closes after the number of clicks you set.'],
     ['A QR code', 'Every link has one, as PNG or SVG, in your color.'],
-    ['Statistics', 'Clicks by day, country, device and referring site. They stay on this server.'],
+    ['Statistics', 'Clicks by day, country, device and referring site. We never sell them.'],
 ];
 
 const COMMANDS = `git clone https://github.com/ysalitrynskyi/opn.onl
@@ -86,7 +86,12 @@ export default function Home() {
     };
 
     const copy = async (what: 'link' | 'commands', text: string) => {
-        await navigator.clipboard.writeText(text);
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch {
+            // No clipboard here; the text can still be selected.
+            return;
+        }
         setCopied(what);
         setTimeout(() => setCopied(null), 2000);
     };
@@ -177,7 +182,7 @@ export default function Home() {
                 <div>
                     <h2 className="section-title">What one link can do</h2>
                     <p className="mt-5 max-w-[26em] text-lg text-muted lg:text-xl">
-                        The short link above can carry all of this. Set it when you make the link, or any time after.
+                        The short link above can carry all of this. You choose the ending when you make the link; the rest can change later.
                     </p>
                     <div className="mt-9 flex items-center gap-6">
                         <svg viewBox="0 0 25 25" role="img" aria-label="QR code for opn.onl" shapeRendering="crispEdges" className="w-32 shrink-0 text-ink lg:w-40">
@@ -204,7 +209,7 @@ export default function Home() {
                         <h2 className="section-title">Run it yourself</h2>
                         <p className="mt-5 max-w-[28em] text-lg lg:text-xl">
                             Docker Compose starts everything: the Rust server, the web pages, PostgreSQL and Redis.
-                            Put your own passwords in the .env file first. Your links and your numbers then stay on your machine.
+                            Put your own passwords, addresses and tunnel token in the .env file first. Your links and your numbers then stay on your machine.
                         </p>
                         <a href="https://github.com/ysalitrynskyi/opn.onl" target="_blank" rel="noreferrer" className="text-link mt-4 text-sand">
                             Read the setup guide

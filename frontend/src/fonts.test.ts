@@ -30,7 +30,7 @@ describe('web fonts', () => {
     );
 
     it('every font stack in index.css starts with a registered family', () => {
-        const stacks = [...read('src/index.css').matchAll(/(?:--font-[a-z]+|font-family):\s*([^;]+);/g)]
+        const stacks = [...read('src/index.css').replace(/@font-face \{[^}]*\}/g, '').matchAll(/(?:--font-[a-z]+|font-family):\s*([^;]+);/g)]
             .map(([, stack]) => stack)
             .filter((stack) => !stack.startsWith('var('));
         expect(stacks.length).toBeGreaterThan(0);

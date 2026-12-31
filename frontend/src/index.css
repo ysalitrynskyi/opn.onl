@@ -2,9 +2,42 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Drawn until Archivo has loaded: a system font scaled to Archivo's measurements, so lines break
+   in the same places and nothing on the page moves when the web font takes over. */
+@font-face {
+  font-family: 'Archivo Fallback';
+  font-weight: 100 500;
+  font-stretch: 62% 125%;
+  src: local('Arial'), local('Roboto');
+  size-adjust: 97.8%;
+  ascent-override: 89.8%;
+  descent-override: 21.5%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Archivo Fallback';
+  font-weight: 600 900;
+  font-stretch: 62% 95%;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Roboto Bold');
+  size-adjust: 91.4%;
+  ascent-override: 96.1%;
+  descent-override: 23.0%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Archivo Fallback';
+  font-weight: 600 900;
+  font-stretch: 96% 125%;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Roboto Bold');
+  size-adjust: 98.0%;
+  ascent-override: 89.6%;
+  descent-override: 21.4%;
+  line-gap-override: 0%;
+}
+
 :root {
-  --font-display: 'Archivo Variable', system-ui, -apple-system, sans-serif;
-  --font-body: 'Archivo Variable', system-ui, -apple-system, sans-serif;
+  --font-display: 'Archivo Variable', 'Archivo Fallback', system-ui, -apple-system, sans-serif;
+  --font-body: 'Archivo Variable', 'Archivo Fallback', system-ui, -apple-system, sans-serif;
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

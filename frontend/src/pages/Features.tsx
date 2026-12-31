@@ -5,10 +5,10 @@ import SEO from '../components/SEO';
 const GROUPS: { title: string; intro: string; features: [string, string][] }[] = [
     {
         title: 'The link',
-        intro: 'Set these when you make a link, or change them later. The short link stays the same.',
+        intro: 'Set these when you make a link. You choose the ending once; everything else can change later.',
         features: [
             ['Your own ending', 'opn.onl/spring-glaze instead of six random letters.'],
-            ['QR code', 'Pick a color, put your logo in the middle, and download it as PNG, or as SVG for print.'],
+            ['QR code', 'Pick a color, add the opn.onl logo if you like, and download it as PNG, or as SVG for print.'],
             ['Password', 'People have to know a word before the page opens.'],
             ['Start and end', 'The link starts working on one date and stops on another.'],
             ['Click limit', 'It stops after the number of clicks you choose. A one-time link stops after the first.'],
@@ -20,7 +20,7 @@ const GROUPS: { title: string; intro: string; features: [string, string][] }[] =
         title: 'Your links together',
         intro: 'For five links or five thousand.',
         features: [
-            ['Click statistics', 'How often a link is opened, on which days, from which countries, devices, browsers and pages. For a very busy link the breakdowns use the newest 50,000 clicks.'],
+            ['Click statistics', 'How often a link is opened, on which days, from which countries, devices, browsers and sites. For a very busy link the breakdowns use the newest 50,000 clicks.'],
             ['Folders and tags', 'Search, filter and sort. Change many links at once.'],
             ['Import and export', 'Paste a whole list of addresses, and take everything out again as CSV.'],
             ['A page with your links', 'opn.onl/@you shows the links you choose. It is off until you turn it on.'],

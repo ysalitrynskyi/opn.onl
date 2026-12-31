@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { PENDING_URL_TTL_MS, savePendingUrl, takePendingUrl } from './pendingUrl';
+import { PENDING_URL_TTL_MS, peekPendingUrl, savePendingUrl, takePendingUrl } from './pendingUrl';
 
 const KEY = 'opn.pendingUrl';
 
@@ -44,4 +44,18 @@ describe('pending URL', () => {
             expect(localStorage.getItem(KEY)).toBeNull();
         },
     );
+
+    it('drops an expired address when somebody only looks', () => {
+        vi.useFakeTimers();
+        try {
+            savePendingUrl('https://example.org/old');
+            expect(peekPendingUrl()).toBe('https://example.org/old');
+            expect(localStorage.length).toBe(1);
+            vi.setSystemTime(Date.now() + PENDING_URL_TTL_MS + 1);
+            expect(peekPendingUrl()).toBeNull();
+            expect(localStorage.length).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

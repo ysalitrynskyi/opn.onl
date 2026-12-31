@@ -176,7 +176,7 @@ export default function Docs() {
             <div className="page-frame grid gap-x-[7%] gap-y-10 py-12 lg:grid-cols-[4fr_8fr] lg:py-24">
                 <nav aria-label="Contents" className="self-start lg:sticky lg:top-28 low:static">
                     <p className="font-display text-2xl font-extrabold tracking-tight [font-stretch:88%]">Contents</p>
-                    <ul className="mt-2 flex flex-wrap gap-x-6 lg:block">
+                    <ul className="mt-2 grid grid-cols-2 gap-x-6 lg:block">
                         {SECTIONS.map(([id, title]) => (
                             <li key={id}>
                                 <a href={`#${id}`} className="inline-flex min-h-11 items-center text-lg text-primary-600 underline underline-offset-4">{title}</a>
@@ -234,7 +234,7 @@ export default function Docs() {
                     <Section index={3}>
                         <Call verb="GET" path="/links" />
                         <p>
-                            The answer is a JSON array: pinned links first, then the newest. The <C>X-Total-Count</C> header says how
+                            The answer is a JSON array: pinned links first, then the newest unless you ask for another order. The <C>X-Total-Count</C> header says how
                             many links match in all, whatever the limit and the offset are. You can add to the address:
                         </p>
                         <Names
@@ -243,6 +243,7 @@ export default function Docs() {
                                 ['folder_id', 'only links in this folder'],
                                 ['tag_id', 'only links with this tag'],
                                 ['org_id', "a team's links instead of your own, if you are a member"],
+                                ['sort', <><C>created_desc</C> (default), <C>created_asc</C>, <C>clicks_desc</C> or <C>clicks_asc</C></>],
                                 ['limit', 'number of results (default and maximum: 1000)'],
                                 ['offset', 'number of links to skip'],
                                 ['bio_visible', <><C>true</C> or <C>false</C>, for links that are or are not on a bio page</>],

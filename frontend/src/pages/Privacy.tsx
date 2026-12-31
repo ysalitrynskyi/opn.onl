@@ -107,12 +107,12 @@ export default function Privacy() {
                 description="How opn.onl handles your data — first-party click analytics, no sale of your data."
                 url="/privacy"
             />
-            <PageHead title="Privacy Policy">Last updated: October 16, 2026</PageHead>
+            <PageHead title="Privacy Policy">Last updated: December 31, 2026</PageHead>
 
             <div className="page-frame grid gap-x-[7%] gap-y-10 py-12 lg:grid-cols-[4fr_8fr] lg:py-24">
                 <nav aria-label="Contents" className="self-start lg:sticky lg:top-28 low:static">
                     <h2 className="font-display text-2xl font-extrabold tracking-tight [font-stretch:88%]">Contents</h2>
-                    <ul className="mt-2 flex flex-wrap gap-x-6 lg:block">
+                    <ul className="mt-2 grid grid-cols-2 gap-x-6 lg:block">
                         {SECTIONS.map((title) => (
                             <li key={title}>
                                 <a href={`#${anchor(title)}`} className="inline-flex min-h-11 items-center text-lg text-primary-600 underline underline-offset-4">{title}</a>
@@ -259,8 +259,8 @@ export default function Privacy() {
                     <PolicySection title="Cookies & Local Storage">
                         <p>
                             We use your browser's local storage to keep you signed in (your session token). If you paste an address on the
-                            home page before signing up, it is kept there too, for up to a day, so it is waiting after
-                            you sign up.
+                            home page before signing up, it is kept there too, so it is waiting after you sign up. After a
+                            day we no longer use it, and it is deleted on your next visit.
                             We do not use advertising cookies or cross-site tracking.
                             {analytics.known && !analytics.enabled && ' We do not use third-party analytics or tracking pixels on this site.'}
                         </p>
@@ -310,7 +310,7 @@ export default function Privacy() {
                     </PolicySection>
 
                     <p className="border-t border-line2 pt-6 text-base text-muted">
-                        This privacy policy is effective as of October 16, 2026. We may update this policy
+                        This privacy policy is effective as of December 31, 2026. We may update this policy
                         from time to time. We will notify you of any significant changes by email or through
                         a notice on our website.
                     </p>

@@ -6,7 +6,7 @@ What was found, what may not change, and what was decided. Add to it as work goe
 
 - Chosen: direction A, the folding ruler.
 - Done: every page, the admin panel, share pictures, head tags, and the fixes from an outside review.
-- Open: what the [device tests](device-tests.md) mark `-`, and loading speed on a slow line.
+- Open: what the [device tests](device-tests.md) mark `-`.
 
 ## Measured before (1.9.0, sample data)
 
@@ -21,7 +21,7 @@ What was found, what may not change, and what was decided. Add to it as work goe
 | Analytics at 390 px | up to 6 px of sideways scrolling with a longer code |
 | First link from nothing | 5 steps to the dashboard, then verification |
 
-Never measured: the consent bar (it needs a build with an analytics id) and speed on a slow line.
+Never measured: the consent bar (it needs a build with an analytics id).
 
 ## May not change
 
@@ -61,6 +61,8 @@ Never measured: the consent bar (it needs a build with an analytics id) and spee
 - **Focus** is an outline with a gap, cobalt on white and sand on dark. Not a shadow: Safari draws none
   on a checkbox, and Windows high contrast removes shadows.
 - **Profile pages** (`/@name`) belong to their owner: no header or footer of the site.
+- **The stand-in font.** Until Archivo has loaded, a system font scaled to its measurements is drawn, so
+  nothing moves when it arrives. Its numbers (`src/index.css`) belong to Archivo: measure again with another font.
 - **Low screens** (under 480 px: a phone on its side, 400 % zoom) scroll a dialog as a whole.
 
 ## What behaves differently
@@ -70,9 +72,11 @@ For the release notes.
 | Change | Reason |
 |---|---|
 | `GET /links/{id}/stats` and `GET /analytics/dashboard` count whole UTC days, today included. 30 days are 30 entries, not 31 | The window began at the hour of the request, so the first day was cut and the dashboard and statistics showed two numbers for one period |
+| `GET /links/{id}/stats` adds `previous_clicks`, and answers 500 when the clicks cannot be read | The page asked twice for one comparison, and a failed read looked like a link nobody opens |
 | `GET /links` takes `sort`; `GET /links/sparklines` adds `last_30_days` and `previous_30_days` | Sorting by clicks covered only the links already loaded |
 | `GET /admin/stats` answers 500 when the database fails | It answered zeros |
-| The admin filter for suspicious links includes reserved hosts | The count left them out |
+| The admin filter for suspicious links follows the same rules as the label on a row: reserved hosts, encoded dots, and only the end of an address counts as a file type | The count and the labels disagreed |
+| The privacy policy says that an address pasted before signing up waits in the browser for a day | It used to be gone with the tab |
 
 A period that ends today is compared with a full one before it, so the pages call a gap that one usual
 day would close "about as many".

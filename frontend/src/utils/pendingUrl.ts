@@ -43,10 +43,14 @@ export function savePendingUrl(url: string): void {
     safeLocalStorage.setItem(PENDING_URL_KEY, JSON.stringify({ url: trimmed, savedAt: Date.now() }));
 }
 
-/** Look without taking, for the sign-up page to say what is waiting. */
+/** Look without taking, for the sign-up page to say what is waiting and for
+ *  every start of the app to drop what has expired. */
 export function peekPendingUrl(): string | null {
     const raw = safeLocalStorage.getItem(PENDING_URL_KEY);
-    return raw === null ? null : readPendingUrl(raw);
+    const url = raw === null ? null : readPendingUrl(raw);
+    // The privacy policy promises a day, so an old one goes even when its owner never signs up.
+    if (raw !== null && url === null) safeLocalStorage.removeItem(PENDING_URL_KEY);
+    return url;
 }
 
 /** Read-and-forget. Invalid and expired values are dropped so they cannot

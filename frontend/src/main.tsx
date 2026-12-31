@@ -5,12 +5,16 @@ import '@fontsource-variable/jetbrains-mono/wght.css'
 import './index.css'
 import App from './App.tsx'
 import { dropPrerenderedHeadTags } from './utils/prerenderedHead'
+import { peekPendingUrl } from './utils/pendingUrl'
 
 import { BrowserRouter } from 'react-router-dom'
 
 // Before the first render: the SEO component re-renders these for the route
 // that is actually open.
 dropPrerenderedHeadTags()
+
+// Drops an address from the home page that has waited longer than a day.
+peekPendingUrl()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

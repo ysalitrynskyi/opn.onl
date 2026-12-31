@@ -57,8 +57,8 @@ export default {
       fontFamily: {
         // One family for everything; headings use its narrow, heavy cut (index.css).
         // Mono only for addresses, codes and commands.
-        display: ['"Archivo Variable"', 'system-ui', '-apple-system', 'sans-serif'],
-        sans: ['"Archivo Variable"', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['"Archivo Variable"', '"Archivo Fallback"', 'system-ui', '-apple-system', 'sans-serif'],
+        sans: ['"Archivo Variable"', '"Archivo Fallback"', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['"JetBrains Mono Variable"', 'ui-monospace', 'monospace'],
       },
       letterSpacing: {
