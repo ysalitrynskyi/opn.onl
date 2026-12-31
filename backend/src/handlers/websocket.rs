@@ -1,4 +1,4 @@
-use crate::utils::decode_jwt;
+use crate::handlers::links::{CredentialCheckFailed, authenticate_jwt, get_user_id_from_header};
 use crate::utils::env::env_parse;
 use axum::{
     extract::{
@@ -286,41 +286,56 @@ struct WsCredentials {
     headers: HeaderMap,
 }
 
-/// Resolve a `?token=` query JWT to a user id WITH the same DB-backed revocation
-/// check the HTTP API uses: the user must exist, not be soft-deleted, and the
-/// token's `token_version` must match. Previously the WS/SSE handshake only
-/// decoded the JWT signature, so a token revoked by password change/reset kept a
-/// live analytics subscription until natural expiry.
-async fn resolve_ws_token(db: &sea_orm::DatabaseConnection, token: &str) -> Option<i32> {
-    use crate::entity::users;
-    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let claims = decode_jwt(token).ok()?;
-    let user = users::Entity::find_by_id(claims.user_id)
-        .filter(users::Column::DeletedAt.is_null())
-        .filter(users::Column::DisabledAt.is_null())
-        .one(db)
-        .await
-        .ok()??;
-    if user.token_version == claims.token_version {
-        Some(user.id)
-    } else {
-        None
-    }
-}
-
 /// Resolve the subscriber's user id from the `?token=` query param first, then
-/// the `Authorization` header (which also honors API keys) — both DB-checked.
+/// the `Authorization` header (which also honors API keys). Both get the same
+/// DB-backed revocation check the HTTP API uses, so a token revoked by a
+/// password change or reset cannot keep a live analytics subscription.
+///
+/// A lookup that failed is `Err` even when a header follows: it says nothing
+/// about the token, and must not end as "no valid credential".
 async fn resolve_ws_user(
     db: &sea_orm::DatabaseConnection,
     token: Option<&str>,
     headers: &HeaderMap,
-) -> Option<i32> {
-    if let Some(t) = token
-        && let Some(id) = resolve_ws_token(db, t).await
+) -> Result<Option<i32>, CredentialCheckFailed> {
+    if let Some(token) = token
+        && let Some(auth) = authenticate_jwt(db, token)
+            .await
+            .map_err(CredentialCheckFailed::log)?
     {
-        return Some(id);
+        return Ok(Some(auth.user_id));
     }
-    crate::handlers::links::get_user_id_from_header(db, headers).await
+    get_user_id_from_header(db, headers).await
+}
+
+/// How many re-checks in a row may fail to reach the database before a stream
+/// ends. One failure is a hiccup and no reason to cut everybody off; a token
+/// nobody can check for longer may have been revoked meanwhile.
+const MAX_FAILED_REVALIDATIONS: u32 = 3;
+
+/// Re-check the credential of an open connection and, while it is good,
+/// refresh the organizations its events are filtered by. `false` means the
+/// connection must end: the credential is revoked, or could not be checked
+/// `MAX_FAILED_REVALIDATIONS` times in a row (`failures` counts them).
+async fn still_authorized(
+    db: &sea_orm::DatabaseConnection,
+    credentials: &WsCredentials,
+    user_id: i32,
+    org_ids: &mut HashSet<i32>,
+    failures: &mut u32,
+) -> bool {
+    match resolve_ws_user(db, credentials.token.as_deref(), &credentials.headers).await {
+        Ok(Some(current)) if current == user_id => {
+            *failures = 0;
+            *org_ids = current_org_ids(db, user_id).await;
+            true
+        }
+        Ok(_) => false,
+        Err(_) => {
+            *failures += 1;
+            *failures < MAX_FAILED_REVALIDATIONS
+        }
+    }
 }
 
 /// WebSocket handler for real-time analytics
@@ -344,8 +359,9 @@ pub async fn ws_handler(
     )
     .await
     {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 "Authentication required. Use /ws?token=<jwt_token>",
@@ -386,6 +402,7 @@ async fn handle_socket(
     // dropped when this task ends, so nothing accumulates server-side.
     let mut global_rx = ws_state.click_tx.subscribe();
     let mut org_ids = current_org_ids(&db, user_id).await;
+    let mut failed_revalidations = 0;
     let mut revalidate = tokio::time::interval(ws_state.auth_revalidate_interval);
     revalidate.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     // Ping on a timer and drop a peer that has gone quiet. Without it a socket
@@ -425,17 +442,18 @@ async fn handle_socket(
                 }
             }
             _ = revalidate.tick() => {
-                let current_user = resolve_ws_user(
+                if !still_authorized(
                     &db,
-                    credentials.token.as_deref(),
-                    &credentials.headers,
+                    &credentials,
+                    user_id,
+                    &mut org_ids,
+                    &mut failed_revalidations,
                 )
-                .await;
-                if current_user != Some(user_id) {
+                .await
+                {
                     let _ = sender.send(Message::Close(None)).await;
                     break;
                 }
-                org_ids = current_org_ids(&db, user_id).await;
             }
             event = global_rx.recv() => match event {
                 Ok(event) => {
@@ -494,6 +512,7 @@ struct SseSession {
     credentials: WsCredentials,
     user_id: i32,
     org_ids: HashSet<i32>,
+    failed_revalidations: u32,
     shutdown: watch::Receiver<bool>,
     _connection: ConnectionGuard,
 }
@@ -522,8 +541,9 @@ pub async fn sse_handler(
     )
     .await
     {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 "Authentication required. Use /sse?token=<jwt_token>",
@@ -556,6 +576,7 @@ pub async fn sse_handler(
         credentials,
         user_id,
         org_ids,
+        failed_revalidations: 0,
         shutdown: ws_state.shutdown_watch(),
         _connection: connection,
     };
@@ -564,16 +585,17 @@ pub async fn sse_handler(
             tokio::select! {
                 _ = shutdown_began(&mut session.shutdown) => return None,
                 _ = session.revalidate.tick() => {
-                    let current_user = resolve_ws_user(
+                    if !still_authorized(
                         &session.db,
-                        session.credentials.token.as_deref(),
-                        &session.credentials.headers,
+                        &session.credentials,
+                        session.user_id,
+                        &mut session.org_ids,
+                        &mut session.failed_revalidations,
                     )
-                    .await;
-                    if current_user != Some(session.user_id) {
+                    .await
+                    {
                         return None;
                     }
-                    session.org_ids = current_org_ids(&session.db, session.user_id).await;
                 }
                 event = session.rx.recv() => match event {
                     Ok(event) => {

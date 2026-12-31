@@ -405,3 +405,116 @@ async fn setup_app() -> (TestServer, DatabaseConnection) {
     let server = TestServer::new(opn_onl_backend::build_router(state)).expect("test server");
     (server, db)
 }
+
+/// Wait until a session is blocked by `holder`, the backend holding the locks.
+async fn wait_until_blocked_by(db: &DatabaseConnection, holder: i32) {
+    let started = Instant::now();
+    loop {
+        let row = db
+            .query_one(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "SELECT COUNT(*)::bigint FROM pg_stat_activity \
+                 WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))",
+                [holder.into()],
+            ))
+            .await
+            .expect("count blocked sessions")
+            .expect("count row");
+        if row.try_get_by_index::<i64>(0).expect("count") > 0 {
+            return;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "the request never waited for the transfer\n{}",
+            lock_debug(db).await
+        );
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+}
+
+/// An admin removes or demotes a member while a transfer makes that member the
+/// owner. The admin's request read them as an editor; once the transfer has
+/// committed, its write must not touch the owner's row.
+#[tokio::test(flavor = "current_thread")]
+async fn a_member_who_just_became_owner_is_neither_removed_nor_demoted() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    for (method, refusal) in [
+        ("DELETE", "Cannot remove owner"),
+        ("PUT", "Cannot change owner's role"),
+    ] {
+        let (server, db) = setup_app().await;
+        let owner = person(&db).await;
+        let admin = person(&db).await;
+        let bee = person(&db).await;
+        let org_id = create_org(&server, &owner).await;
+        invite(&server, &owner, org_id, &admin).await;
+        invite(&server, &owner, org_id, &bee).await;
+        let set_role = "UPDATE org_members SET role = $1 WHERE org_id = $2 AND user_id = $3";
+        let role = |role: &str, user_id: i32| {
+            Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                set_role,
+                [role.into(), org_id.into(), user_id.into()],
+            )
+        };
+        db.execute(role("admin", admin.id)).await.expect("admin");
+        let bee_member = org_members::Entity::find()
+            .filter(org_members::Column::OrgId.eq(org_id))
+            .filter(org_members::Column::UserId.eq(bee.id))
+            .one(&db)
+            .await
+            .expect("db")
+            .expect("member")
+            .id;
+
+        // The transfer, done by hand so that it can be held before its commit.
+        let transfer = db.begin().await.expect("begin transfer");
+        let holder: i32 = transfer
+            .query_one(Statement::from_string(
+                DatabaseBackend::Postgres,
+                "SELECT pg_backend_pid()",
+            ))
+            .await
+            .expect("pid")
+            .expect("pid row")
+            .try_get_by_index(0)
+            .expect("pid");
+        transfer
+            .execute(role("admin", owner.id))
+            .await
+            .expect("demote");
+        transfer
+            .execute(role("owner", bee.id))
+            .await
+            .expect("promote");
+        transfer
+            .execute(Statement::from_sql_and_values(
+                DatabaseBackend::Postgres,
+                "UPDATE organizations SET owner_id = $1 WHERE id = $2",
+                [bee.id.into(), org_id.into()],
+            ))
+            .await
+            .expect("owner_id");
+
+        let path = format!("/orgs/{org_id}/members/{bee_member}");
+        let request = match method {
+            "DELETE" => server.delete(&path),
+            _ => server.put(&path).json(&json!({ "role": "viewer" })),
+        };
+        let mut request = pin!(request.authorization_bearer(&admin.token).into_future());
+        tokio::select! {
+            res = &mut request => panic!("{method} finished before it blocked: {} {}", res.status_code(), res.text()),
+            _ = wait_until_blocked_by(&db, holder) => {}
+        }
+        transfer.commit().await.expect("commit transfer");
+        let res = request.await;
+
+        assert_eq!(
+            owner_ids(&db, org_id).await,
+            vec![bee.id],
+            "{method}: the new owner keeps the role"
+        );
+        assert_eq!(res.status_code(), 400, "{method}: {}", res.text());
+        assert_eq!(res.json::<Value>()["error"], refusal);
+    }
+}

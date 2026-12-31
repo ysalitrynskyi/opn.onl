@@ -15,7 +15,7 @@ use utoipa::ToSchema;
 use crate::AppState;
 use crate::entity::{folders, links, org_members};
 use crate::handlers::links::{
-    LinkPage, LinkPageQuery, get_tags_by_link_ids, link_page, page_links,
+    CredentialCheckFailed, LinkPage, LinkPageQuery, get_tags_by_link_ids, link_page, page_links,
 };
 use crate::utils::time::utc_rfc3339;
 use crate::utils::validation::{check_id_list, check_name, check_optional_color};
@@ -62,7 +62,7 @@ pub struct MoveLinkToFolderRequest {
 async fn get_user_id_from_header(
     db: &sea_orm::DatabaseConnection,
     headers: &HeaderMap,
-) -> Option<i32> {
+) -> Result<Option<i32>, CredentialCheckFailed> {
     // Delegate to the shared resolver (handles both JWT and `opn_` API keys).
     crate::handlers::links::get_user_id_from_header(db, headers).await
 }
@@ -120,7 +120,7 @@ pub async fn create_folder(
     Json(payload): Json<CreateFolderRequest>,
 ) -> Result<(StatusCode, Json<FolderResponse>), (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -190,6 +190,7 @@ pub async fn create_folder(
     responses(
         (status = 200, description = "List of folders", body = Vec<FolderResponse>),
         (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Not a member of this organization"),
         (status = 500, description = "The folders could not be read"),
     ),
     tag = "Folders",
@@ -201,7 +202,7 @@ pub async fn get_folders(
     Query(query): Query<FolderQuery>,
 ) -> Result<Json<Vec<FolderResponse>>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -310,7 +311,7 @@ pub async fn get_folder(
     Path(folder_id): Path<i32>,
 ) -> Result<Json<FolderResponse>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -369,6 +370,7 @@ pub async fn get_folder(
     request_body = UpdateFolderRequest,
     responses(
         (status = 200, description = "Folder updated", body = FolderResponse),
+        (status = 400, description = "Invalid request"),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "Not found"),
@@ -383,7 +385,7 @@ pub async fn update_folder(
     Json(payload): Json<UpdateFolderRequest>,
 ) -> Result<Json<FolderResponse>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -482,7 +484,7 @@ pub async fn delete_folder(
     Path(folder_id): Path<i32>,
 ) -> Result<StatusCode, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -554,7 +556,7 @@ pub async fn move_links_to_folder(
     Json(payload): Json<MoveLinkToFolderRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -654,7 +656,7 @@ pub async fn get_folder_links(
     Query(page): Query<LinkPageQuery>,
 ) -> Result<LinkPage, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,

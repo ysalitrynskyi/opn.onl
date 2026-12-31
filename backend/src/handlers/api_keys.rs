@@ -12,7 +12,9 @@ use utoipa::ToSchema;
 
 use crate::AppState;
 use crate::entity::{api_keys, users};
-use crate::handlers::links::{ApiKeyScope, get_jwt_auth_from_header, hash_api_key};
+use crate::handlers::links::{
+    ApiKeyScope, CredentialCheckFailed, get_jwt_auth_from_header, hash_api_key,
+};
 use crate::handlers::{json_error, verification_satisfied};
 use crate::utils::env::env_flag;
 use crate::utils::time::utc_rfc3339;
@@ -99,8 +101,9 @@ pub async fn create_api_key(
         );
     }
     let auth = match get_jwt_auth_from_header(&state.db, &headers).await {
-        Some(auth) => auth,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(auth)) => auth,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
 
     let scope = match payload.scope.as_deref() {
@@ -140,7 +143,11 @@ pub async fn create_api_key(
         .await
     {
         Ok(Some(user)) if user.token_version == auth.token_version => user,
-        _ => {
+        Err(error) => {
+            let _ = txn.rollback().await;
+            return CredentialCheckFailed::log(error).into_response();
+        }
+        Ok(_) => {
             let _ = txn.rollback().await;
             return json_error(StatusCode::UNAUTHORIZED, "Unauthorized");
         }
@@ -236,8 +243,9 @@ pub async fn create_api_key(
 )]
 pub async fn list_api_keys(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let auth = match get_jwt_auth_from_header(&state.db, &headers).await {
-        Some(auth) => auth,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(auth)) => auth,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
     let keys = api_keys::Entity::find()
         .filter(api_keys::Column::UserId.eq(auth.user_id))
@@ -283,8 +291,9 @@ pub async fn delete_api_key(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let auth = match get_jwt_auth_from_header(&state.db, &headers).await {
-        Some(auth) => auth,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(auth)) => auth,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
     let res = api_keys::Entity::delete_many()
         .filter(api_keys::Column::Id.eq(id))

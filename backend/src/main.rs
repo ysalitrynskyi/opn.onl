@@ -79,7 +79,7 @@ async fn main() {
     if redis_cache.is_some() {
         tracing::info!("Redis cache enabled");
     } else {
-        tracing::info!("Redis cache disabled (REDIS_URL not set or connection failed)");
+        tracing::info!("Redis cache disabled (REDIS_URL not set or not valid)");
     }
 
     // Initialize email service

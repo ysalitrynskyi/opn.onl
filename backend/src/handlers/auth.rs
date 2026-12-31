@@ -1,5 +1,6 @@
 use axum::{Extension, Json, extract::State, http::StatusCode, response::IntoResponse};
 use chrono::{Duration, Utc};
+use sea_orm::sea_query::Expr;
 use sea_orm::*;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -7,11 +8,14 @@ use validator::Validate;
 
 use crate::AppState;
 use crate::entity::{api_keys, passkeys, users};
-use crate::handlers::links::optional_user_id_from_header;
-use crate::utils::email::{EmailService, PasswordChange, generate_token, send_in_background};
+use crate::handlers::json_error;
+use crate::handlers::links::{CredentialCheckFailed, optional_user_id_from_header};
+use crate::utils::email::{
+    EmailService, PasswordChange, SendError, generate_token, send_in_background,
+};
 use crate::utils::email_domain_policy::{
-    ensure_email_domain_allowed, ensure_sign_in_domain_allowed, live_users_by_email,
-    normalize_email,
+    EmailDomainRejection, ensure_email_domain_allowed, ensure_sign_in_domain_allowed,
+    live_users_by_email, normalize_email,
 };
 use crate::utils::email_limits::{MailDenied, MailKind};
 use crate::utils::env::env_flag;
@@ -20,7 +24,8 @@ use crate::utils::jwt::{
 };
 use crate::utils::rate_limiter::{ClientKey, too_many_requests};
 use crate::utils::time::utc_rfc3339;
-use crate::utils::validation::{check_max_chars, validation_error_message};
+use crate::utils::url_policy::with_full_scheme;
+use crate::utils::validation::{check_mailable, check_max_chars, validation_error_message};
 use axum::http::HeaderMap;
 use std::sync::Arc;
 
@@ -126,12 +131,16 @@ pub async fn register(
     let email = normalize_email(&payload.email);
     if let Err(rejection) = ensure_email_domain_allowed(&state.db, &email).await {
         return (
-            StatusCode::BAD_REQUEST,
+            rejection.status(),
             Json(ErrorResponse {
                 error: rejection.public_message().to_string(),
             }),
         )
             .into_response();
+    }
+
+    if let Err(message) = check_mailable("email", &email) {
+        return json_error(StatusCode::BAD_REQUEST, message);
     }
 
     let hashed_password = match hash_password(&payload.password).await {
@@ -269,7 +278,11 @@ pub async fn register(
                 let service = Arc::clone(email_service);
                 let (to, token) = (email.clone(), verification_token);
                 send_in_background("verification", async move {
-                    service.send_verification_email(&to, &token).await
+                    let sent = service.send_verification_email(&to, &token).await;
+                    if sent.as_ref().is_err_and(SendError::nothing_was_sent) {
+                        service.release(MailKind::Verification, &to);
+                    }
+                    sent
                 });
             }
 
@@ -347,6 +360,7 @@ fn email_already_exists() -> (StatusCode, Json<ErrorResponse>) {
     responses(
         (status = 200, description = "Login successful", body = AuthResponse),
         (status = 401, description = "Invalid credentials"),
+        (status = 503, description = "The account could not be looked up (database unavailable). The same for every address; try again"),
     ),
     tag = "Authentication"
 )]
@@ -354,11 +368,21 @@ pub async fn login(
     State(state): State<AppState>,
     Json(payload): Json<LoginRequest>,
 ) -> impl IntoResponse {
+    // A lookup that failed is not a wrong password. Saying so sends people off
+    // to reset one that is fine.
+    let unavailable = || {
+        json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Sign-in is temporarily unavailable. Please try again in a moment.",
+        )
+    };
+
     let email = normalize_email(&payload.email);
-    if ensure_sign_in_domain_allowed(&state.db, &email)
-        .await
-        .is_err()
-    {
+    let domain = ensure_sign_in_domain_allowed(&state.db, &email).await;
+    if domain == Err(EmailDomainRejection::Unverified) {
+        return unavailable();
+    }
+    if domain.is_err() {
         let _ = verify_password(&payload.password, dummy_password_hash()).await;
         return (
             StatusCode::UNAUTHORIZED,
@@ -369,11 +393,17 @@ pub async fn login(
             .into_response();
     }
 
-    let user = live_users_by_email(&payload.email)
+    let user = match live_users_by_email(&payload.email)
         .filter(users::Column::DisabledAt.is_null())
         .one(&state.db)
         .await
-        .unwrap_or(None);
+    {
+        Ok(user) => user,
+        Err(error) => {
+            tracing::error!("Failed to load the account signing in: {error}");
+            return unavailable();
+        }
+    };
 
     if let Some(user) = user {
         if verify_password(&payload.password, &user.password_hash)
@@ -420,6 +450,15 @@ pub async fn login(
         .into_response()
 }
 
+/// The answer when an emailed token could not be looked up. "Invalid token"
+/// would send its owner off to request another while this one still works.
+fn token_check_failed() -> axum::response::Response {
+    json_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Temporarily unavailable. Please try again in a moment.",
+    )
+}
+
 /// SHA-256 hex of an email verification or password-reset secret. The raw
 /// token is mailed to the user; only this digest is stored, so a database
 /// dump cannot be replayed against `/auth/verify-email` or `/auth/reset-password`.
@@ -454,19 +493,26 @@ pub async fn verify_email(
     State(state): State<AppState>,
     Json(payload): Json<VerifyEmailRequest>,
 ) -> impl IntoResponse {
-    let user = users::Entity::find()
+    let user = match users::Entity::find()
         .filter(users::Column::VerificationToken.eq(hash_secret_token(&payload.token)))
         .filter(users::Column::DeletedAt.is_null())
         .filter(users::Column::DisabledAt.is_null())
         .one(&state.db)
         .await
-        .unwrap_or(None);
+    {
+        Ok(user) => user,
+        Err(error) => {
+            tracing::error!("Failed to look up an emailed token: {error}");
+            return token_check_failed();
+        }
+    };
 
     if let Some(user) = user {
-        if ensure_email_domain_allowed(&state.db, &user.email)
-            .await
-            .is_err()
-        {
+        let domain = ensure_email_domain_allowed(&state.db, &user.email).await;
+        if domain == Err(EmailDomainRejection::Unverified) {
+            return token_check_failed();
+        }
+        if domain.is_err() {
             return (
                 StatusCode::BAD_REQUEST,
                 Json(ErrorResponse {
@@ -558,6 +604,49 @@ fn may_send_mail(
     }
 }
 
+/// Mail `user` the link for `token`, whose hash has just replaced the one that
+/// `user` still shows. If nothing left this server, the address may ask again
+/// at once, and the link of the earlier mail is put back: it is the only one
+/// the owner can have. A link stored since then by another request stays.
+async fn send_link_or_undo(
+    db: &DatabaseConnection,
+    service: &EmailService,
+    kind: MailKind,
+    user: &users::Model,
+    token: &str,
+) -> Result<(), SendError> {
+    let (sent, hash_column, expires_column, hash, expires) = match kind {
+        MailKind::PasswordReset => (
+            service.send_password_reset_email(&user.email, token).await,
+            users::Column::PasswordResetToken,
+            users::Column::PasswordResetExpires,
+            &user.password_reset_token,
+            user.password_reset_expires,
+        ),
+        _ => (
+            service.send_verification_email(&user.email, token).await,
+            users::Column::VerificationToken,
+            users::Column::VerificationTokenExpires,
+            &user.verification_token,
+            user.verification_token_expires,
+        ),
+    };
+    if sent.as_ref().is_err_and(SendError::nothing_was_sent) {
+        let restored = users::Entity::update_many()
+            .col_expr(hash_column, Expr::value(hash.clone()))
+            .col_expr(expires_column, Expr::value(expires))
+            .filter(users::Column::Id.eq(user.id))
+            .filter(hash_column.eq(hash_secret_token(token)))
+            .exec(db)
+            .await;
+        if let Err(error) = restored {
+            tracing::error!("Failed to put back the link of an earlier mail: {error}");
+        }
+        service.release(kind, &user.email);
+    }
+    sent
+}
+
 /// The honest refusal for a signed-in user asking for their own verification
 /// email: unlike the anonymous answer, it says why nothing was sent.
 fn verification_mail_denied(denied: MailDenied) -> axum::response::Response {
@@ -639,11 +728,11 @@ async fn resend_verification_to_owner(
 
     let verification_token = generate_token();
     let verification_expires = Utc::now() + Duration::hours(24);
-    let email = user.email.clone();
-    let mut active_user: users::ActiveModel = user.into();
+    let mut active_user: users::ActiveModel = user.clone().into();
     active_user.verification_token = Set(Some(hash_secret_token(&verification_token)));
     active_user.verification_token_expires = Set(Some(verification_expires.naive_utc()));
     if active_user.update(&state.db).await.is_err() {
+        email_service.release(MailKind::Verification, &user.email);
         tracing::error!("Failed to generate verification token");
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -654,10 +743,15 @@ async fn resend_verification_to_owner(
             .into_response();
     }
 
-    match email_service
-        .send_verification_email(&email, &verification_token)
-        .await
-    {
+    let sent = send_link_or_undo(
+        &state.db,
+        email_service,
+        MailKind::Verification,
+        &user,
+        &verification_token,
+    )
+    .await;
+    match sent {
         Ok(()) => (
             StatusCode::OK,
             Json(MessageResponse {
@@ -711,7 +805,8 @@ fn email_not_configured() -> axum::response::Response {
 ///
 /// An address is sent at most one verification email every 5 minutes and five a
 /// day, and one client IP can trigger at most 20 account emails an hour.
-/// Requests past those limits send nothing and leave the earlier link valid.
+/// Requests past those limits send nothing and leave the earlier link valid. So
+/// does a mail that could not be sent, and it does not count for the address.
 #[utoipa::path(
     post,
     path = "/auth/resend-verification",
@@ -739,7 +834,7 @@ pub async fn resend_verification(
     let email = normalize_email(&payload.email);
     if let Err(rejection) = ensure_email_domain_allowed(&state.db, &email).await {
         return (
-            StatusCode::BAD_REQUEST,
+            rejection.status(),
             Json(ErrorResponse {
                 error: rejection.public_message().to_string(),
             }),
@@ -791,12 +886,13 @@ pub async fn resend_verification(
         if active_user.update(&state.db).await.is_ok() {
             // Never wait for SMTP here: the answer is the same whether or
             // not a mail went out, and so must be its timing.
-            let service = Arc::clone(service);
-            let (to, token) = (user.email.clone(), verification_token);
+            let (db, service) = (state.db.clone(), Arc::clone(service));
             send_in_background("verification", async move {
-                service.send_verification_email(&to, &token).await
+                let kind = MailKind::Verification;
+                send_link_or_undo(&db, &service, kind, &user, &verification_token).await
             });
         } else {
+            service.release(MailKind::Verification, &user.email);
             tracing::error!("Failed to generate verification token");
         }
     }
@@ -877,13 +973,16 @@ pub async fn forgot_password(
 
             if active_user.update(&state.db).await.is_ok() {
                 if let Some(service) = service {
-                    let service = Arc::clone(service);
-                    let (to, token) = (user.email.clone(), reset_token);
+                    let (db, service) = (state.db.clone(), Arc::clone(service));
                     send_in_background("password reset", async move {
-                        service.send_password_reset_email(&to, &token).await
+                        let kind = MailKind::PasswordReset;
+                        send_link_or_undo(&db, &service, kind, &user, &reset_token).await
                     });
                 }
             } else {
+                if let Some(service) = service {
+                    service.release(MailKind::PasswordReset, &user.email);
+                }
                 tracing::error!("Failed to generate password reset token");
             }
         }
@@ -945,20 +1044,29 @@ pub async fn reset_password(
                 .into_response();
         }
     };
-    let user = users::Entity::find()
+    let user = match users::Entity::find()
         .filter(users::Column::PasswordResetToken.eq(hash_secret_token(&payload.token)))
         .filter(users::Column::DeletedAt.is_null())
         .filter(users::Column::DisabledAt.is_null())
         .lock_exclusive()
         .one(&txn)
         .await
-        .unwrap_or(None);
+    {
+        Ok(user) => user,
+        Err(error) => {
+            tracing::error!("Failed to look up an emailed token: {error}");
+            let _ = txn.rollback().await;
+            return token_check_failed();
+        }
+    };
 
     if let Some(user) = user {
-        if ensure_sign_in_domain_allowed(&txn, &user.email)
-            .await
-            .is_err()
-        {
+        let domain = ensure_sign_in_domain_allowed(&txn, &user.email).await;
+        if domain == Err(EmailDomainRejection::Unverified) {
+            let _ = txn.rollback().await;
+            return token_check_failed();
+        }
+        if domain.is_err() {
             let _ = txn.rollback().await;
             return (
                 StatusCode::BAD_REQUEST,
@@ -1143,8 +1251,9 @@ pub async fn change_password(
     }
 
     let auth = match crate::handlers::links::get_jwt_auth_from_header(&state.db, &headers).await {
-        Some(auth) => auth,
-        None => {
+        Ok(Some(auth)) => auth,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(ErrorResponse {
@@ -1167,12 +1276,18 @@ pub async fn change_password(
                 .into_response();
         }
     };
-    let user = users::Entity::find_by_id(auth.user_id)
+    let user = match users::Entity::find_by_id(auth.user_id)
         .filter(users::Column::DeletedAt.is_null())
         .lock_exclusive()
         .one(&txn)
         .await
-        .unwrap_or(None);
+    {
+        Ok(user) => user,
+        Err(error) => {
+            let _ = txn.rollback().await;
+            return CredentialCheckFailed::log(error).into_response();
+        }
+    };
 
     if let Some(user) = user.filter(|user| user.token_version == auth.token_version) {
         // Verify current password
@@ -1354,8 +1469,9 @@ pub async fn delete_account(
     }
 
     let auth = match crate::handlers::links::get_jwt_auth_from_header(&state.db, &headers).await {
-        Some(auth) => auth,
-        None => {
+        Ok(Some(auth)) => auth,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(ErrorResponse {
@@ -1421,17 +1537,10 @@ pub async fn delete_account(
         };
 
         // An admin's deletion is decided by how many live admins there are, so
-        // two admins deleting at once must not each count the other. Lock every
-        // live admin row, in id order and before the caller's own row: a fixed
-        // order makes concurrent deletions queue rather than deadlock, and the
-        // one that waits counts after the first has committed.
+        // two admins deleting at once must not each count the other: the one
+        // that waits for the lock counts after the first has committed.
         if user.is_admin
-            && users::Entity::find()
-                .filter(users::Column::IsAdmin.eq(true))
-                .filter(users::Column::DeletedAt.is_null())
-                .order_by_asc(users::Column::Id)
-                .lock_exclusive()
-                .all(&txn)
+            && crate::handlers::admin::lock_live_admins(&txn)
                 .await
                 .is_err()
         {
@@ -1455,7 +1564,11 @@ pub async fn delete_account(
             .await
         {
             Ok(Some(user)) if user.token_version == auth.token_version => user,
-            _ => {
+            Err(error) => {
+                let _ = txn.rollback().await;
+                return CredentialCheckFailed::log(error).into_response();
+            }
+            Ok(_) => {
                 let _ = txn.rollback().await;
                 return (
                     StatusCode::UNAUTHORIZED,
@@ -1871,8 +1984,9 @@ pub async fn get_current_user(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let user_id = match crate::handlers::links::get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(ErrorResponse {
@@ -1946,8 +2060,9 @@ pub async fn update_profile(
     Json(payload): Json<UpdateProfileRequest>,
 ) -> impl IntoResponse {
     let user_id = match crate::handlers::links::get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(ErrorResponse {
@@ -1983,7 +2098,7 @@ pub async fn update_profile(
             if let Err(e) = check_max_chars("website", &website, MAX_PROFILE_URL_CHARS) {
                 return (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response();
             }
-            let website = profile_text(website);
+            let website = profile_text(website).map(|url| with_full_scheme(&url));
             // http(s) only — Url::parse alone accepts javascript:/data: (stored XSS).
             if let Some(url) = &website
                 && let Err(e) = crate::utils::url_policy::validate_http_https_url(url)
@@ -1996,7 +2111,7 @@ pub async fn update_profile(
             if let Err(e) = check_max_chars("avatar_url", &avatar, MAX_PROFILE_URL_CHARS) {
                 return (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response();
             }
-            let avatar = profile_text(avatar);
+            let avatar = profile_text(avatar).map(|url| with_full_scheme(&url));
             // Same policy as website: only fetchable http(s) public URLs.
             if let Some(url) = &avatar
                 && let Err(e) = crate::utils::url_policy::validate_http_https_url(url)

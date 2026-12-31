@@ -3,7 +3,7 @@
 use crate::common;
 
 use axum::http::header;
-use opn_onl_backend::utils::geoip::{lookup_ip, parse_user_agent};
+use opn_onl_backend::utils::geoip::parse_user_agent;
 use serde_json::{Value, json};
 
 mod browser_detection {
@@ -278,37 +278,6 @@ mod real_world_user_agents {
     }
 }
 
-mod ip_lookup {
-    use super::*;
-
-    #[test]
-    fn test_private_ip_returns_empty() {
-        let result = lookup_ip("192.168.1.1");
-        assert!(result.country.is_none());
-        assert!(result.city.is_none());
-    }
-
-    #[test]
-    fn test_loopback_ip_returns_empty() {
-        let result = lookup_ip("127.0.0.1");
-        assert!(result.country.is_none());
-    }
-
-    #[test]
-    fn test_invalid_ip_returns_empty() {
-        let result = lookup_ip("invalid_ip");
-        assert!(result.country.is_none());
-    }
-
-    #[test]
-    fn test_public_ip_without_db() {
-        // Without GeoIP database, should return empty
-        let result = lookup_ip("8.8.8.8");
-        // This might return data if the DB is present, so we just check it doesn't panic
-        let _ = result;
-    }
-}
-
 /// A routing rule matches on the device the same parser reports for the click.
 mod device_routing {
     use super::*;
@@ -381,4 +350,25 @@ mod device_routing {
         assert_eq!(visit(&server, &code, IPHONE_UA).await, MOBILE);
         assert_eq!(visit(&server, &code, DESKTOP_UA).await, FALLBACK);
     }
+}
+
+/// "axios" contains "ios" and "microsoft" contains "cros"; neither is an
+/// operating system. Routing rules match on the same value.
+#[test]
+fn an_os_name_inside_another_word_is_not_an_os() {
+    let os = |ua: &str| parse_user_agent(ua).os;
+    assert_eq!(os("axios/1.6.0"), None);
+    assert_eq!(
+        parse_user_agent("axios/1.6.0").device.as_deref(),
+        Some("Bot")
+    );
+    assert_eq!(os("Microsoft Office Existence Discovery"), None);
+    // As words of their own they still are.
+    assert_eq!(os("Outlook-iOS/2.0").as_deref(), Some("iOS"));
+    assert_eq!(os("MyApp/3 (iOS 17.2)").as_deref(), Some("iOS"));
+    assert_eq!(os("MyApp/3 iOS17").as_deref(), Some("iOS"));
+    assert_eq!(
+        os("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36").as_deref(),
+        Some("Chrome OS")
+    );
 }

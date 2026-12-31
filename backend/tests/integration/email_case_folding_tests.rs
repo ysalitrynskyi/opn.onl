@@ -11,6 +11,7 @@ use crate::common;
 
 use common::{mark_email_verified, spawn_real_app, unique_code};
 use migration::{Migrator, MigratorTrait};
+use opn_onl_backend::utils::email_domain_policy::live_users_by_email;
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, QueryResult, Statement};
 use serde_json::{Value, json};
 
@@ -322,6 +323,9 @@ async fn org_invites_match_the_address_in_any_case() {
     let registered = stored_email(&db, registered_id).await;
     let legacy = mixed_email();
     let legacy_id = insert_user(&db, &legacy, PASSWORD, 30, false).await;
+    // An invite needs a confirmed address; only its spelling is tested here.
+    mark_email_verified(&db, registered_id).await;
+    mark_email_verified(&db, legacy_id).await;
 
     for (typed, user_id, shown) in [
         (registered.to_uppercase(), registered_id, registered.clone()),
@@ -485,7 +489,7 @@ impl ScratchDb {
     /// Create an empty database and migrate it to `steps` migrations
     /// (`None` = all of them).
     async fn migrated(steps: Option<u32>) -> Self {
-        dotenvy::dotenv().ok();
+        crate::common::load_database_url();
         let admin_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
         let name = format!("opn_scratch_{}", uuid::Uuid::new_v4().simple());
         let admin = Database::connect(&admin_url).await.expect("connect");
@@ -769,4 +773,33 @@ async fn accounts_that_collide_are_reported_and_resolved_predictably() {
 
     // The startup check runs against the same data without failing.
     opn_onl_backend::warn_on_email_case_collisions(db).await;
+}
+
+/// The HTML form pattern allows these, but no mail can be addressed to them:
+/// the account could never be verified.
+#[tokio::test]
+async fn an_address_no_mail_can_be_sent_to_is_refused_at_sign_up() {
+    let (server, db) = spawn_real_app().await;
+    let name = uuid::Uuid::new_v4().simple().to_string();
+    for local in [
+        format!("{name}."),
+        format!(".{name}"),
+        format!("{}..{}", &name[..8], &name[8..]),
+    ] {
+        let email = format!("{local}@users.opn.onl");
+        let (status, body) = try_register(&server, &email).await;
+        assert_eq!(status, 400, "{email}: {body}");
+        assert_eq!(body["error"], "email: must be a valid email address");
+        let stored = live_users_by_email(&email).one(&db).await.expect("db");
+        assert!(
+            stored.is_none(),
+            "{email}: a refused sign-up left an account"
+        );
+    }
+    let (status, body) = try_register(
+        &server,
+        &format!("{}.{}@users.opn.onl", &name[..8], &name[8..]),
+    )
+    .await;
+    assert_eq!(status, 201, "a dot inside the name is fine: {body}");
 }

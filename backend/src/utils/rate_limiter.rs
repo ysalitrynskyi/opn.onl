@@ -215,10 +215,12 @@ impl RateLimiters {
 ///   client IP. Defaults to `cf-connecting-ip`: Cloudflare sets it
 ///   authoritatively at the edge (a client cannot forge it through
 ///   Cloudflare), and it survives both production paths (tunnel -> backend
-///   and tunnel -> nginx -> backend) verbatim. Set it to `none` to disable
-///   when the edge is not Cloudflare, or to e.g. `x-real-ip` when a trusted
-///   nginx overwrites that header with the real peer address. `none` is the
-///   spelling to use: the compose files fall back to the Cloudflare default
+///   and tunnel -> nginx -> backend) verbatim. When the edge is not
+///   Cloudflare, name a header the operator's proxy overwrites on both paths
+///   (for example `x-client-ip`, which the bundled nginx passes through), or
+///   set `none`. `x-real-ip` is right only when the nginx that sets it is the
+///   one clients reach: the bundled nginx behind another proxy puts that
+///   proxy's address there. `none` is the spelling to use: the compose files fall back to the Cloudflare default
 ///   for an empty value, so an empty one only disables it outside compose.
 /// - `TRUSTED_PROXY_HOPS` — `X-Forwarded-For` fallback used when
 ///   `REAL_IP_HEADER` is unset or absent: how many trailing XFF entries were
@@ -790,6 +792,49 @@ mod tests {
             contact: Arc::new(RateLimiter::new(RateLimitConfig::new(10_000, 3600))),
             report: Arc::new(RateLimiter::new(RateLimitConfig::new(10_000, 3600))),
         })
+    }
+
+    /// Opening a short link spends the redirect budget only: not the
+    /// per-second gate, the general budget or (for a code that starts with
+    /// "auth") the sign-in budget. Visitors behind one address would otherwise
+    /// be refused after a few clicks.
+    #[tokio::test]
+    async fn opening_a_short_link_spends_only_the_redirect_budget() {
+        use axum::{Router, middleware, routing::any};
+
+        let limiter = |max| Arc::new(RateLimiter::new(RateLimitConfig::new(max, 60)));
+        let limiters = Arc::new(RateLimiters {
+            per_second: limiter(2),
+            general: limiter(3),
+            auth: limiter(2),
+            redirect: limiter(11),
+            ..Default::default()
+        });
+        let app =
+            Router::new()
+                .fallback(any(|| async { "ok" }))
+                .layer(middleware::from_fn_with_state(
+                    limiters,
+                    rate_limit_middleware,
+                ));
+        let server = axum_test::TestServer::new(app).unwrap();
+
+        for path in ["/report", "/auth-sale"] {
+            for click in 1..=5 {
+                let res = server.get(path).await;
+                assert_eq!(res.status_code(), 200, "click {click} of {path}");
+            }
+        }
+        for (request, expected) in [(1, 200), (2, 200), (3, 429)] {
+            let res = server.get("/links").await;
+            assert_eq!(res.status_code(), expected, "API request {request}");
+        }
+        assert_eq!(server.get("/report").await.status_code(), 200);
+        assert_eq!(
+            server.get("/auth-sale").await.status_code(),
+            429,
+            "the twelfth click is past the redirect budget"
+        );
     }
 
     /// Reading the signed-in user's own data must not spend the sign-in budget:

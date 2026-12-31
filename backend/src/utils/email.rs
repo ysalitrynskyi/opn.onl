@@ -217,13 +217,20 @@ impl EmailService {
         self.triggers.try_acquire(kind, recipient, client)
     }
 
+    /// Give back what [`reserve`](Self::reserve) took from the recipient's
+    /// allowance, for a mail that never left. Otherwise the next request is told
+    /// that one was sent a moment ago.
+    pub fn release(&self, kind: MailKind, recipient: &str) {
+        self.triggers.release(kind, recipient);
+    }
+
     async fn send_email(
         &self,
         kind: MailKind,
         to: &str,
         subject: &str,
         body: &EmailBody,
-    ) -> Result<(), String> {
+    ) -> Result<(), SendError> {
         self.send_email_internal(kind, to, subject, body, None)
             .await
     }
@@ -235,7 +242,7 @@ impl EmailService {
         subject: &str,
         body: &EmailBody,
         reply_to: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), SendError> {
         self.send_email_internal(MailKind::Contact, to, subject, body, Some(reply_to))
             .await
     }
@@ -247,8 +254,11 @@ impl EmailService {
         subject: &str,
         body: &EmailBody,
         reply_to: Option<&str>,
-    ) -> Result<(), String> {
-        let mailer = self.mailer.as_ref().ok_or("Email service not configured")?;
+    ) -> Result<(), SendError> {
+        let mailer = self
+            .mailer
+            .as_ref()
+            .ok_or_else(|| "Email service not configured".to_string())?;
 
         // The pool this kind of mail draws on, so a flood of one kind cannot
         // use up what another needs.
@@ -270,10 +280,10 @@ impl EmailService {
 
         let email = self.build_message(to, subject, body, reply_to)?;
 
-        mailer
-            .send(email)
-            .await
-            .map_err(|e| format!("Failed to send email: {}", e))?;
+        mailer.send(email).await.map_err(|e| SendError {
+            message: format!("Failed to send email: {}", e),
+            may_have_arrived: may_have_arrived(&e),
+        })?;
         Ok(())
     }
 
@@ -441,7 +451,7 @@ impl EmailService {
         (subject, body)
     }
 
-    pub async fn send_verification_email(&self, to: &str, token: &str) -> Result<(), String> {
+    pub async fn send_verification_email(&self, to: &str, token: &str) -> Result<(), SendError> {
         self.send_email(
             MailKind::Verification,
             to,
@@ -451,7 +461,7 @@ impl EmailService {
         .await
     }
 
-    pub async fn send_password_reset_email(&self, to: &str, token: &str) -> Result<(), String> {
+    pub async fn send_password_reset_email(&self, to: &str, token: &str) -> Result<(), SendError> {
         self.send_email(
             MailKind::PasswordReset,
             to,
@@ -461,7 +471,7 @@ impl EmailService {
         .await
     }
 
-    pub async fn send_welcome_email(&self, to: &str) -> Result<(), String> {
+    pub async fn send_welcome_email(&self, to: &str) -> Result<(), SendError> {
         self.send_email(
             MailKind::Welcome,
             to,
@@ -478,7 +488,7 @@ impl EmailService {
         &self,
         to: &str,
         change: PasswordChange,
-    ) -> Result<(), String> {
+    ) -> Result<(), SendError> {
         let changed_at = chrono::Utc::now().format("%Y-%m-%d %H:%M UTC").to_string();
         self.send_email(
             MailKind::PasswordChanged,
@@ -510,8 +520,54 @@ impl EmailService {
             &body,
         )
         .await
-        .map_err(NoticeError::Failed)
+        .map_err(|e| NoticeError::Failed(e.to_string()))
     }
+}
+
+/// A mail that was not handed over, as far as this side can tell.
+#[derive(Debug)]
+pub struct SendError {
+    message: String,
+    may_have_arrived: bool,
+}
+
+impl SendError {
+    /// Whether it is certain that nothing reached the recipient. When it is
+    /// not (the connection broke after the text was sent), the link in the mail
+    /// has to keep working, and the send still counts.
+    pub fn nothing_was_sent(&self) -> bool {
+        !self.may_have_arrived
+    }
+}
+
+impl std::fmt::Display for SendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// The failures before a connection exists: no transport, spent pool, a
+/// message that cannot be built.
+impl From<String> for SendError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            may_have_arrived: false,
+        }
+    }
+}
+
+/// A refusal by the server or a connection that was never made means the
+/// message was not taken. Anything else may have happened after it was.
+fn may_have_arrived(error: &lettre::transport::smtp::Error) -> bool {
+    let refused = error.is_permanent()
+        || error.is_transient()
+        || error.is_client()
+        || error.is_tls()
+        || error.is_transport_shutdown()
+        // lettre has no question to ask for this kind; its text names it.
+        || error.to_string().starts_with("Connection error");
+    !refused
 }
 
 /// One link in an expiry reminder.
@@ -677,7 +733,7 @@ impl Drop for InFlight {
 /// `what` names the mail in the log line for a failed send.
 pub fn send_in_background<F>(what: &'static str, send: F)
 where
-    F: std::future::Future<Output = Result<(), String>> + Send + 'static,
+    F: std::future::Future<Output = Result<(), SendError>> + Send + 'static,
 {
     let in_flight = InFlight::begin();
     tokio::spawn(async move {
@@ -718,6 +774,69 @@ mod tests {
             pools: Pools::from_total(500),
             triggers: TriggerLimiter::new(),
         }
+    }
+
+    /// A mail server that takes the first `lines` commands and refuses every
+    /// one after them. Given a whole message it hangs up without an answer.
+    async fn server_that_refuses_after(lines: usize) -> u16 {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("address").port();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.expect("accept");
+            let (reader, mut writer) = socket.into_split();
+            let mut reader = BufReader::new(reader).lines();
+            let _ = writer.write_all(b"220 stub\r\n").await;
+            let (mut seen, mut in_data) = (0, false);
+            while let Ok(Some(line)) = reader.next_line().await {
+                if in_data {
+                    if line == "." {
+                        return;
+                    }
+                    continue;
+                }
+                seen += 1;
+                let reply: &[u8] = match line.get(..4) {
+                    _ if seen > lines => b"550 no\r\n",
+                    Some("DATA") => {
+                        in_data = true;
+                        b"354 go\r\n"
+                    }
+                    _ => b"250 ok\r\n",
+                };
+                let _ = writer.write_all(reply).await;
+            }
+        });
+        port
+    }
+
+    /// Whether a failed send may be undone: yes when the server was not reached
+    /// or refused, no when it hung up after it had the whole message.
+    #[tokio::test]
+    async fn only_a_mail_that_certainly_did_not_leave_is_undone() {
+        use lettre::transport::smtp::client::Tls;
+        use lettre::{AsyncSmtpTransport, Tokio1Executor};
+        let send_to = |port: u16| async move {
+            let mut svc = service();
+            svc.mailer = Some(
+                AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
+                    .port(port)
+                    .tls(Tls::None)
+                    .build(),
+            );
+            svc.send_verification_email("someone@users.opn.example", "tok")
+                .await
+                .expect_err("this server takes no mail")
+        };
+
+        let unreachable = send_to(1).await;
+        assert!(unreachable.nothing_was_sent(), "{unreachable}");
+        let refused = send_to(server_that_refuses_after(1).await).await;
+        assert!(refused.nothing_was_sent(), "{refused}");
+        let hung_up = send_to(server_that_refuses_after(usize::MAX).await).await;
+        assert!(!hung_up.nothing_was_sent(), "{hung_up}");
     }
 
     /// Every account email carries a text/plain part next to the HTML, and

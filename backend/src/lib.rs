@@ -180,11 +180,17 @@ pub async fn ensure_admin_exists(db: &DatabaseConnection) {
     tracing::info!("Checking for admin users...");
 
     // Count total users first
-    let total_users = users::Entity::find()
+    let total_users = match users::Entity::find()
         .filter(users::Column::DeletedAt.is_null())
         .count(db)
         .await
-        .unwrap_or(0);
+    {
+        Ok(count) => count,
+        Err(e) => {
+            tracing::error!("✗ Could not count the users, admin check skipped: {}", e);
+            return;
+        }
+    };
 
     tracing::info!("Total users in system: {}", total_users);
 
@@ -195,13 +201,25 @@ pub async fn ensure_admin_exists(db: &DatabaseConnection) {
 
     // Check if any admin can sign in. A disabled admin is not one: an instance
     // whose only admin was disabled would otherwise never get another.
-    let admin_count = users::Entity::find()
+    let admin_count = match users::Entity::find()
         .filter(users::Column::IsAdmin.eq(true))
         .filter(users::Column::DeletedAt.is_null())
         .filter(users::Column::DisabledAt.is_null())
         .count(db)
         .await
-        .unwrap_or(0);
+    {
+        Ok(count) => count,
+        // Not zero: promoting somebody on it would make an ordinary account an
+        // admin for good. An instance that really has none gets one at the
+        // next start.
+        Err(e) => {
+            tracing::error!(
+                "✗ Could not count the admins, nobody was promoted. Restart to check again: {}",
+                e
+            );
+            return;
+        }
+    };
 
     tracing::info!("Current admin count: {}", admin_count);
 

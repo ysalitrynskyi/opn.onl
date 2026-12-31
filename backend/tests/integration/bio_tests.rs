@@ -1051,3 +1051,53 @@ async fn an_org_editor_cannot_change_bio_label_or_position() {
         Some("Kept")
     );
 }
+
+/// An API client may send `""` for a field it has nothing for. Stored as a
+/// blank, it won over the code and left an entry without text on the page.
+#[tokio::test]
+async fn an_empty_title_does_not_leave_a_bio_entry_without_text() {
+    let (server, db) = spawn_real_app().await;
+    let (token, user_id) = register_verified(&server, &db).await;
+    let username = enable_bio(&server, &token, "ink").await;
+
+    let res = server
+        .post("/links")
+        .authorization_bearer(&token)
+        .json(&json!({
+            "original_url": format!("https://iana.org/bio-{}", unique_code()),
+            "title": "",
+            "notes": "",
+        }))
+        .await;
+    assert_eq!(res.status_code(), 201, "create: {}", res.text());
+    let created: Value = res.json();
+    assert_eq!(created["title"], Value::Null, "{created}");
+    assert_eq!(created["notes"], Value::Null, "{created}");
+    let id = created["id"].as_i64().unwrap() as i32;
+    let stored = stored_link(&db, id).await;
+    assert_eq!((stored.title, stored.notes), (None, None));
+    let shown = put_link(&server, &token, id, json!({ "bio_visible": true })).await;
+    assert_eq!(shown.status_code(), 200, "show: {}", shown.text());
+
+    // A row stored before empty titles were dropped.
+    let old_code = unique_code();
+    links::ActiveModel {
+        code: Set(old_code.clone()),
+        original_url: Set("https://iana.org/old-blank".to_string()),
+        user_id: Set(Some(user_id)),
+        title: Set(Some(String::new())),
+        bio_visible: Set(true),
+        created_at: Set(chrono::DateTime::UNIX_EPOCH.naive_utc()),
+        ..Default::default()
+    }
+    .insert(&db)
+    .await
+    .expect("insert link");
+
+    let page = server.get(&format!("/api/bio/{username}")).await;
+    assert_eq!(page.status_code(), 200, "page: {}", page.text());
+    assert_eq!(
+        public_labels(&page.json()),
+        [created["code"].as_str().unwrap().to_string(), old_code]
+    );
+}

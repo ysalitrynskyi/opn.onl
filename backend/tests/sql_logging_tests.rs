@@ -9,6 +9,8 @@
 //! process: another test that reaches the same callsite with no subscriber can
 //! cache it as disabled, and the capture would then see nothing.
 
+mod common;
+
 use std::sync::{Arc, Mutex};
 
 use opn_onl_backend::utils::database_url::connect_options;
@@ -49,7 +51,7 @@ where
 }
 
 fn database_url() -> String {
-    dotenvy::dotenv().ok();
+    common::load_database_url();
     std::env::var("DATABASE_URL").expect("DATABASE_URL must be set")
 }
 

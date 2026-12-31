@@ -602,6 +602,36 @@ async fn the_contact_form_mails_only_the_configured_address() {
     common::remove_env("ADMIN_EMAIL");
 }
 
+/// An address that no Reply-To can hold is the visitor's typo, not a failure
+/// of the server that a later try could get past.
+#[tokio::test]
+async fn the_contact_form_refuses_an_address_nobody_can_reply_to() {
+    let _env = CONTACT_ENV.lock().await;
+    let owner = format!("owner-{}@contact.test", uuid::Uuid::new_v4());
+    common::set_env("ADMIN_EMAIL", &owner);
+    let (server, _db) = mail_app(500).await;
+
+    for address in [
+        "john.@example.com",
+        ".john@example.com",
+        "jo..hn@example.com",
+    ] {
+        let mut message = contact_message();
+        message["email"] = json!(address);
+        let res = server.post("/contact").json(&message).await;
+        assert_eq!(res.status_code(), 400, "{address}: {}", res.text());
+        let body: Value = res.json();
+        assert_eq!(body["success"], false);
+        assert_eq!(body["message"], "email: must be a valid email address");
+    }
+    let mut message = contact_message();
+    message["email"] = json!("john.doe@example.com");
+    let res = server.post("/contact").json(&message).await;
+    assert_eq!(res.status_code(), 200, "{}", res.text());
+    assert_eq!(smtp_stub().to(&owner).len(), 1);
+    common::remove_env("ADMIN_EMAIL");
+}
+
 // ---------------------------------- a signed-in user asking for their own mail
 
 #[tokio::test]

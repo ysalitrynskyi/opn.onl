@@ -16,7 +16,9 @@ use utoipa::ToSchema;
 use crate::AppState;
 use crate::entity::{link_tags, links, org_members, tags};
 use crate::handlers::link_access::{LinkAction, live_link_for};
-use crate::handlers::links::{LinkPage, LinkPageQuery, link_page, page_links};
+use crate::handlers::links::{
+    CredentialCheckFailed, LinkPage, LinkPageQuery, link_page, page_links,
+};
 use crate::utils::time::utc_rfc3339;
 use crate::utils::validation::{check_id_list, check_name, check_optional_color};
 
@@ -68,7 +70,7 @@ pub struct RemoveTagsFromLinkRequest {
 async fn get_user_id_from_header(
     db: &sea_orm::DatabaseConnection,
     headers: &HeaderMap,
-) -> Option<i32> {
+) -> Result<Option<i32>, CredentialCheckFailed> {
     // Delegate to the shared resolver (handles both JWT and `opn_` API keys).
     crate::handlers::links::get_user_id_from_header(db, headers).await
 }
@@ -152,6 +154,7 @@ fn db_error() -> (StatusCode, Json<serde_json::Value>) {
         (status = 201, description = "Tag created", body = TagResponse),
         (status = 400, description = "Invalid request"),
         (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Insufficient permissions to create an organization tag"),
     ),
     tag = "Tags",
     security(("bearer_auth" = []), ("api_key" = []))
@@ -162,7 +165,7 @@ pub async fn create_tag(
     Json(payload): Json<CreateTagRequest>,
 ) -> Result<(StatusCode, Json<TagResponse>), (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -232,6 +235,7 @@ pub async fn create_tag(
     responses(
         (status = 200, description = "List of tags", body = Vec<TagResponse>),
         (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Not a member of this organization"),
         (status = 500, description = "The tags could not be read"),
     ),
     tag = "Tags",
@@ -243,7 +247,7 @@ pub async fn get_tags(
     Query(query): Query<TagQuery>,
 ) -> Result<Json<Vec<TagResponse>>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -345,7 +349,7 @@ pub async fn get_tag(
     Path(tag_id): Path<i32>,
 ) -> Result<Json<TagResponse>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -401,6 +405,7 @@ pub async fn get_tag(
     request_body = UpdateTagRequest,
     responses(
         (status = 200, description = "Tag updated", body = TagResponse),
+        (status = 400, description = "Invalid request"),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "Not found"),
@@ -416,7 +421,7 @@ pub async fn update_tag(
     Json(payload): Json<UpdateTagRequest>,
 ) -> Result<Json<TagResponse>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -512,7 +517,7 @@ pub async fn delete_tag(
     Path(tag_id): Path<i32>,
 ) -> Result<StatusCode, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -581,7 +586,7 @@ pub async fn add_tags_to_link(
     Json(payload): Json<AddTagsToLinkRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -684,7 +689,7 @@ pub async fn remove_tags_from_link(
     Json(payload): Json<RemoveTagsFromLinkRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -771,7 +776,7 @@ pub async fn get_links_by_tag(
     Query(page): Query<LinkPageQuery>,
 ) -> Result<LinkPage, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,

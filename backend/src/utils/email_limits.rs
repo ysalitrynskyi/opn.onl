@@ -374,6 +374,18 @@ impl TriggerLimiter {
         Ok(())
     }
 
+    /// Take back the newest send of `kind` to `recipient`: the mail never left.
+    /// The client's allowance stays spent, so a client cannot use a mail server
+    /// that is down to make requests without end.
+    pub fn release(&self, kind: MailKind, recipient: &str) {
+        if let Some(mut sent_to) = self
+            .recipients
+            .get_mut(&(kind, recipient.trim().to_ascii_lowercase()))
+        {
+            sent_to.pop_back();
+        }
+    }
+
     /// Drop entries whose newest send has left its window. Runs from
     /// `try_acquire`, at most once per [`SWEEP_INTERVAL`], so the tables stay
     /// bounded without a background task.
@@ -557,6 +569,27 @@ mod tests {
             Ok(()),
             "the victim's own request is not in cooldown"
         );
+    }
+
+    #[test]
+    fn a_released_send_frees_the_recipient_but_not_the_client() {
+        let limiter = TriggerLimiter::new();
+        let t0 = Instant::now();
+        for n in 0..CLIENT_HOURLY_CAP {
+            limiter
+                .try_acquire_at(t0, KIND, "a@x.test", "c1")
+                .unwrap_or_else(|denied| panic!("try {n}: {denied:?}"));
+            limiter.release(KIND, "A@x.test");
+        }
+        assert!(matches!(
+            limiter.try_acquire_at(t0, KIND, "a@x.test", "c1"),
+            Err(MailDenied::Client { .. })
+        ));
+        assert_eq!(limiter.try_acquire_at(t0, KIND, "a@x.test", "c2"), Ok(()));
+        assert!(matches!(
+            limiter.try_acquire_at(t0, KIND, "a@x.test", "c2"),
+            Err(MailDenied::Cooldown { .. })
+        ));
     }
 
     #[test]

@@ -441,21 +441,31 @@ async fn redirect_is_documented_as_307() {
 #[tokio::test]
 async fn redirect_documents_the_password_page_before_a_401() {
     let spec = served_spec().await;
-    let responses = &spec["paths"]["/{code}"]["get"]["responses"];
+    // `/report` is a static route that follows the short code `report`.
+    for path in ["/{code}", "/report"] {
+        assert_redirect_responses(path, &spec["paths"][path]["get"]["responses"]);
+    }
+}
+
+fn assert_redirect_responses(path: &str, responses: &Value) {
     let text = |status: &str| {
         responses[status]["description"]
             .as_str()
             .unwrap_or("")
             .to_ascii_lowercase()
     };
+    assert!(
+        text("503").contains("could not be"),
+        "{path}: 503 should say the link could not be checked: {responses}"
+    );
     let redirect = text("307");
     assert!(
         redirect.contains("password page"),
-        "307 should name the password page: {redirect}"
+        "{path}: 307 should name the password page: {redirect}"
     );
     assert!(
         redirect.contains("/r/"),
-        "307 should name the interstitial route: {redirect}"
+        "{path}: 307 should name the interstitial route: {redirect}"
     );
     // The destination only past the password and interstitial gates, and not
     // for the HEAD / preview-bot 200 on a one-time or click-capped link.
@@ -463,21 +473,21 @@ async fn redirect_documents_the_password_page_before_a_401() {
     let destination = redirect.find("destination").unwrap_or(0);
     assert!(
         destination > gates && redirect.contains("except for the 200"),
-        "307 should not promise the destination to the 200 case: {redirect}"
+        "{path}: 307 should not promise the destination to the 200 case: {redirect}"
     );
     let unauthorized = text("401");
     assert!(
         unauthorized.contains("x-link-password"),
-        "401 should name the header: {unauthorized}"
+        "{path}: 401 should name the header: {unauthorized}"
     );
     assert!(
         !unauthorized.contains("password required"),
-        "a missing password is not a 401: {unauthorized}"
+        "{path}: a missing password is not a 401: {unauthorized}"
     );
     let ok = text("200");
     assert!(
         ok.contains("password") && ok.contains("interstitial"),
-        "200 should say when it does not apply: {ok}"
+        "{path}: 200 should say when it does not apply: {ok}"
     );
 }
 
@@ -1605,5 +1615,65 @@ async fn openapi_document_is_valid_openapi_3_0() {
         errors.is_empty(),
         "the served document is not valid OpenAPI 3.0:\n{}",
         errors.join("\n")
+    );
+}
+
+/// Swagger UI sends "Try it out" to the first server. It has to be the instance
+/// that served the document, not the reader's own machine.
+#[tokio::test]
+async fn the_document_points_at_the_instance_that_serves_it() {
+    let spec = served_spec().await;
+    assert_eq!(spec["servers"][0]["url"], "/", "{}", spec["servers"]);
+    assert!(
+        !spec["servers"].to_string().contains("localhost"),
+        "{}",
+        spec["servers"]
+    );
+}
+
+/// Statuses these handlers return and the document used to leave out.
+#[tokio::test]
+async fn answers_the_handlers_give_are_documented() {
+    let spec = served_spec().await;
+    let mut missing = Vec::new();
+    for (method, path, statuses) in [
+        ("post", "/tags", &["403"][..]),
+        ("get", "/tags", &["403"]),
+        ("put", "/tags/{tag_id}", &["400"]),
+        ("get", "/folders", &["403"]),
+        ("put", "/folders/{folder_id}", &["400"]),
+        ("post", "/links/bulk", &["403"]),
+        ("post", "/links/bulk/delete", &["400", "500"]),
+        ("post", "/links/bulk/update", &["400", "500"]),
+        ("put", "/orgs/{org_id}", &["400"]),
+        ("post", "/orgs/{org_id}/members", &["409"]),
+        ("delete", "/orgs/{org_id}/members/{member_id}", &["400"]),
+        ("delete", "/admin/users/{user_id}", &["400", "403"]),
+        (
+            "post",
+            "/admin/users/{user_id}/remove-admin",
+            &["400", "403"],
+        ),
+        ("get", "/admin/blocked/links", &["500"]),
+        ("get", "/admin/blocked/domains", &["500"]),
+        ("get", "/admin/blocked/email-domains", &["500"]),
+        ("get", "/admin/activity", &["500"]),
+    ] {
+        let responses = &spec["paths"][path][method]["responses"];
+        assert!(responses.is_object(), "{method} {path} is not documented");
+        for status in statuses {
+            if responses.get(status).is_none() {
+                missing.push(format!("{method} {path} {status}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "undocumented answers: {missing:#?}");
+    let invite = &spec["paths"]["/orgs/{org_id}/members"]["post"]["responses"]["409"];
+    assert!(
+        invite["description"]
+            .as_str()
+            .unwrap()
+            .contains("confirmed"),
+        "{invite}"
     );
 }

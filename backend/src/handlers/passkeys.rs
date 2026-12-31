@@ -15,6 +15,7 @@ use webauthn_rs_proto::{AllowCredentials, PublicKeyCredentialRequestOptions};
 
 use crate::AppState;
 use crate::entity::{passkeys, users};
+use crate::handlers::links::CredentialCheckFailed;
 use crate::handlers::{json_error, verification_satisfied};
 use crate::utils::email::generate_token;
 use crate::utils::email_domain_policy::{
@@ -326,8 +327,9 @@ pub async fn register_start(
     // closes the account-takeover hole where anyone who knew a victim's email
     // could enroll their own authenticator onto the victim's account.
     let auth = match crate::handlers::links::get_jwt_auth_from_header(&state.db, &headers).await {
-        Some(auth) => auth,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(auth)) => auth,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
 
     let user = match users::Entity::find_by_id(auth.user_id)
@@ -345,34 +347,41 @@ pub async fn register_start(
             "Verify your email before registering a passkey",
         );
     }
-    match passkeys::Entity::find()
+    let held = match passkeys::Entity::find()
         .filter(passkeys::Column::UserId.eq(user.id))
-        .count(&state.db)
+        .all(&state.db)
         .await
     {
-        Ok(held) if held >= MAX_PASSKEYS_PER_ACCOUNT as u64 => return passkey_limit_reached(),
-        Ok(_) => {}
+        Ok(held) if held.len() >= MAX_PASSKEYS_PER_ACCOUNT => return passkey_limit_reached(),
+        Ok(held) => held,
         Err(_) => {
             return json_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to start registration",
             );
         }
-    }
+    };
 
     // Deterministic UUID from ID for demo purposes
     let user_unique_id =
         Uuid::from_bytes(user.id.to_le_bytes().repeat(4)[0..16].try_into().unwrap());
 
-    // In a real app, you might want to exclude already registered credentials here
-    let exclude_credentials: Option<Vec<CredentialID>> = None;
+    // A device that already holds one of these refuses to make another. Without
+    // the list it replaces its passkey, and the old row stays here for a passkey
+    // that no longer exists anywhere. The id is read from the stored key, as in
+    // sign-in: `cred_id` may hold the legacy spelling.
+    let exclude_credentials: Vec<CredentialID> = held
+        .iter()
+        .filter_map(|row| serde_json::from_str::<Passkey>(&row.cred_public_key).ok())
+        .map(|passkey| passkey.cred_id().clone())
+        .collect();
 
     let webauthn = get_webauthn();
     let (ccr, reg_state) = match webauthn.start_passkey_registration(
         user_unique_id,
         &user.email,
         &user.email,
-        exclude_credentials,
+        Some(exclude_credentials),
     ) {
         Ok(res) => res,
         Err(_) => {
@@ -423,8 +432,9 @@ pub async fn register_finish(
     // to the CALLER's account, never to a client-supplied username. The pending
     // challenge is looked up by the authenticated user id.
     let auth = match crate::handlers::links::get_jwt_auth_from_header(&state.db, &headers).await {
-        Some(auth) => auth,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(auth)) => auth,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
 
     let reg_state = match REG_STATE.remove(&auth.user_id.to_string()) {
@@ -436,7 +446,22 @@ pub async fn register_finish(
     let passkey = match webauthn.finish_passkey_registration(&payload.credential, &reg_state) {
         Ok(p) => p,
         Err(_) => {
-            return json_error(StatusCode::BAD_REQUEST, "Failed to finish registration");
+            // The library refuses an excluded credential like any other bad
+            // answer. Only the caller's own passkeys are looked at: nothing was
+            // verified here, so a match elsewhere must not be confirmed.
+            let own = passkeys::Entity::find()
+                .filter(passkeys::Column::UserId.eq(auth.user_id))
+                .filter(
+                    passkeys::Column::CredId
+                        .is_in(credential_keys(&payload.credential.raw_id.to_vec().into())),
+                )
+                .one(&state.db)
+                .await;
+            return if matches!(own, Ok(Some(_))) {
+                json_error(StatusCode::CONFLICT, "This passkey is already registered")
+            } else {
+                json_error(StatusCode::BAD_REQUEST, "Failed to finish registration")
+            };
         }
     };
 
@@ -952,7 +977,11 @@ pub async fn login_finish(
         .await
     {
         Ok(Some(user)) if user.token_version == pending.token_version => user,
-        _ => {
+        Err(error) => {
+            let _ = txn.rollback().await;
+            return CredentialCheckFailed::log(error).into_response();
+        }
+        Ok(_) => {
             let _ = txn.rollback().await;
             return json_error(StatusCode::UNAUTHORIZED, "Authentication state was revoked");
         }
@@ -1055,8 +1084,9 @@ pub async fn list_passkeys(
 ) -> impl IntoResponse {
     let user_id = match crate::handlers::links::get_jwt_auth_from_header(&state.db, &headers).await
     {
-        Some(auth) => auth.user_id,
-        None => {
+        Ok(Some(auth)) => auth.user_id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({"error": "Unauthorized"})),
@@ -1123,8 +1153,9 @@ pub async fn delete_passkey(
     Json(payload): Json<DeletePasskeyRequest>,
 ) -> impl IntoResponse {
     let auth = match crate::handlers::links::get_jwt_auth_from_header(&state.db, &headers).await {
-        Some(auth) => auth,
-        None => {
+        Ok(Some(auth)) => auth,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({"error": "Unauthorized"})),
@@ -1152,7 +1183,11 @@ pub async fn delete_passkey(
         .await
     {
         Ok(Some(user)) if user.token_version == auth.token_version => user,
-        _ => {
+        Err(error) => {
+            let _ = txn.rollback().await;
+            return CredentialCheckFailed::log(error).into_response();
+        }
+        Ok(_) => {
             let _ = txn.rollback().await;
             return (
                 StatusCode::UNAUTHORIZED,
@@ -1280,8 +1315,9 @@ pub async fn rename_passkey(
 ) -> impl IntoResponse {
     let user_id = match crate::handlers::links::get_jwt_auth_from_header(&state.db, &headers).await
     {
-        Some(auth) => auth.user_id,
-        None => {
+        Ok(Some(auth)) => auth.user_id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({"error": "Unauthorized"})),

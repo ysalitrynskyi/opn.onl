@@ -79,7 +79,7 @@ fn validate_jwt_secret_value(secret: &str) -> Result<(), String> {
     if secret.len() < 32 {
         return Err(format!(
             "JWT_SECRET must be set and at least 32 bytes long (got {} bytes). \
-             Generate one with `openssl rand -base64 64`.",
+             Generate one with `openssl rand -hex 32`.",
             secret.len()
         ));
     }
@@ -90,7 +90,7 @@ fn validate_jwt_secret_value(secret: &str) -> Result<(), String> {
         .any(|placeholder| candidate.eq_ignore_ascii_case(placeholder))
     {
         return Err("JWT_SECRET is a publicly known placeholder. \
-             Generate a unique secret with `openssl rand -base64 64`."
+             Generate a unique secret with `openssl rand -hex 32`."
             .to_string());
     }
 

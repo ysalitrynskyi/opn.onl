@@ -5,7 +5,7 @@ use validator::Validate;
 
 use crate::AppState;
 use crate::utils::html_escape;
-use crate::utils::validation::validation_error_message;
+use crate::utils::validation::{check_mailable, validation_error_message};
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct ContactRequest {
@@ -51,12 +51,17 @@ pub async fn send_contact_message(
     Json(payload): Json<ContactRequest>,
 ) -> impl IntoResponse {
     // Validate input
-    if let Err(e) = payload.validate() {
+    // The address becomes the Reply-To of the mail, so it has to fit there too.
+    let checked = payload
+        .validate()
+        .map_err(|e| validation_error_message(&e))
+        .and_then(|()| check_mailable("email", &payload.email));
+    if let Err(message) = checked {
         return (
             StatusCode::BAD_REQUEST,
             Json(ContactResponse {
                 success: false,
-                message: validation_error_message(&e),
+                message,
             }),
         )
             .into_response();

@@ -29,7 +29,7 @@ async fn register_verified(
 }
 
 #[tokio::test]
-async fn custom_alias_starting_with_auth_uses_redirect_limit_not_login_limit() {
+async fn custom_alias_starting_with_auth_redirects_on_the_redirect_budget() {
     let (server, db) = spawn_real_app().await;
     let token = register_verified(&server, &db).await;
     let alias = format!("auth-sale-{}", &uuid::Uuid::new_v4().to_string()[..8]);
@@ -44,15 +44,16 @@ async fn custom_alias_starting_with_auth_uses_redirect_limit_not_login_limit() {
         .await;
     assert_eq!(res.status_code(), 201, "create: {}", res.text());
 
-    // The auth limiter is 10/min. A short-link whose code happens to start
-    // with "auth" must stay on the redirect bucket (100/sec), so eleven
-    // clicks in one window must not 429.
-    for i in 0..11 {
+    // A short link whose code happens to start with "auth" is a redirect. The
+    // per-second gate for API calls lets 20 through, so 25 clicks in a row
+    // show that these are not charged to it. Which budget they do spend is
+    // tested with small limits in `utils::rate_limiter`.
+    for i in 0..25 {
         let res = server.get(&format!("/{alias}")).await;
         assert_eq!(
             res.status_code(),
             307,
-            "click {i} of /{alias} must not inherit the /auth login limit: {}",
+            "click {i} of /{alias} was charged an API budget: {}",
             res.text()
         );
     }

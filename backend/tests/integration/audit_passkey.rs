@@ -685,3 +685,36 @@ async fn the_same_passkey_cannot_be_registered_twice() {
     assert_eq!(again.status_code(), 409, "{}", again.text());
     assert_eq!(stored_passkeys(&db, account.id).await.len(), 1);
 }
+
+/// The browser is told which passkeys the account has, so a device that holds
+/// one does not store a second in its place and leave the first row dead.
+#[tokio::test]
+async fn registration_start_lists_the_passkeys_the_account_already_has() {
+    let (server, db) = app().await;
+    let (account, first) = enrolled(&server, &db).await;
+    let row = stored_passkeys(&db, account.id).await.remove(0);
+    let mut legacy: passkeys::ActiveModel = row.into();
+    legacy.cred_id = Set(legacy_key(&first));
+    legacy.update(&db).await.expect("rewrite as an old row");
+    let second = SoftPasskey::new();
+    let res = enroll(&server, &account, &second).await;
+    assert_eq!(res.status_code(), 200, "another device: {}", res.text());
+
+    let start = server
+        .post("/auth/passkey/register/start")
+        .authorization_bearer(&account.token)
+        .json(&json!({ "username": &account.email }))
+        .await;
+    assert_eq!(start.status_code(), 200, "{}", start.text());
+    let options: Value = start.json();
+    let mut listed: Vec<&str> = options["options"]["publicKey"]["excludeCredentials"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no excludeCredentials: {options}"))
+        .iter()
+        .map(|entry| entry["id"].as_str().expect("id"))
+        .collect();
+    let mut held = [first.id_text(), second.id_text()];
+    listed.sort_unstable();
+    held.sort_unstable();
+    assert_eq!(listed, held);
+}
