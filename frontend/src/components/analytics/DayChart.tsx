@@ -44,12 +44,15 @@ export default function DayChart({ days, noun = 'click', height = 'h-56' }: {
     return (
         <figure>
             <p className="text-ink">{summary}{weekly && ' Each bar is a week.'}</p>
+            {top.count > 0 && (
+                <p aria-hidden="true" className="mt-3 border-b border-line2 text-[0.95rem] tabular-nums text-muted">{top.count.toLocaleString()}</p>
+            )}
             <svg
                 role="img"
                 aria-label={`${Many} per ${unit}. ${summary}`}
                 viewBox={`0 0 ${rows.length} 100`}
                 preserveAspectRatio="none"
-                className={`mt-3 block w-full border-b border-ink ${height}`}
+                className={`block w-full border-b border-ink ${height}`}
             >
                 {rows.map((row, index) => {
                     const size = (row.count / scale) * 100;

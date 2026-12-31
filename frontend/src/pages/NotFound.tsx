@@ -1,8 +1,12 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
+import Ruler from '../components/Ruler';
 
 /** Also what a visitor gets for a short link that does not exist. */
 export default function NotFound() {
+  const { pathname } = useLocation();
+  const measured = window.location.host + pathname;
+
   return (
     <section className="page-frame min-h-[60vh] py-12 lg:py-24">
       <Helmet>
@@ -20,6 +24,8 @@ export default function NotFound() {
           Go back
         </button>
       </p>
+      <Ruler shape="wide" address={measured} short="nothing here" className="mt-10 hidden w-full max-w-4xl lg:block" />
+      <Ruler shape="folded" address={measured} short="nothing here" className="mx-auto mt-10 w-full max-w-sm lg:hidden" />
     </section>
   );
 }

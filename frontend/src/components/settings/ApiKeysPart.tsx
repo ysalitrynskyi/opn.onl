@@ -61,7 +61,11 @@ function CopyBlock({ text, name, thing, primary = false, onCopied }: {
     };
     return (
         <>
-            <pre className="whitespace-pre-wrap rounded-lg bg-primary-50 p-4 font-mono text-[0.95rem] leading-relaxed text-ink [overflow-wrap:anywhere]"><code ref={ref} className="select-all">{text}</code></pre>
+            <pre
+                // A key is one word and has to be seen whole; a command keeps its lines and scrolls.
+                {...(text.includes('\n') ? { tabIndex: 0, role: 'region', 'aria-label': name.replace(/^Copy /, '') } : {})}
+                className={`rounded-lg bg-primary-50 p-4 font-mono text-[0.95rem] leading-relaxed text-ink ${text.includes('\n') ? 'overflow-x-auto' : 'whitespace-pre-wrap [overflow-wrap:anywhere]'}`}
+            ><code ref={ref} className="select-all">{text}</code></pre>
             <button type="button" onClick={copy} aria-label={name} className={`${primary ? mainButton : quietButton} mt-2`}>
                 <Copy className="h-5 w-5" aria-hidden="true" />
                 Copy

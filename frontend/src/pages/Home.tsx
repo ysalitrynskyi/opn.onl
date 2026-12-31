@@ -11,16 +11,18 @@ import { safeLocalStorage } from '../utils/storage';
 // https://opn.onl/ as a QR code, 25 x 25, error correction M.
 const QR_OPN_ONL = 'M0 0h7v1h-7zM9 0h4v1h-4zM15 0h2v1h-2zM18 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM11 1h2v1h-2zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h1v1h-1zM10 2h3v1h-3zM14 2h1v1h-1zM16 2h1v1h-1zM18 2h1v1h-1zM20 2h3v1h-3zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h2v1h-2zM11 3h1v1h-1zM18 3h1v1h-1zM20 3h3v1h-3zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h1v1h-1zM10 4h6v1h-6zM18 4h1v1h-1zM20 4h3v1h-3zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h2v1h-2zM11 5h1v1h-1zM13 5h4v1h-4zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h7v1h-7zM8 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM16 7h1v1h-1zM0 8h1v1h-1zM2 8h5v1h-5zM11 8h1v1h-1zM14 8h1v1h-1zM18 8h5v1h-5zM1 9h2v1h-2zM4 9h2v1h-2zM8 9h4v1h-4zM17 9h1v1h-1zM19 9h1v1h-1zM23 9h1v1h-1zM0 10h1v1h-1zM3 10h4v1h-4zM10 10h1v1h-1zM15 10h1v1h-1zM18 10h4v1h-4zM23 10h2v1h-2zM0 11h4v1h-4zM5 11h1v1h-1zM9 11h1v1h-1zM11 11h1v1h-1zM14 11h3v1h-3zM18 11h3v1h-3zM24 11h1v1h-1zM1 12h1v1h-1zM3 12h1v1h-1zM5 12h2v1h-2zM8 12h2v1h-2zM17 12h2v1h-2zM20 12h1v1h-1zM22 12h3v1h-3zM0 13h1v1h-1zM2 13h1v1h-1zM7 13h1v1h-1zM12 13h3v1h-3zM16 13h1v1h-1zM19 13h1v1h-1zM21 13h1v1h-1zM23 13h1v1h-1zM0 14h1v1h-1zM3 14h2v1h-2zM6 14h3v1h-3zM10 14h1v1h-1zM13 14h3v1h-3zM17 14h1v1h-1zM19 14h3v1h-3zM23 14h2v1h-2zM0 15h1v1h-1zM2 15h2v1h-2zM9 15h2v1h-2zM12 15h2v1h-2zM16 15h1v1h-1zM19 15h2v1h-2zM24 15h1v1h-1zM0 16h1v1h-1zM3 16h1v1h-1zM5 16h2v1h-2zM9 16h1v1h-1zM12 16h1v1h-1zM14 16h1v1h-1zM16 16h5v1h-5zM22 16h1v1h-1zM8 17h3v1h-3zM15 17h2v1h-2zM20 17h2v1h-2zM0 18h7v1h-7zM9 18h4v1h-4zM16 18h1v1h-1zM18 18h1v1h-1zM20 18h1v1h-1zM22 18h3v1h-3zM0 19h1v1h-1zM6 19h1v1h-1zM8 19h1v1h-1zM10 19h2v1h-2zM14 19h1v1h-1zM16 19h1v1h-1zM20 19h2v1h-2zM24 19h1v1h-1zM0 20h1v1h-1zM2 20h3v1h-3zM6 20h1v1h-1zM8 20h1v1h-1zM10 20h2v1h-2zM15 20h6v1h-6zM22 20h1v1h-1zM24 20h1v1h-1zM0 21h1v1h-1zM2 21h3v1h-3zM6 21h1v1h-1zM8 21h3v1h-3zM12 21h3v1h-3zM16 21h1v1h-1zM18 21h1v1h-1zM20 21h5v1h-5zM0 22h1v1h-1zM2 22h3v1h-3zM6 22h1v1h-1zM8 22h1v1h-1zM10 22h1v1h-1zM13 22h2v1h-2zM16 22h1v1h-1zM21 22h2v1h-2zM24 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM10 23h1v1h-1zM12 23h2v1h-2zM15 23h3v1h-3zM19 23h3v1h-3zM24 23h1v1h-1zM0 24h7v1h-7zM8 24h1v1h-1zM12 24h1v1h-1zM14 24h1v1h-1zM19 24h6v1h-6z';
 
+const withoutScheme = (address: string) => address.trim().replace(/^https?:\/\//i, '');
+
 // One example runs through the whole page.
 const EXAMPLE = 'https://mayachen.example/workshops/spring-glazing-weekend?utm_source=newsletter&utm_medium=email';
 
 const ABILITIES = [
-    ['Its own ending', 'You choose the words after the slash.', '/spring-glaze'],
-    ['A password', 'The link asks for it before it opens.', 'Asks for a password'],
-    ['A start and an end date', 'It opens on one day and closes on another.', 'Opens 1 August'],
-    ['A click limit', 'It closes after the number of clicks you set.', '50 of 50 clicks used'],
-    ['A QR code', 'Every link has one, as PNG or SVG, in your color.', 'Ready to print'],
-    ['Statistics', 'Clicks by day, country, device and referring site. They stay on this server.', '1,384 clicks in 30 days'],
+    ['Its own ending', 'You choose the words after the slash, like /spring-glaze.'],
+    ['A password', 'The link asks for it before it opens.'],
+    ['A start and an end date', 'It opens on one day and closes on another.'],
+    ['A click limit', 'It closes after the number of clicks you set.'],
+    ['A QR code', 'Every link has one, as PNG or SVG, in your color.'],
+    ['Statistics', 'Clicks by day, country, device and referring site. They stay on this server.'],
 ];
 
 const COMMANDS = `git clone https://github.com/ysalitrynskyi/opn.onl
@@ -95,6 +97,8 @@ export default function Home() {
     const host = shortLinkHost();
     const cover = shortUrl ? shortUrl.replace(/^https?:\/\//, '') : `${host}/${typed ? 'your-ending' : 'spring-glaze'}`;
 
+    const measure = `${withoutScheme(printed).length} characters, folded to ${cover.length}`;
+
     return (
         <>
             <SEO />
@@ -108,11 +112,11 @@ export default function Home() {
                     </h1>
 
                     <div className="lg:relative lg:mt-[4.2vw] low:mt-1">
-                        <Ruler shape="wide" address={printed} short={cover} className="hidden w-full lg:block" />
+                        <Ruler shape="wide" address={printed} short={cover} measure={measure} className="hidden w-full lg:block" />
 
                         <div className="mt-5 max-w-xl lg:absolute lg:bottom-[2%] lg:left-0 lg:mt-0 lg:w-[53%] lg:max-w-none">
                             <p className="text-lg leading-snug sm:text-xl lg:max-w-[30em] lg:text-[clamp(1.2rem,1.65vw,1.75rem)]">
-                                opn.onl is an open-source link shortener. Use it here for free, or run it on your own server.
+                                opn.onl is an open-source link shortener. Use it here with a free account, or run it on your own server.
                             </p>
 
                             <form method="post" onSubmit={handleSubmit} className="mt-5">
@@ -157,14 +161,14 @@ export default function Home() {
                             )}
 
                             <p id="shorten-note" className="mt-3 text-base leading-snug">
-                                {!signedIn && 'You need a free account. The address waits in this browser while you sign up. '}
+                                {!signedIn && 'The address waits in this browser while you sign up. '}
                                 By shortening a link you accept our{' '}
                                 <Link to="/terms" className="underline underline-offset-2">Terms</Link>{' '}and{' '}
                                 <Link to="/privacy" className="underline underline-offset-2">Privacy Policy</Link>.
                             </p>
                         </div>
 
-                        <Ruler shape="folded" address={printed} short={cover} className="ruler-folded mx-auto mt-4 w-full max-w-[34rem] lg:hidden" />
+                        <Ruler shape="folded" address={printed} short={cover} measure={measure} className="ruler-folded mx-auto mt-4 w-full max-w-[34rem] lg:hidden" />
                     </div>
                 </div>
             </section>
@@ -184,13 +188,10 @@ export default function Home() {
                 </div>
 
                 <dl className="border-t-2 border-ink">
-                    {ABILITIES.map(([name, what, example]) => (
+                    {ABILITIES.map(([name, what]) => (
                         <div key={name} className="grid gap-x-8 items-baseline gap-y-1 border-b border-line2 py-5 sm:grid-cols-[4fr_5fr]">
                             <dt className="font-display text-xl font-extrabold tracking-tight [font-stretch:88%] lg:text-2xl">{name}</dt>
-                            <dd className="text-lg leading-snug">
-                                {what}
-                                <span className="mt-1 block font-mono text-[0.95rem] text-muted">{example}</span>
-                            </dd>
+                            <dd className="text-lg leading-snug">{what}</dd>
                         </div>
                     ))}
                 </dl>
@@ -210,7 +211,7 @@ export default function Home() {
                         </a>
                     </div>
                     <div className="min-w-0">
-                        <pre className="whitespace-pre-wrap border-t border-white/40 pt-5 font-mono text-sm leading-8 [overflow-wrap:anywhere] lg:text-lg lg:leading-9">{COMMANDS}</pre>
+                        <pre tabIndex={0} aria-label="Setup commands" role="region" className="overflow-x-auto border-t border-white/40 pb-2 pt-5 font-mono text-sm leading-8 lg:text-lg lg:leading-9">{COMMANDS}</pre>
                         <button type="button" onClick={() => copy('commands', COMMANDS)} className="mt-4 inline-flex min-h-11 items-center gap-2 font-bold text-sand underline-offset-4 hover:underline">
                             {copied === 'commands' ? <Check className="h-5 w-5" aria-hidden="true" /> : <Copy className="h-5 w-5" aria-hidden="true" />}
                             {copied === 'commands' ? 'Copied' : 'Copy the commands'}

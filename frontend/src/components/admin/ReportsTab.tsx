@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Ban, Check, Trash2 } from 'lucide-react';
 import { API_ENDPOINTS, authFetch } from '../../config/api';
-import { dangerButton, fieldClass, formatDate, listClass, mainButton, pageOf, PER_PAGE, plainButton, usePagedList, wordLink } from './lib';
+import { dangerButton, fieldClass, formatDate, listClass, pageOf, PER_PAGE, plainButton, usePagedList, wordLink } from './lib';
 import { ListHead, Pager } from './parts';
 import type { AdminReport, AdminTools } from './types';
 
@@ -10,6 +10,16 @@ type ReportFilter = 'open' | 'resolved' | 'dismissed';
 const FILTERS: ReportFilter[] = ['open', 'resolved', 'dismissed'];
 
 const outside = { target: '_blank', rel: 'noopener noreferrer nofollow' };
+
+/** Somebody called this address harmful, so it is text to read first and a link second. */
+function ReportedAddress({ url }: { url: string }) {
+    return (
+        <>
+            <span className="text-ink">{url}</span>{' '}
+            <a href={url} {...outside} aria-label={`Open ${url}`} className={wordLink}>Open it</a>
+        </>
+    );
+}
 
 export default function ReportsTab({ tools }: { tools: AdminTools }) {
     const { params, setParams, run, confirm } = tools;
@@ -90,11 +100,11 @@ export default function ReportsTab({ tools }: { tools: AdminTools }) {
                                     {report.details && <p className="max-w-[70ch] whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{report.details}</p>}
                                     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[0.95rem] [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted">
                                         <dt>Reported</dt>
-                                        <dd><a href={report.destination_url} {...outside} className={wordLink}>{report.destination_url}</a></dd>
+                                        <dd><ReportedAddress url={report.destination_url} /></dd>
                                         {moved && (
                                             <>
                                                 <dt>Now goes to</dt>
-                                                <dd><a href={report.current_destination_url!} {...outside} className={wordLink}>{report.current_destination_url}</a></dd>
+                                                <dd><ReportedAddress url={report.current_destination_url!} /></dd>
                                             </>
                                         )}
                                         {report.owner_email && (<><dt>Owner</dt><dd>{report.owner_email}</dd></>)}
@@ -114,7 +124,7 @@ export default function ReportsTab({ tools }: { tools: AdminTools }) {
                                         <button type="button" onClick={() => close(report, { status: 'dismissed' })} aria-label={`Dismiss ${report.code}`} className={plainButton}>
                                             Dismiss
                                         </button>
-                                        <button type="button" onClick={() => close(report, { status: 'resolved' })} aria-label={`Resolve ${report.code}`} className={mainButton}>
+                                        <button type="button" onClick={() => close(report, { status: 'resolved' })} aria-label={`Resolve ${report.code}`} className={plainButton}>
                                             Resolve
                                         </button>
                                         <button type="button" onClick={() => blockAndResolve(report)} aria-label={`Block and resolve ${report.code}`} className={dangerButton}>

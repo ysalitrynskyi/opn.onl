@@ -416,7 +416,9 @@ export default function Organizations() {
             pendingSelect.current = undefined;
             setSelectedId((current) => {
                 if (wanted !== undefined) return wanted;
-                return current != null && list.some((org) => org.id === current) ? current : null;
+                if (current != null && list.some((org) => org.id === current)) return current;
+                // Beside the list there is room to open the only team at once.
+                return list.length === 1 && window.matchMedia('(min-width: 1024px)').matches ? list[0].id : null;
             });
             return true;
         } catch (err) {

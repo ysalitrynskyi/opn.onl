@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ExternalLink, Loader2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ExternalLink, Loader2 } from 'lucide-react';
 import { API_ENDPOINTS, authFetch, responseError, shortLinkHost, totalCount } from '../config/api';
 import { MAX_BIO_ORDER, bioOrderFits } from './bioOrder';
 import { isSafeHttpUrl } from '../utils';
@@ -351,12 +351,14 @@ export default function BioSettingsSection<T extends BioCarrier>({
                                     value={theme.id}
                                     checked={bioTheme === theme.id}
                                     onChange={() => setBioTheme(theme.id)}
-                                    className={checkbox}
+                                    className="peer sr-only"
                                 />
                                 <span
                                     aria-hidden="true"
-                                    className={`h-5 w-5 rounded-full border border-faint ${theme.id === 'ink' ? 'bg-ink' : theme.id === 'cobalt' ? 'bg-primary-700' : 'bg-surface'}`}
-                                />
+                                    className={`inline-flex h-9 w-9 items-center justify-center rounded-full border border-faint peer-checked:ring-2 peer-checked:ring-ink peer-checked:ring-offset-2 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-primary-600 [&_svg]:invisible peer-checked:[&_svg]:visible ${theme.id === 'ink' ? 'bg-ink text-white' : theme.id === 'cobalt' ? 'bg-primary-700 text-white' : 'bg-surface text-ink'}`}
+                                >
+                                    <Check className="h-5 w-5" strokeWidth={3} />
+                                </span>
                                 {theme.name}
                             </label>
                         ))}

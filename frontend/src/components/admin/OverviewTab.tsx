@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { AlertTriangle } from 'lucide-react';
 import { formatDayBucketLabel } from '../../utils/dayBuckets';
 import { pluralize } from '../../utils/plural';
 import DayChart from '../analytics/DayChart';
@@ -111,7 +112,10 @@ export default function OverviewTab({ stats, activity, backupState, onCreateBack
                         )}
                         {warning && (
                             <li className="py-2">
-                                <a href="#backups-title" className={`${wordLink} inline-flex min-h-11 items-center`}>{warning}</a>
+                                <p className="flex min-h-11 flex-wrap items-center gap-x-2 font-semibold text-ink">
+                                    <AlertTriangle className="h-5 w-5 shrink-0 text-danger" aria-hidden="true" />
+                                    {warning} <a href="#backups-title" className={`${wordLink} inline-flex min-h-11 items-center`}>Go to backups</a>
+                                </p>
                             </li>
                         )}
                     </ul>

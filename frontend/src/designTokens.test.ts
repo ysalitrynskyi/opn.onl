@@ -127,9 +127,11 @@ describe('screen variants', () => {
         // @ts-expect-error The config is plain JavaScript without types.
         const { default: config } = await import('../tailwind.config.js');
         const css = await postcss([
-            tailwind({ ...config, content: [{ raw: 'max-sm:hidden low:hidden' }] }),
+            tailwind({ ...config, content: [{ raw: 'max-sm:hidden low:static lg:absolute' }] }),
         ]).process('@tailwind utilities', { from: undefined });
         expect(css.css).toMatch(/max-sm\\:hidden/);
         expect(css.css).toMatch(/max-height: 760px/);
+        // It is written before lg:, so it needs more weight to win on the same element.
+        expect(css.css).toMatch(/:root \.low\\:static/);
     });
 });

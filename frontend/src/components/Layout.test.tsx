@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render as renderPlain } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { render, screen, fireEvent, within } from '../test/test-utils';
 import { blockSiteStorage } from '../test/helpers';
 import ErrorBoundary from './ErrorBoundary';
@@ -17,6 +19,13 @@ describe('Layout Component', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         localStorage.clear();
+    });
+
+    it.each([['/@maya', false], ['/faq', true]])('on %s the site header and footer are there: %s', (path, there) => {
+        renderPlain(<MemoryRouter initialEntries={[path]}><Layout /></MemoryRouter>);
+        expect(screen.getByTestId('outlet')).toBeInTheDocument();
+        expect(screen.queryByRole('banner') !== null).toBe(there);
+        expect(screen.queryByRole('contentinfo') !== null).toBe(there);
     });
 
     describe('Header', () => {

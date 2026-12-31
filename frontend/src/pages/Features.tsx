@@ -48,7 +48,7 @@ export default function Features() {
                 url="/features"
                 card="features"
             />
-            <PageHead title="What one link can do" action={<Link to="/register" className="button-main">Create a free account</Link>}>
+            <PageHead title="Every feature" action={<Link to="/register" className="button-main">Create a free account</Link>}>
                 Every feature is here for every account. There is no paid version.
             </PageHead>
             {GROUPS.map(group => (

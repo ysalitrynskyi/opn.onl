@@ -16,6 +16,15 @@ describe('Home Page', () => {
     expect(screen.getByText(/opn\.onl is an open-source link shortener/i)).toBeInTheDocument();
   });
 
+  it('says how many characters the ruler folds away, for the example and for what is typed', async () => {
+    const { user } = render(<Home />);
+    // Drawn twice, once for wide and once for narrow windows.
+    expect(screen.getAllByText(/^88 characters, folded to \d+$/)).toHaveLength(2);
+
+    await user.type(screen.getByLabelText('URL to shorten'), 'https://www.iana.org/help');
+    expect(screen.getAllByText(/^17 characters, folded to \d+$/)).toHaveLength(2);
+  });
+
   it('paints the hero text at full opacity on the first render', () => {
     // The client render replaces the prerendered markup. If the hero text
     // started from an opacity-0 entrance state it would vanish until the fade

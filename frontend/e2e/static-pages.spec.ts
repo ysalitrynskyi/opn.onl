@@ -24,7 +24,7 @@ test.describe('Static pages', () => {
 
         test('shows the page title', async ({ page }) => {
             await expect(page).toHaveTitle('Features | opn.onl');
-            await expect(page.getByRole('heading', { level: 1 })).toHaveText('What one link can do');
+            await expect(page.getByRole('heading', { level: 1 })).toHaveText('Every feature');
         });
 
         test('explains each feature under its group', async ({ page }) => {

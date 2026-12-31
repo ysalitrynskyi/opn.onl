@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Check, CheckCircle, Circle } from 'lucide-react';
 import { API_ENDPOINTS, authFetch, emailVerificationRequired, responseError } from '../config/api';
 import SEO from '../components/SEO';
+import { peekPendingUrl } from '../utils/pendingUrl';
 import { SIGN_IN_NEEDS_STORAGE, safeLocalStorage } from '../utils/storage';
 
 const label = 'mb-1.5 block text-lg font-semibold';
@@ -22,6 +23,7 @@ export default function Register() {
     const [resendSuccess, setResendSuccess] = useState(false);
     const [resendError, setResendError] = useState('');
     const navigate = useNavigate();
+    const [waiting] = useState(peekPendingUrl);
 
     // Redirect to dashboard if already logged in
     useEffect(() => {
@@ -129,6 +131,12 @@ export default function Register() {
             {seo}
             <div>
                 <h1 className="section-title">Create your account</h1>
+                {waiting && (
+                    <p className="mt-4 max-w-[30em] border-l-4 border-sand pl-4 text-lg">
+                        <strong className="block truncate font-mono">{waiting.replace(/^https?:\/\//, '')}</strong>
+                        waits in this browser. You can shorten it as soon as you are in.
+                    </p>
+                )}
                 <p className="mt-4 text-lg">Free forever, with every feature.</p>
                 <p className="text-lg">
                     Already have one?{' '}
@@ -169,7 +177,7 @@ export default function Register() {
                 )}
 
                 <div>
-                    <button type="submit" disabled={loading || !longEnough} className="button-main w-full disabled:opacity-60">
+                    <button type="submit" disabled={loading} className="button-main w-full disabled:opacity-60">
                         {loading ? 'Creating account…' : 'Create account'}
                     </button>
                     <p className="mt-3 text-muted">

@@ -9,8 +9,7 @@ import { bioThemeId, type BioThemeId } from './bioThemes';
 /** Colour classes for one bio theme: the page, its quiet text and its lines. */
 const BIO_LOOK: Record<BioThemeId, { page: string; quiet: string; line: string }> = {
     '': { page: '', quiet: 'text-muted', line: 'border-line2' },
-    // The line below keeps the page apart from the footer, which is ink too.
-    ink: { page: 'on-dark border-b border-white/40 bg-ink text-white', quiet: 'text-white/80', line: 'border-white/40' },
+    ink: { page: 'on-dark bg-ink text-white', quiet: 'text-white/80', line: 'border-white/40' },
     cobalt: { page: 'on-dark bg-primary-700 text-white', quiet: 'text-white/90', line: 'border-white/40' },
 };
 
@@ -81,7 +80,7 @@ export default function Bio() {
     const look = BIO_LOOK[theme];
 
     return (
-        <div data-bio-theme={theme || 'light'} className={`min-h-[70vh] ${look.page}`}>
+        <div data-bio-theme={theme || 'light'} className={`min-h-screen ${look.page}`}>
             {/* Bio pages are not indexed by default — they're public only to those
                 who have the link. */}
             <SEO
@@ -137,9 +136,10 @@ export default function Bio() {
                     </ul>
                 )}
 
-                <RouterLink to="/" className={`mt-10 inline-flex min-h-11 items-center underline-offset-4 hover:underline ${look.quiet}`}>
-                    Powered by opn.onl
-                </RouterLink>
+                <p className={`mt-10 flex flex-wrap gap-x-6 ${look.quiet}`}>
+                    <RouterLink to="/" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">Powered by opn.onl</RouterLink>
+                    <RouterLink to="/privacy" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">Privacy</RouterLink>
+                </p>
             </div>
         </div>
     );

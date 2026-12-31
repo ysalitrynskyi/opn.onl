@@ -40,7 +40,7 @@ function wideDrawing(): Drawing {
     const third = end(second, 10);
     const last = end(third, 38);
     return {
-        viewBox: '0 0 1360 508',
+        viewBox: '0 0 1360 560',
         slats: [
             { ...first, turn: -12, text: 215 },
             { ...second, turn: 10, text: 230 },
@@ -61,7 +61,7 @@ function foldedDrawing(): Drawing {
     const secondRight = end(third, -16);
     const first = end(secondRight, 15, -LENGTH);
     return {
-        viewBox: '0 -48 590 632',
+        viewBox: '0 -48 590 690',
         slats: [
             { ...first, turn: 15, text: 198 },
             { ...third, turn: -16, text: 232 },
@@ -91,12 +91,15 @@ export default function Ruler({
     shape,
     address,
     short,
+    measure,
     className = '',
 }: {
     shape: keyof typeof DRAWINGS;
     address: string;
     /** What the top of the stack reads. */
     short: string;
+    /** A line under the stack, such as how many characters were saved. */
+    measure?: string;
     className?: string;
 }) {
     const id = useId();
@@ -177,6 +180,11 @@ export default function Ruler({
                 {pin(stack.x, stack.y)}
                 {pin(stack.x + LENGTH, stack.y)}
             </g>
+            {measure && (
+                <text x={stack.x + LENGTH / 2} y={stack.y + 128} textAnchor="middle" fill="currentColor" fontSize={shape === 'wide' ? 23 : 27} fontWeight="600">
+                    {measure}
+                </text>
+            )}
         </svg>
     );
 }

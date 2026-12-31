@@ -5,6 +5,7 @@ import Home from './Home';
 import Register from './Register';
 import Dashboard from './Dashboard';
 import { mockFetchResponse, mockFetchError, mockToken } from '../test/test-utils';
+import { savePendingUrl } from '../utils/pendingUrl';
 import { blockSiteStorage } from '../test/helpers';
 
 describe('Register Page', () => {
@@ -24,6 +25,20 @@ describe('Register Page', () => {
   it('posts the form so a native submit cannot leak credentials into the URL', () => {
     render(<Register />);
     expect(screen.getByLabelText(/email address/i).closest('form')).toHaveAttribute('method', 'post');
+  });
+
+  it('says which address from the home page is waiting, and nothing without one', async () => {
+    const { unmount } = render(<Register />);
+    expect(screen.queryByText(/waits in this browser/i)).not.toBeInTheDocument();
+    unmount();
+
+    savePendingUrl('https://www.iana.org/help/example-domains');
+    render(<Register />);
+    expect(screen.getByText('www.iana.org/help/example-domains')).toBeInTheDocument();
+    expect(screen.getByText(/waits in this browser/i)).toBeInTheDocument();
+    // Looking does not take it: the dashboard still has to find it.
+    expect(storedPendingUrl()).toBe('https://www.iana.org/help/example-domains');
+    localStorage.removeItem('opn.pendingUrl');
   });
 
   it('shows link to login page', () => {

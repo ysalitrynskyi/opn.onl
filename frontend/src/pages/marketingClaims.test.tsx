@@ -39,7 +39,7 @@ describe('marketing copy', () => {
     it('says on the home page that creating a link needs an account', () => {
         localStorage.removeItem('token');
         const { container } = render(<Home />);
-        expect(container).toHaveTextContent(/you need a free account/i);
+        expect(container).toHaveTextContent(/with a free account/i);
     });
 
     // docker-compose.yml refuses to start without POSTGRES_PASSWORD and JWT_SECRET.

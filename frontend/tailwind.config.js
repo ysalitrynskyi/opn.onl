@@ -85,7 +85,8 @@ export default {
   plugins: [
     // A wide but low window, such as a small laptop with a full browser bar.
     // A variant, not a screen: a screen with a raw query turns every max-*
-    // variant off.
-    plugin(({ addVariant }) => addVariant('low', '@media (min-width: 1024px) and (max-height: 760px)')),
+    // variant off. Plugin variants are written before the screens, so `:root`
+    // gives this one the weight to win over an lg: class on the same element.
+    plugin(({ addVariant }) => addVariant('low', '@media (min-width: 1024px) and (max-height: 760px) { :root & }')),
   ],
 }

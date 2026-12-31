@@ -78,7 +78,7 @@ function CodeBlock({ code, name }: { code: string; name: string }) {
     };
     return (
         <div className="min-w-0 rounded-2xl bg-primary-50 px-4 pt-4 sm:px-5">
-            <pre className="whitespace-pre-wrap font-mono text-base leading-7 [overflow-wrap:anywhere]"><code>{code}</code></pre>
+            <pre tabIndex={0} role="region" aria-label={name} className="overflow-x-auto pb-2 font-mono text-base leading-7"><code>{code}</code></pre>
             <button type="button" onClick={copy} className="inline-flex min-h-12 items-center gap-2 font-bold text-primary-600 underline-offset-4 hover:underline">
                 {copied ? <Check className="h-5 w-5" aria-hidden="true" /> : <Copy className="h-5 w-5" aria-hidden="true" />}
                 {copied ? 'Copied' : 'Copy'}<span className="sr-only"> {name}</span>

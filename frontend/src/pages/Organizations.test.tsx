@@ -487,6 +487,19 @@ describe('Organizations page', () => {
         expect(calls('DELETE', '/orgs/7/members/3')).toHaveLength(1);
     });
 
+    it.each([[true, 'opens the only team at once'], [false, 'waits for a choice']])('with room beside the list: %s, %s', async (wide) => {
+        vi.mocked(window.matchMedia).mockImplementation((query) => ({ matches: wide, media: query }) as MediaQueryList);
+        try {
+            const fixture = team('editor');
+            install({ orgs: [fixture.org], members: { 7: fixture.members } });
+            render(<Organizations />);
+            await screen.findByText('1 team');
+            await waitFor(() => expect(screen.queryByRole('button', { name: 'Leave team' }) !== null).toBe(wide));
+        } finally {
+            vi.mocked(window.matchMedia).mockImplementation((query) => ({ matches: false, media: query }) as MediaQueryList);
+        }
+    });
+
     it('leaves after confirmation and drops the team', async () => {
         const fixture = team('editor');
         const orgs = [fixture.org];

@@ -87,7 +87,7 @@ export default function PasswordPrompt() {
                         <span>{error}</span>
                     </p>
                 )}
-                <button type="submit" disabled={loading || !password} className="button-main mt-5 w-full disabled:opacity-60">
+                <button type="submit" disabled={loading} className="button-main mt-5 w-full disabled:opacity-60">
                     {loading ? 'Checking…' : 'Continue'}
                 </button>
             </form>

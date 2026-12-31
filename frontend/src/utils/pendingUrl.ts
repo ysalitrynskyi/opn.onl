@@ -43,6 +43,12 @@ export function savePendingUrl(url: string): void {
     safeLocalStorage.setItem(PENDING_URL_KEY, JSON.stringify({ url: trimmed, savedAt: Date.now() }));
 }
 
+/** Look without taking, for the sign-up page to say what is waiting. */
+export function peekPendingUrl(): string | null {
+    const raw = safeLocalStorage.getItem(PENDING_URL_KEY);
+    return raw === null ? null : readPendingUrl(raw);
+}
+
 /** Read-and-forget. Invalid and expired values are dropped so they cannot
  *  resurface later, and the dashboard never shows an error for them. */
 export function takePendingUrl(): string | null {

@@ -27,6 +27,8 @@ export default function Layout() {
     const token = safeLocalStorage.getItem('token');
     const isAdmin = safeLocalStorage.getItem('is_admin') === 'true';
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    // A profile page belongs to the person on it: no menu, no sign-up, no footer.
+    const bare = location.pathname.startsWith('/@');
 
 
     const handleLogout = () => {
@@ -87,7 +89,7 @@ export default function Layout() {
             >
                 Skip to content
             </a>
-            <header className="on-dark sticky top-0 z-50 bg-primary-600 text-white">
+            {!bare && <header className="on-dark sticky top-0 z-50 bg-primary-600 text-white">
                 <div className="page-frame flex h-16 items-center gap-2 lg:h-20">
                     <Link to="/" className="mr-auto flex min-h-11 items-center">
                         <Logo inverted />
@@ -141,7 +143,7 @@ export default function Layout() {
                         </a>
                     </nav>
                 )}
-            </header>
+            </header>}
 
             {/* tabIndex -1 so the skip link moves focus here, not just the scroll
                 position; no focus ring on the whole page region. */}
@@ -149,7 +151,7 @@ export default function Layout() {
                 <Outlet />
             </main>
 
-            <footer className="on-dark bg-ink text-white">
+            {!bare && <footer className="on-dark bg-ink text-white">
                 <div className="page-frame flex flex-col gap-x-12 gap-y-6 py-10 lg:flex-row lg:items-start">
                     <div className="lg:mr-auto">
                         <Logo inverted />
@@ -163,7 +165,7 @@ export default function Layout() {
                         <a href="https://github.com/sponsors/ysalitrynskyi" target="_blank" rel="noreferrer" className={footerLink}>Sponsor</a>
                     </nav>
                 </div>
-            </footer>
+            </footer>}
         </div>
     );
 }
