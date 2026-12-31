@@ -25,6 +25,7 @@ const localStorageMock = {
   },
   key: vi.fn((index: number) => Object.keys(localStorageStore)[index] || null),
 };
+Object.defineProperty(window, '__storedLocally', { value: (key: string) => localStorageStore[key] ?? null });
 Object.defineProperty(window, 'localStorage', { value: localStorageMock });
 
 // Mock window.matchMedia
@@ -50,7 +51,7 @@ class ResizeObserverMock {
 }
 Object.defineProperty(window, 'ResizeObserver', { value: ResizeObserverMock });
 
-// Mock IntersectionObserver (required by framer-motion)
+// Mock IntersectionObserver
 class IntersectionObserverMock implements IntersectionObserver {
   readonly root: Element | null = null;
   readonly rootMargin: string = '';

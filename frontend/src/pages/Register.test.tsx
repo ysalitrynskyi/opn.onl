@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mockStoredToken, storedPendingUrl } from '../test/storage';
 import { render, screen, waitFor } from '../test/test-utils';
 import Home from './Home';
 import Register from './Register';
 import Dashboard from './Dashboard';
 import { mockFetchResponse, mockFetchError, mockToken } from '../test/test-utils';
+import { savePendingUrl } from '../utils/pendingUrl';
 import { blockSiteStorage } from '../test/helpers';
 
 describe('Register Page', () => {
@@ -23,6 +25,20 @@ describe('Register Page', () => {
   it('posts the form so a native submit cannot leak credentials into the URL', () => {
     render(<Register />);
     expect(screen.getByLabelText(/email address/i).closest('form')).toHaveAttribute('method', 'post');
+  });
+
+  it('says which address from the home page is waiting, and nothing without one', async () => {
+    const { unmount } = render(<Register />);
+    expect(screen.queryByText(/waits in this browser/i)).not.toBeInTheDocument();
+    unmount();
+
+    savePendingUrl('https://www.iana.org/help/example-domains');
+    render(<Register />);
+    expect(screen.getByText('www.iana.org/help/example-domains')).toBeInTheDocument();
+    expect(screen.getByText(/waits in this browser/i)).toBeInTheDocument();
+    // Looking does not take it: the dashboard still has to find it.
+    expect(storedPendingUrl()).toBe('https://www.iana.org/help/example-domains');
+    localStorage.removeItem('opn.pendingUrl');
   });
 
   it('shows link to login page', () => {
@@ -223,15 +239,15 @@ describe('Register Page', () => {
   });
 
   it('carries a logged-out shorten URL through registration onto the dashboard', async () => {
-    sessionStorage.clear();
+    localStorage.clear();
 
     const home = render(<Home />);
     await home.user.type(
-      screen.getByPlaceholderText(/your-very-long-link/i),
+      screen.getByLabelText(/url to shorten/i),
       'https://example.com/long'
     );
     await home.user.click(screen.getByRole('button', { name: /shorten/i }));
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBe('https://example.com/long');
+    expect(storedPendingUrl()).toBe('https://example.com/long');
     home.unmount();
 
     vi.mocked(global.fetch).mockResolvedValue(
@@ -246,10 +262,10 @@ describe('Register Page', () => {
     await waitFor(() => {
       expect(localStorage.setItem).toHaveBeenCalledWith('token', mockToken);
     });
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBe('https://example.com/long');
+    expect(storedPendingUrl()).toBe('https://example.com/long');
     register.unmount();
 
-    vi.mocked(localStorage.getItem).mockReturnValue(mockToken);
+    mockStoredToken(mockToken);
     vi.mocked(global.fetch).mockImplementation((url) => {
       if (typeof url === 'string' && url.includes('/settings')) {
         return mockFetchResponse({
@@ -264,11 +280,11 @@ describe('Register Page', () => {
     render(<Dashboard />);
 
     await waitFor(() => {
-      expect(screen.getByPlaceholderText(/example.com/i)).toHaveValue(
+      expect(screen.getByLabelText('Destination URL')).toHaveValue(
         'https://example.com/long'
       );
     });
-    expect(sessionStorage.getItem('opn.pendingUrl')).toBeNull();
+    expect(storedPendingUrl()).toBeNull();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

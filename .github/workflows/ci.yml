@@ -282,8 +282,8 @@ jobs:
             printf "ok\n" > /usr/share/nginx/html/assets/app-deadbeef.js
             printf "ok\n" > /usr/share/nginx/html/favicon-32x32.png
             printf "{}\n" > /usr/share/nginx/html/manifest.json
-            printf "ok\n" > /usr/share/nginx/html/bg-contours.avif
-            printf "ok\n" > /usr/share/nginx/html/bg-network.webp
+            printf "ok\n" > /usr/share/nginx/html/photo.avif
+            printf "ok\n" > /usr/share/nginx/html/photo.webp
             printf "ok\n" > /usr/share/nginx/html/robots.txt
             printf "{}\n" > /usr/share/nginx/html/sitemap.xml
           '
@@ -333,7 +333,7 @@ jobs:
           # must not be immutable. A new logo / favicon / manifest.json / hero
           # background / sitemap would otherwise stay stale in returning
           # browsers (and any CDN honoring immutable) for up to a year.
-          for public_path in /favicon-32x32.png /manifest.json /bg-contours.avif /bg-network.webp /robots.txt /sitemap.xml; do
+          for public_path in /favicon-32x32.png /manifest.json /photo.avif /photo.webp /robots.txt /sitemap.xml; do
             public_headers=$(curl --fail --silent --show-error --head "http://127.0.0.1:8080${public_path}")
             printf '%s\n' "$public_headers" | grep -iE "^cache-control: *no-cache"
             ! printf '%s\n' "$public_headers" | grep -iE "cache-control:.*\bimmutable\b"

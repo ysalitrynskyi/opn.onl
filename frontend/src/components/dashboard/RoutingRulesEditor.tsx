@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { RoutingRule } from './types';
 import { sharesConditions } from './routingRules';
+import { field, iconButton, label, quietButton, textButton } from './controls';
 
 const DEVICES = ['', 'Mobile', 'Tablet', 'Desktop'];
 const MAX_WEIGHT = 1000;
@@ -55,8 +56,8 @@ export default function RoutingRulesEditor({
 
     return (
         <div ref={listRef} className="space-y-3">
-            <div className="space-y-1 text-xs text-faint">
-                <p className="font-medium text-muted">First matching rule wins.</p>
+            <div className="space-y-1 text-muted">
+                <p className="font-semibold text-ink">First matching rule wins.</p>
                 <p>
                     Rules are checked from top to bottom. Leave a field blank to match anything — a
                     rule with everything blank is the catch-all default. The link's own URL is the
@@ -66,12 +67,12 @@ export default function RoutingRulesEditor({
             </div>
 
             {rules.map((r, i) => (
-                <div key={i} className="rounded-lg border border-line2 p-3 space-y-2">
+                <div key={i} className="space-y-3 border-t border-line2 pt-3">
                     <div className="flex items-center justify-between">
-                        <span className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.14em] text-faint">
+                        <span className="inline-flex items-center gap-2 font-semibold text-ink">
                             Rule {i + 1}
                             {inSplit(i) && (
-                                <span className="rounded border border-line2 px-1.5 py-0.5 normal-case tracking-normal text-muted">
+                                <span className="font-normal text-muted">
                                     A/B split
                                 </span>
                             )}
@@ -83,9 +84,9 @@ export default function RoutingRulesEditor({
                                 aria-label={`Move rule ${i + 1} up`}
                                 disabled={i === 0}
                                 onClick={() => move(i, 'up')}
-                                className="rounded p-1 text-faint transition-colors hover:text-ink disabled:opacity-40 disabled:hover:text-faint"
+                                className={iconButton}
                             >
-                                <ArrowUp className="h-3.5 w-3.5" />
+                                <ArrowUp className="h-5 w-5" aria-hidden="true" />
                             </button>
                             <button
                                 type="button"
@@ -93,67 +94,67 @@ export default function RoutingRulesEditor({
                                 aria-label={`Move rule ${i + 1} down`}
                                 disabled={i === rules.length - 1}
                                 onClick={() => move(i, 'down')}
-                                className="rounded p-1 text-faint transition-colors hover:text-ink disabled:opacity-40 disabled:hover:text-faint"
+                                className={iconButton}
                             >
-                                <ArrowDown className="h-3.5 w-3.5" />
+                                <ArrowDown className="h-5 w-5" aria-hidden="true" />
                             </button>
                         </span>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <label className="block text-xs text-faint">
-                            Device
+                    <div className="grid gap-3 min-[420px]:grid-cols-2">
+                        <label className="block min-w-0">
+                            <span className={label}>Device</span>
                             <select
                                 value={r.match_device ?? ''}
                                 onChange={(e) => update(i, { match_device: e.target.value || null })}
-                                className="mt-1 w-full rounded-md border border-line2 bg-surface px-2 py-1.5 text-sm text-ink"
+                                className={field}
                             >
                                 {DEVICES.map((d) => (
                                     <option key={d} value={d}>{d || 'Any'}</option>
                                 ))}
                             </select>
                         </label>
-                        <label className="block text-xs text-faint">
-                            OS
+                        <label className="block min-w-0">
+                            <span className={label}>OS</span>
                             <input
                                 value={r.match_os ?? ''}
                                 onChange={(e) => update(i, { match_os: e.target.value || null })}
                                 placeholder="Any (e.g. iOS)"
-                                className="mt-1 w-full rounded-md border border-line2 bg-surface px-2 py-1.5 text-sm text-ink placeholder:text-faint"
+                                className={field}
                             />
                         </label>
-                        <label className="block text-xs text-faint">
-                            Country (ISO)
+                        <label className="block min-w-0">
+                            <span className={label}>Country (ISO)</span>
                             <input
                                 value={r.match_country ?? ''}
                                 onChange={(e) => update(i, { match_country: e.target.value.toUpperCase() || null })}
                                 placeholder="Any (e.g. US)"
                                 maxLength={2}
-                                className="mt-1 w-full rounded-md border border-line2 bg-surface px-2 py-1.5 text-sm text-ink placeholder:text-faint"
+                                className={field}
                             />
                         </label>
-                        <label className="block text-xs text-faint">
-                            Language
+                        <label className="block min-w-0">
+                            <span className={label}>Language</span>
                             <input
                                 value={r.match_lang ?? ''}
                                 onChange={(e) => update(i, { match_lang: e.target.value.toLowerCase() || null })}
                                 placeholder="Any (e.g. en)"
                                 maxLength={3}
-                                className="mt-1 w-full rounded-md border border-line2 bg-surface px-2 py-1.5 text-sm text-ink placeholder:text-faint"
+                                className={field}
                             />
                         </label>
                     </div>
-                    <label className="block text-xs text-faint">
-                        Destination URL
+                    <label className="block min-w-0">
+                        <span className={label}>Destination URL</span>
                         <input
                             value={r.destination_url}
                             onChange={(e) => update(i, { destination_url: e.target.value })}
                             placeholder="https://…"
-                            className="mt-1 w-full rounded-md border border-line2 bg-surface px-2 py-1.5 font-mono text-sm text-ink placeholder:text-faint"
+                            className={`${field} font-mono`}
                         />
                     </label>
                     <div className="flex items-center justify-between">
                         {inSplit(i) ? (
-                            <label className="inline-flex items-center gap-2 text-xs text-faint">
+                            <label className="inline-flex items-center gap-2 font-semibold text-ink">
                                 Weight (A/B)
                                 <input
                                     type="number"
@@ -165,7 +166,7 @@ export default function RoutingRulesEditor({
                                             weight: Math.min(MAX_WEIGHT, Math.max(1, parseInt(e.target.value, 10) || 1)),
                                         })
                                     }
-                                    className="w-20 rounded-md border border-line2 bg-surface px-2 py-1 text-sm text-ink"
+                                    className={`${field} !w-24`}
                                 />
                             </label>
                         ) : (
@@ -174,9 +175,9 @@ export default function RoutingRulesEditor({
                         <button
                             type="button"
                             onClick={() => remove(i)}
-                            className="inline-flex items-center gap-1 text-xs text-danger hover:underline"
+                            className={`${textButton} !text-danger`}
                         >
-                            <Trash2 className="h-3.5 w-3.5" /> Remove
+                            <Trash2 className="h-5 w-5" aria-hidden="true" /> Remove
                         </button>
                     </div>
                 </div>
@@ -185,9 +186,9 @@ export default function RoutingRulesEditor({
             <button
                 type="button"
                 onClick={add}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line2 px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:text-ink hover:border-ink/30"
+                className={quietButton}
             >
-                <Plus className="h-3.5 w-3.5" /> Add rule
+                <Plus className="h-5 w-5" aria-hidden="true" /> Add rule
             </button>
         </div>
     );

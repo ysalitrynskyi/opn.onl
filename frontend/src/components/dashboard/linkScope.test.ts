@@ -6,6 +6,7 @@ const scope = (overrides: Partial<LinkListScope> = {}): LinkListScope => ({
     orgId: null,
     folderId: null,
     tagId: null,
+    sort: 'created_desc',
     ...overrides,
 });
 
@@ -69,5 +70,12 @@ describe('readOnlyIn', () => {
         // the controls stay and the server decides.
         expect(readOnlyIn({ id: 1, name: 'A', role: null })).toBe(false);
         expect(readOnlyIn(null)).toBe(false);
+    });
+});
+
+describe('the order of the list', () => {
+    it('asks the server for an order only when it is not the usual one', () => {
+        expect(linksQuery(scope(), 100, 0)).toBe('limit=100');
+        expect(linksQuery(scope({ sort: 'clicks_desc' }), 100, 0)).toBe('limit=100&sort=clicks_desc');
     });
 });

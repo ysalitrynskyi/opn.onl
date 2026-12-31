@@ -29,8 +29,8 @@ describe('Privacy retention windows', () => {
 
         expect(screen.getByText('Referring website (domain only)')).toBeInTheDocument();
         expect(screen.queryByText('Referrer URLs')).not.toBeInTheDocument();
-        expect(screen.getByText('Last updated: October 16, 2026')).toBeInTheDocument();
-        expect(screen.getByText(/effective as of October 16, 2026/)).toBeInTheDocument();
+        expect(screen.getByText('Last updated: December 31, 2026')).toBeInTheDocument();
+        expect(screen.getByText(/effective as of December 31, 2026/)).toBeInTheDocument();
     });
 
     it('states the default windows before (and without) any answer from the API', () => {

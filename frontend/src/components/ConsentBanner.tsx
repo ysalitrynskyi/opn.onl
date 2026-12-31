@@ -14,6 +14,7 @@ declare global {
 }
 
 const CONSENT_KEY = 'analytics_consent';
+const choice = 'min-h-11 flex-1 rounded-lg border-2 border-ink px-5 font-bold hover:bg-primary-50 sm:flex-none';
 
 /** Analytics is only relevant when an operator has configured a GA measurement id. */
 function analyticsConfigured(): boolean {
@@ -108,10 +109,10 @@ export default function ConsentBanner() {
         <div
             role="dialog"
             aria-label="Analytics consent"
-            className="fixed bottom-0 inset-x-0 z-50 border-t border-slate-200 bg-white/95 backdrop-blur"
+            className="fixed inset-x-0 bottom-0 z-50 border-t-2 border-ink bg-white"
         >
-            <div className="mx-auto max-w-3xl px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
-                <p className="text-sm text-slate-600 flex-1">
+            <div className="page-frame flex flex-col gap-x-8 gap-y-3 py-4 sm:flex-row sm:items-center">
+                <p className="max-w-[46em] flex-1 leading-snug">
                     {/*
                       * Opt-out wording stays neutral but must not imply that consent
                       * gates collection — analytics is already running at this point,
@@ -124,20 +125,21 @@ export default function ConsentBanner() {
                     {optOut
                         ? 'You can decline at any time.'
                         : 'Nothing is collected until you agree.'}{' '}
-                    See our <a href="/privacy" className="text-primary-600 underline">privacy policy</a>.
+                    See our <a href="/privacy" className="text-primary-600 underline underline-offset-2">privacy policy</a>.
                 </p>
-                <div className="flex gap-2 shrink-0">
+                {/* The same weight for both: neither answer is the suggested one. */}
+                <div className="flex shrink-0 gap-3">
                     <button
                         type="button"
                         onClick={decline}
-                        className="px-4 py-2 text-sm font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50"
+                        className={choice}
                     >
                         Decline
                     </button>
                     <button
                         type="button"
                         onClick={accept}
-                        className="px-4 py-2 text-sm font-medium rounded-lg bg-primary-600 text-white hover:bg-primary-700"
+                        className={choice}
                     >
                         Accept
                     </button>

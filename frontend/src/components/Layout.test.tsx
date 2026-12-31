@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '../test/test-utils';
+import { render as renderPlain } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { render, screen, fireEvent, within } from '../test/test-utils';
 import { blockSiteStorage } from '../test/helpers';
 import ErrorBoundary from './ErrorBoundary';
 import Layout from './Layout';
@@ -17,6 +19,13 @@ describe('Layout Component', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         localStorage.clear();
+    });
+
+    it.each([['/@maya', false], ['/faq', true]])('on %s the site header and footer are there: %s', (path, there) => {
+        renderPlain(<MemoryRouter initialEntries={[path]}><Layout /></MemoryRouter>);
+        expect(screen.getByTestId('outlet')).toBeInTheDocument();
+        expect(screen.queryByRole('banner') !== null).toBe(there);
+        expect(screen.queryByRole('contentinfo') !== null).toBe(there);
     });
 
     describe('Header', () => {
@@ -54,7 +63,6 @@ describe('Layout Component', () => {
         it('links Teams to the organizations page when signed in', () => {
             localStorage.setItem('token', 'test-token');
             render(<Layout />);
-            fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
             expect(screen.getByRole('link', { name: 'Teams' })).toHaveAttribute('href', '/organizations');
         });
 
@@ -216,26 +224,26 @@ describe('Layout auth and menus', () => {
         localStorage.setItem('token', 'test-token');
         fireEvent.click(screen.getAllByRole('link', { name: /^features$/i })[0]);
 
-        expect(screen.getByRole('button', { name: /account menu/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument();
     });
 
     it('closes the mobile menu when a nav link is clicked', () => {
         render(<Layout />);
-        fireEvent.click(screen.getByRole('button', { name: /toggle menu/i }));
-        expect(screen.getByText('View on GitHub')).toBeInTheDocument();
+        const toggle = screen.getByRole('button', { name: /toggle menu/i });
+        fireEvent.click(toggle);
+        expect(document.getElementById('mobile-menu')).toBeInTheDocument();
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
         fireEvent.click(screen.getAllByRole('link', { name: /^features$/i })[0]);
 
-        expect(screen.queryByText('View on GitHub')).not.toBeInTheDocument();
+        expect(document.getElementById('mobile-menu')).not.toBeInTheDocument();
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
     });
 
-    it('links Overview from the account menu and the mobile menu', () => {
+    it('links Overview from the header and the mobile menu', () => {
         localStorage.setItem('token', 'test-token');
         render(<Layout />);
 
-        expect(screen.queryByRole('link', { name: 'Overview' })).not.toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole('button', { name: /account menu/i }));
         expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/overview');
 
         fireEvent.click(screen.getByRole('button', { name: /toggle menu/i }));
@@ -256,12 +264,11 @@ describe('Layout auth and menus', () => {
         try {
             render(<Layout />, { route: '/overview' });
 
-            fireEvent.click(screen.getByRole('button', { name: /account menu/i }));
             fireEvent.click(screen.getByRole('link', { name: 'Overview' }));
             expect(reload).toHaveBeenCalledTimes(1);
 
             fireEvent.click(screen.getByRole('button', { name: /toggle menu/i }));
-            fireEvent.click(screen.getByRole('link', { name: 'Overview' }));
+            fireEvent.click(within(document.getElementById('mobile-menu')!).getByRole('link', { name: 'Overview' }));
             expect(reload).toHaveBeenCalledTimes(2);
         } finally {
             Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
@@ -279,7 +286,6 @@ describe('Layout auth and menus', () => {
         });
         try {
             render(<Layout />, { route: '/dashboard' });
-            fireEvent.click(screen.getByRole('button', { name: /account menu/i }));
             fireEvent.click(screen.getByRole('link', { name: 'Overview' }));
             expect(reload).not.toHaveBeenCalled();
         } finally {
@@ -287,15 +293,11 @@ describe('Layout auth and menus', () => {
         }
     });
 
-    it('closes the account menu when a menu link is clicked', () => {
+    it('marks the page that is open', () => {
         localStorage.setItem('token', 'test-token');
-        render(<Layout />);
-        fireEvent.click(screen.getByRole('button', { name: /account menu/i }));
-        expect(screen.getByRole('link', { name: /settings/i })).toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole('link', { name: /settings/i }));
-
-        expect(screen.queryByRole('link', { name: /settings/i })).not.toBeInTheDocument();
+        render(<Layout />, { route: '/settings' });
+        expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByRole('link', { name: 'Teams' })).not.toHaveAttribute('aria-current');
     });
 
     it('shows Admin Panel in the mobile menu for admin users', () => {
@@ -304,7 +306,7 @@ describe('Layout auth and menus', () => {
         render(<Layout />);
         fireEvent.click(screen.getByRole('button', { name: /toggle menu/i }));
 
-        const adminLink = screen.getByRole('link', { name: /admin panel/i });
+        const adminLink = within(document.getElementById('mobile-menu')!).getByRole('link', { name: /admin panel/i });
         expect(adminLink).toHaveAttribute('href', '/admin');
     });
 
@@ -338,7 +340,7 @@ describe('Layout with site storage blocked by the browser', () => {
         expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument();
         expect(screen.getByTestId('outlet')).toBeInTheDocument();
         expect(screen.getAllByRole('link', { name: /log in/i }).length).toBeGreaterThan(0);
-        expect(screen.queryByRole('button', { name: /account menu/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
     });
 });
 

@@ -2,9 +2,42 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Drawn until Archivo has loaded: a system font scaled to Archivo's measurements, so lines break
+   in the same places and nothing on the page moves when the web font takes over. */
+@font-face {
+  font-family: 'Archivo Fallback';
+  font-weight: 100 500;
+  font-stretch: 62% 125%;
+  src: local('Arial'), local('Roboto');
+  size-adjust: 97.8%;
+  ascent-override: 89.8%;
+  descent-override: 21.5%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Archivo Fallback';
+  font-weight: 600 900;
+  font-stretch: 62% 95%;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Roboto Bold');
+  size-adjust: 91.4%;
+  ascent-override: 96.1%;
+  descent-override: 23.0%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Archivo Fallback';
+  font-weight: 600 900;
+  font-stretch: 96% 125%;
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Roboto Bold');
+  size-adjust: 98.0%;
+  ascent-override: 89.6%;
+  descent-override: 21.4%;
+  line-gap-override: 0%;
+}
+
 :root {
-  --font-display: 'Bricolage Grotesque', Georgia, serif;
-  --font-body: 'Hanken Grotesk', system-ui, -apple-system, sans-serif;
+  --font-display: 'Archivo Variable', 'Archivo Fallback', system-ui, -apple-system, sans-serif;
+  --font-body: 'Archivo Variable', 'Archivo Fallback', system-ui, -apple-system, sans-serif;
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -18,34 +51,45 @@ html {
 }
 
 body {
-  background-color: oklch(0.986 0.004 266);
-  color: oklch(0.235 0.021 266);
-  font-feature-settings: "cv11", "ss01";
+  background-color: white;
+  color: oklch(0.217 0.050 270);
 }
 
-/* Distinctive display face on headings, calm body face everywhere else */
+/* Headings are the narrow, heavy cut of the same family. */
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-stretch: 88%;
+  font-weight: 800;
+  letter-spacing: -0.025em;
 }
 
 /* Force light form controls regardless of system theme */
 input, textarea, select {
   color-scheme: light;
   background-color: white !important;
-  color: oklch(0.235 0.021 266) !important;
+  color: oklch(0.217 0.050 270) !important;
+}
+/* Safari draws its own small list button and ignores the height, unless the
+   system look is off. The arrow is then ours to draw. */
+select:not([multiple]) {
+  appearance: none;
+  padding-right: 2.25rem !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23101735' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 0.65rem center;
+  background-repeat: no-repeat;
+  background-size: 1.15rem;
+  text-overflow: ellipsis;
 }
 /* Placeholders are text too: the faint token, which reaches 4.5:1 on the
    white field background above. */
 input::placeholder, textarea::placeholder {
-  color: oklch(0.546 0.014 266) !important;
+  color: oklch(0.525 0.036 268) !important;
 }
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus {
   -webkit-box-shadow: 0 0 0px 1000px white inset;
-  -webkit-text-fill-color: oklch(0.235 0.021 266);
+  -webkit-text-fill-color: oklch(0.217 0.050 270);
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -54,53 +98,42 @@ input:-webkit-autofill:focus {
 ::-webkit-scrollbar-thumb:hover { background: oklch(0.78 0.012 266); }
 
 *:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px white, 0 0 0 4px oklch(0.566 0.166 262);
+  /* An outline, not a shadow: Safari draws no shadow on a checkbox, and
+     Windows high contrast removes shadows everywhere. */
+  outline: 2px solid oklch(0.458 0.242 267);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px white;
   border-radius: 4px;
 }
 
+/* On cobalt and ink the cobalt ring would vanish. */
+.on-dark *:focus-visible {
+  outline: 3px solid oklch(0.904 0.097 83);
+  box-shadow: 0 0 0 2px oklch(0.217 0.050 270);
+}
+
 ::selection {
-  background: oklch(0.502 0.176 263);
+  background: oklch(0.458 0.242 267);
   color: white;
 }
 
 /* ===== Motion (transform/opacity only) ===== */
-@keyframes fade-in-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes fade-in-down { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes slide-in-right { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: translateX(0); } }
-@keyframes slide-in-left { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
-@keyframes scale-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
-@keyframes menu-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 @keyframes live-click { from { opacity: 0.45; } to { opacity: 1; } }
 
-.animate-fade-in-up { animation: fade-in-up 0.55s cubic-bezier(0.16,1,0.3,1) forwards; }
-.animate-fade-in-down { animation: fade-in-down 0.5s cubic-bezier(0.16,1,0.3,1) forwards; }
-.animate-fade-in { animation: fade-in 0.4s ease-out forwards; }
-.animate-slide-in-right { animation: slide-in-right 0.5s cubic-bezier(0.16,1,0.3,1) forwards; }
-.animate-slide-in-left { animation: slide-in-left 0.5s cubic-bezier(0.16,1,0.3,1) forwards; }
-.animate-scale-in { animation: scale-in 0.35s cubic-bezier(0.16,1,0.3,1) forwards; }
-.animate-menu-in { animation: menu-in 0.18s cubic-bezier(0.16,1,0.3,1) forwards; }
+/* No `forwards`: a finished fade must not keep a stacking context, or the menu
+   of one row opens underneath the next. */
+.animate-fade-in { animation: fade-in 0.25s ease-out; }
 .animate-live-click { animation: live-click 0.7s cubic-bezier(0.16,1,0.3,1); }
 
-.animation-delay-100 { animation-delay: 100ms; }
-.animation-delay-200 { animation-delay: 200ms; }
-.animation-delay-300 { animation-delay: 300ms; }
-.animation-delay-400 { animation-delay: 400ms; }
-.animation-delay-500 { animation-delay: 500ms; }
-.animation-delay-600 { animation-delay: 600ms; }
-.animation-delay-700 { animation-delay: 700ms; }
-.animation-delay-800 { animation-delay: 800ms; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-delay: 0s !important; transition-duration: 0s !important; scroll-behavior: auto !important; }
 }
 
-.hover-lift { transition: transform 0.2s cubic-bezier(0.16,1,0.3,1), box-shadow 0.2s ease; }
-.hover-lift:hover { transform: translateY(-2px); box-shadow: 0 8px 24px oklch(0.235 0.021 266 / 0.10); }
 
-.font-mono { font-family: var(--font-mono, 'JetBrains Mono', monospace); }
+/* Addresses are read letter by letter: no joined :// or ->. */
+.font-mono { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; font-variant-ligatures: none; }
 
 /* ===== Editorial prose ===== */
 .prose h2 { font-family: var(--font-display); @apply text-2xl font-bold text-ink mt-10 mb-4 tracking-tight; }
@@ -109,30 +142,51 @@ input:-webkit-autofill:focus {
 .prose ul { @apply list-disc pl-5 space-y-1.5 mb-4 text-muted max-w-[68ch]; }
 .prose a { @apply text-primary-600 font-medium underline decoration-primary-300 underline-offset-2 hover:decoration-primary-600; }
 
-/* ===== Subtle, on-brand surface textures (no floating orbs) ===== */
-.bg-grid-pattern {
-  background-image:
-    linear-gradient(to right, oklch(0.502 0.176 263 / 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, oklch(0.502 0.176 263 / 0.04) 1px, transparent 1px);
-  background-size: 64px 64px;
-}
-.bg-dots-pattern {
-  background-image: radial-gradient(oklch(0.502 0.176 263 / 0.08) 1px, transparent 1px);
-  background-size: 22px 22px;
-}
-.bg-diagonal-pattern {
-  background-image: repeating-linear-gradient(-45deg, transparent, transparent 12px, oklch(0.502 0.176 263 / 0.02) 12px, oklch(0.502 0.176 263 / 0.02) 24px);
-}
-/* Legacy hooks kept tasteful so non-redesigned pages still render cleanly */
-.bg-mesh-gradient, .bg-hero-pattern {
-  background-color: oklch(0.986 0.004 266);
-  background-image:
-    linear-gradient(to right, oklch(0.502 0.176 263 / 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, oklch(0.502 0.176 263 / 0.035) 1px, transparent 1px);
-  background-size: 64px 64px;
-}
-.bg-orb { display: none; }
-.border-gradient-animated { background: oklch(0.502 0.176 263); }
-
 /* Hairline helper using box-shadow (avoids layout shift) */
 .ring-hairline { box-shadow: inset 0 0 0 1px oklch(0.916 0.008 266); }
+
+/* The free slat of the ruler lifts a little while the field is in use. */
+.ruler-swing { transition: transform 0.55s cubic-bezier(0.22, 0.76, 0.25, 1); }
+.ruler-scene:focus-within .ruler-swing { transform: rotate(4deg); }
+.ruler-scene:focus-within .ruler-folded .ruler-swing { transform: rotate(-2deg); }
+@media (prefers-reduced-motion: reduce) {
+  .ruler-scene:focus-within .ruler .ruler-swing { transform: none; }
+}
+
+/* ===== Shared parts of every page ===== */
+@layer components {
+  .page-frame { width: min(90%, 82rem); margin-inline: auto; }
+  .section-title { font-size: clamp(2.25rem, 4vw, 3.75rem); line-height: 1.02; }
+  .text-link { @apply inline-flex min-h-11 items-center justify-self-start text-lg font-bold underline underline-offset-4 decoration-1 hover:decoration-2; }
+}
+
+/* A link in the dashboard: one line on a wide screen, a short block on a phone. */
+.link-row {
+  display: grid;
+  align-items: start;
+  column-gap: 0.5rem;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "pick name act" ". about about" ". state state" ". clicks clicks";
+}
+.link-row > * { scroll-margin-block: 6rem; }
+@media (min-width: 1024px) {
+  .link-row {
+    column-gap: 1.25rem;
+    grid-template-columns: auto minmax(0, 1fr) 13rem 9rem auto;
+    grid-template-areas: "pick name state clicks act" ". about state clicks act";
+  }
+}
+
+@layer components {
+  /* The one filled button of a page. */
+  .button-main {
+    @apply inline-flex min-h-[3.25rem] items-center justify-center rounded-lg bg-ink px-7 text-lg font-bold text-white hover:bg-primary-900;
+  }
+  .on-dark .button-main { @apply bg-sand text-ink hover:bg-sand-light; }
+
+  /* Names on the left, what they mean on the right, lines between. */
+  .facts { @apply border-t-2 border-ink; }
+  .facts > div { @apply grid items-baseline gap-x-8 gap-y-1 border-b border-line2 py-5 sm:grid-cols-[4fr_7fr]; }
+  .facts dt { @apply font-display text-xl font-extrabold tracking-tight lg:text-2xl; font-stretch: 88%; }
+  .facts dd { @apply text-lg leading-snug; }
+}

@@ -36,15 +36,15 @@ test('a visitor reports a link and an admin blocks it', async ({ page, request }
     await page.getByRole('button', { name: 'Submit report' }).click();
     await expect(page.getByText('Thanks, an administrator will review this link')).toBeVisible();
 
-    page.on('dialog', (dialog) => dialog.accept());
     await signIn(page, { token: adminToken(), isAdmin: true });
     await page.goto('/admin');
-    await expect(page.getByRole('heading', { name: 'Admin Dashboard' })).toBeVisible({ timeout: 15_000 });
-    await page.getByRole('button', { name: /^Reports/ }).click();
+    await expect(page.getByRole('heading', { name: 'Admin dashboard' })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('tab', { name: /^Reports/ }).click();
 
-    const row = page.getByRole('row', { name: new RegExp(link.code) });
+    const row = page.getByRole('tabpanel').getByRole('listitem').filter({ hasText: link.code });
     await expect(row).toBeVisible();
-    await row.getByRole('button', { name: `Block link and resolve ${link.code}` }).click();
+    await row.getByRole('button', { name: `Block and resolve ${link.code}` }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Block and resolve' }).click();
     await expect(page.getByText('Report resolved and the destination is blocked')).toBeVisible();
 
     const after = await request.get(`${API_URL}/${link.code}`, {

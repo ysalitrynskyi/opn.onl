@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
-import { ExternalLink, ShieldCheck, ShieldAlert, ShieldQuestion, ArrowRight } from 'lucide-react';
-import { API_ENDPOINTS } from '../config/api';
+import { ShieldAlert, ShieldQuestion } from 'lucide-react';
+import { API_ENDPOINTS, shortLinkHost } from '../config/api';
 import SEO from '../components/SEO';
 import ReportLinkDialog from '../components/ReportLinkDialog';
 
@@ -16,6 +16,7 @@ interface Interstitial {
 }
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+const LOAD_FAILED = 'Failed to load link';
 
 /**
  * Redirect component - handles short link redirects by checking if a code exists
@@ -82,7 +83,7 @@ export default function Redirect() {
                 } else if (previewRes.status === 404) {
                     navigate('/404', { replace: true });
                 } else {
-                    setError('Failed to load link');
+                    setError(LOAD_FAILED);
                     setChecking(false);
                 }
             } catch (err) {
@@ -99,13 +100,18 @@ export default function Redirect() {
 
     if (error) {
         return (
-            <div className="min-h-[60vh] flex items-center justify-center">
+            <section className="page-frame min-h-[60vh] py-12 lg:py-24">
                 <SEO title="Link unavailable" noIndex />
-                <div className="text-center">
-                    <h1 className="text-2xl font-bold text-slate-800 mb-2">Link Unavailable</h1>
-                    <p className="text-slate-600">{error}</p>
-                </div>
-            </div>
+                <h1 className="section-title">{error}</h1>
+                <p className="mt-4 max-w-[34em] text-lg lg:text-xl">
+                    {error === LOAD_FAILED ? 'Please try again in a moment.' : 'Ask the person who gave it to you for a new one.'}
+                </p>
+                {error === LOAD_FAILED ? (
+                    <button type="button" onClick={() => window.location.reload()} className="button-main mt-8">Try again</button>
+                ) : (
+                    <RouterLink to="/" className="button-main mt-8">Go to homepage</RouterLink>
+                )}
+            </section>
         );
     }
 
@@ -113,114 +119,60 @@ export default function Redirect() {
         const continueUrl = new URL(`${API_URL}/${encodeURIComponent(code || '')}`);
         continueUrl.searchParams.set('confirm', '1');
         if (unlock) continueUrl.searchParams.set('unlock', unlock);
-        const verdict = interstitial.verdict;
-        const safe = verdict === 'safe';
-        const danger = verdict === 'malicious' || verdict === 'suspicious';
-        const VerdictIcon = safe ? ShieldCheck : danger ? ShieldAlert : ShieldQuestion;
-        const verdictTone = safe
-            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-            : danger
-                ? 'bg-red-50 border-red-200 text-red-800'
-                : 'bg-slate-50 border-slate-200 text-slate-700';
-        const verdictLabel = safe
-            ? "Looks safe — we have nothing bad on record for this destination."
-            : danger
-                ? 'Caution: this destination is flagged on our blocklist.'
-                : "We couldn't verify this destination. Proceed only if you trust it.";
+        const { verdict, hidden } = interstitial;
+        const flagged = !hidden && (verdict === 'malicious' || verdict === 'suspicious');
+        const VerdictIcon = flagged ? ShieldAlert : ShieldQuestion;
+        const note = hidden
+            ? interstitial.oneTime
+                ? "This is a one-time link. Its destination isn't shown in advance, and once you continue it can't be opened again."
+                : "This link's destination can't be shown or checked in advance."
+            : verdict === 'safe'
+                ? "Not on this site's blocklist. That is not a safety check, so read the address before you continue."
+                : flagged
+                    ? 'Caution: this destination is flagged on our blocklist.'
+                    : "We couldn't verify this destination. Proceed only if you trust it.";
+        // The filled button is what the page suggests: not onward, when the
+        // destination is on the blocklist.
+        const onward = <a href={continueUrl.toString()} className={flagged ? 'text-link text-danger' : 'button-main'}>Continue</a>;
+        const cancel = <RouterLink to="/" className={flagged ? 'button-main' : 'text-link text-primary-600'}>Cancel</RouterLink>;
 
         return (
-            <>
-            <div className="min-h-[60vh] flex items-center justify-center px-4 py-12">
+            <section className="page-frame min-h-[60vh] py-12 lg:py-24">
                 <SEO title="Before you continue" noIndex />
-                <div className="max-w-lg w-full">
-                    <div className="bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
-                        <div className="bg-gradient-to-r from-primary-600 to-primary-700 px-6 py-5">
-                            <h1 className="text-xl font-bold text-white">You're leaving opn.onl</h1>
-                            <p className="text-primary-100 text-sm mt-1">
-                                {interstitial.hidden ? 'This link keeps its destination private' : 'Review the destination before continuing'}
-                            </p>
-                        </div>
-                        <div className="p-6 space-y-5">
-                            {interstitial.hidden ? (
-                                // Nothing to show, so nothing is vouched for: the
-                                // destination is withheld until the visit itself.
-                                <div className="flex items-start gap-2.5 p-4 rounded-xl border bg-slate-50 border-slate-200 text-sm text-slate-700">
-                                    <ShieldQuestion className="h-4 w-4 flex-shrink-0 mt-0.5" />
-                                    <span>
-                                        {interstitial.oneTime
-                                            ? "This is a one-time link. Its destination isn't shown in advance, and once you continue it can't be opened again."
-                                            : "This link's destination can't be shown or checked in advance."}
-                                    </span>
-                                </div>
-                            ) : (
-                                <>
-                                    <div className="flex items-center gap-3 p-4 bg-slate-50 rounded-xl">
-                                        {/* Domain initial instead of a third-party favicon service:
-                                            fetching favicons from Google leaked the destination
-                                            domain and the visitor's IP to a third party. */}
-                                        <div className="h-10 w-10 bg-white rounded-lg border border-slate-200 flex items-center justify-center flex-shrink-0">
-                                            <span className="text-sm font-bold text-slate-500 uppercase">
-                                                {interstitial.domain?.charAt(0) || '?'}
-                                            </span>
-                                        </div>
-                                        <div className="min-w-0 flex-1">
-                                            <p className="font-medium text-slate-900 truncate">{interstitial.domain}</p>
-                                            <p className="text-sm text-slate-500 truncate">{interstitial.original_url}</p>
-                                        </div>
-                                        <ExternalLink className="h-4 w-4 text-slate-400 flex-shrink-0" />
-                                    </div>
-
-                                    <div className={`flex items-start gap-2.5 p-3 rounded-lg border text-sm ${verdictTone}`}>
-                                        <VerdictIcon className="h-4 w-4 flex-shrink-0 mt-0.5" />
-                                        <span>{verdictLabel}</span>
-                                    </div>
-                                </>
-                            )}
-
-                            <div className="flex gap-3 pt-1">
-                                <RouterLink
-                                    to="/"
-                                    className="flex-1 text-center rounded-xl border border-slate-200 px-6 py-3 font-medium text-slate-600 hover:bg-slate-50 transition-colors"
-                                >
-                                    Cancel
-                                </RouterLink>
-                                <a
-                                    href={continueUrl.toString()}
-                                    className="flex-1 flex items-center justify-center gap-2 bg-primary-600 text-white px-6 py-3 rounded-xl font-medium hover:bg-primary-700 transition-colors"
-                                >
-                                    Continue
-                                    <ArrowRight className="h-4 w-4" />
-                                </a>
-                            </div>
-                            {code && (
-                                <button
-                                    type="button"
-                                    onClick={() => setReporting(true)}
-                                    className="w-full rounded-xl border border-slate-200 px-6 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                                >
-                                    Report this link
-                                </button>
-                            )}
-                        </div>
+                <h1 className="section-title [overflow-wrap:anywhere]">You're leaving {shortLinkHost()}</h1>
+                {/* No favicon: fetching one from a third party leaked the
+                    destination domain and the visitor's IP address. */}
+                {!hidden && (
+                    <div className="mt-6 max-w-4xl border-y border-line2 py-5">
+                        <p className="text-2xl font-bold [overflow-wrap:anywhere]">{interstitial.domain}</p>
+                        <p className="mt-1 max-h-48 overflow-y-auto font-mono text-base text-muted [overflow-wrap:anywhere]">{interstitial.original_url}</p>
                     </div>
+                )}
+                <p className={`mt-5 flex max-w-[36em] items-start gap-2 text-lg lg:text-xl ${flagged ? 'font-bold text-danger' : ''}`}>
+                    <VerdictIcon className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
+                    <span>{note}</span>
+                </p>
+                <div className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-3">
+                    {flagged ? <>{cancel}{onward}</> : <>{onward}{cancel}</>}
                 </div>
-            </div>
-            {reporting && code && (
-                <ReportLinkDialog code={code} onClose={() => setReporting(false)} />
-            )}
-            </>
+                {code && (
+                    <button type="button" onClick={() => setReporting(true)} className="text-link mt-3 text-primary-600">
+                        Report this link
+                    </button>
+                )}
+                {reporting && code && (
+                    <ReportLinkDialog code={code} onClose={() => setReporting(false)} />
+                )}
+            </section>
         );
     }
 
     if (checking) {
         return (
-            <div className="min-h-[60vh] flex items-center justify-center">
+            <>
                 <SEO title="Redirecting" noIndex />
-                <div className="flex flex-col items-center gap-4">
-                    <div className="w-8 h-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" />
-                    <p className="text-slate-500 text-sm">Redirecting...</p>
-                </div>
-            </div>
+                <p role="status" className="page-frame min-h-[60vh] py-12 text-lg text-muted lg:py-24">Redirecting…</p>
+            </>
         );
     }
 

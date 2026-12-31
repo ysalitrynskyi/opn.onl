@@ -3,6 +3,24 @@ import { act } from '@testing-library/react';
 import { render, screen, waitFor, fireEvent, wait, within } from '../test/test-utils';
 import Admin from './Admin';
 import { mockToken } from '../test/test-utils';
+import { rowAction } from '../test/rowMenu';
+
+/** Go ahead in the confirmation that is open. Answers with what it said. */
+async function confirmDialog() {
+    const dialog = await screen.findByRole('alertdialog');
+    const said = dialog.textContent ?? '';
+    const buttons = within(dialog).getAllByRole('button');
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[1]);
+    return said;
+}
+
+/** Back out of the confirmation that is open. */
+async function cancelDialog() {
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+}
 
 // Mock navigate
 const mockNavigate = vi.fn();
@@ -301,10 +319,10 @@ describe('Admin Page', () => {
     });
 
     describe('Page Header', () => {
-        it('displays admin dashboard title', async () => {
+        it('displays the admin title', async () => {
             render(<Admin />);
 
-            expect(await screen.findByRole('heading', { name: /admin dashboard/i })).toBeInTheDocument();
+            expect(await screen.findByRole('heading', { name: /^admin dashboard$/i })).toBeInTheDocument();
         });
     });
 
@@ -312,27 +330,27 @@ describe('Admin Page', () => {
         it('displays overview tab', async () => {
             render(<Admin />);
 
-            expect(await screen.findByRole('button', { name: /overview/i })).toBeInTheDocument();
+            expect(await screen.findByRole('tab', { name: /overview/i })).toBeInTheDocument();
         });
 
         it('displays blocked content tab', async () => {
             render(<Admin />);
 
-            expect(await screen.findByRole('button', { name: /blocked content/i })).toBeInTheDocument();
+            expect(await screen.findByRole('tab', { name: /^blocked$/i })).toBeInTheDocument();
         });
 
         it('displays users, links, and organizations tabs', async () => {
             render(<Admin />);
 
-            expect(await screen.findByRole('button', { name: /^users$/i })).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: /^links$/i })).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: /organizations/i })).toBeInTheDocument();
+            expect(await screen.findByRole('tab', { name: /^users$/i })).toBeInTheDocument();
+            expect(screen.getByRole('tab', { name: /^links$/i })).toBeInTheDocument();
+            expect(screen.getByRole('tab', { name: /organizations/i })).toBeInTheDocument();
         });
 
         it('switches tabs on click', async () => {
             render(<Admin />);
 
-            const usersTab = await screen.findByRole('button', { name: /^users$/i });
+            const usersTab = await screen.findByRole('tab', { name: /^users$/i });
             fireEvent.click(usersTab);
 
             // Users table renders after switching tabs.
@@ -376,11 +394,18 @@ describe('Admin Page', () => {
         it('displays organizations count and blocked counts', async () => {
             render(<Admin />);
 
-            await waitFor(() => {
-                expect(screen.getByText('12')).toBeInTheDocument();
-                expect(screen.getByText('25')).toBeInTheDocument();
-                expect(screen.getByText('10')).toBeInTheDocument();
-            });
+            const numbers = within(await screen.findByRole('region', { name: 'Numbers' }));
+            expect(numbers.getByText('12')).toBeInTheDocument();
+            expect(numbers.getByText('25')).toBeInTheDocument();
+            expect(numbers.getByText('10')).toBeInTheDocument();
+        });
+
+        it('draws clicks, new links and new accounts each on a scale of its own', async () => {
+            render(<Admin />);
+
+            expect(await screen.findByRole('img', { name: /^Clicks per day/ })).toBeInTheDocument();
+            expect(screen.getByRole('img', { name: /^New links per day/ })).toBeInTheDocument();
+            expect(screen.getByRole('img', { name: /^New accounts per day/ })).toBeInTheDocument();
         });
 
         it('fetches the activity timeseries', async () => {
@@ -408,9 +433,9 @@ describe('Admin Page', () => {
 
             render(<Admin />);
 
-            expect(await screen.findByRole('heading', { name: /admin dashboard/i })).toBeInTheDocument();
+            expect(await screen.findByRole('heading', { name: /^admin dashboard$/i })).toBeInTheDocument();
             expect(await screen.findByText(/failed to load admin data/i)).toBeInTheDocument();
-            expect(screen.queryByText('Total Users')).not.toBeInTheDocument();
+            expect(screen.queryByText('Accounts')).not.toBeInTheDocument();
             expect(screen.queryByText(/create backup/i)).not.toBeInTheDocument();
         });
 
@@ -431,7 +456,7 @@ describe('Admin Page', () => {
 
         it('says the session ended, not that the list failed to load, when a tab is rejected', async () => {
             render(<Admin />);
-            await screen.findByText('Total Users');
+            await screen.findByText('Accounts');
 
             const base = global.fetch as unknown as (url: string, init?: RequestInit) => Promise<unknown>;
             global.fetch = vi.fn((url: string, init?: RequestInit) => {
@@ -440,17 +465,16 @@ describe('Admin Page', () => {
                 }
                 return base(url, init);
             }) as any;
-            fireEvent.click(screen.getByRole('button', { name: /^users$/i }));
+            fireEvent.click(screen.getByRole('tab', { name: /^users$/i }));
 
             expect(await screen.findByText('Session expired. Please log in again.')).toBeInTheDocument();
             expect(screen.queryByText(/failed to load users/i)).not.toBeInTheDocument();
         });
 
         it('says the session ended, not that the action failed, when an action is rejected', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: /^links$/i }));
-            const deleteButtons = await screen.findAllByRole('button', { name: /^delete$/i });
+            fireEvent.click(await screen.findByRole('tab', { name: /^links$/i }));
+            await screen.findByText('/abc123');
 
             const base = global.fetch as unknown as (url: string, init?: RequestInit) => Promise<unknown>;
             global.fetch = vi.fn((url: string, init?: RequestInit) => {
@@ -459,7 +483,8 @@ describe('Admin Page', () => {
                 }
                 return base(url, init);
             }) as any;
-            fireEvent.click(deleteButtons[0]);
+            fireEvent.click(rowAction('Delete link abc123'));
+            await confirmDialog();
 
             expect(await screen.findByText('Session expired. Please log in again.')).toBeInTheDocument();
             expect(screen.queryByText('Action failed')).not.toBeInTheDocument();
@@ -468,7 +493,7 @@ describe('Admin Page', () => {
         it('shows a suspicious-links banner and jumps to the filtered Links tab', async () => {
             render(<Admin />);
 
-            const banner = await screen.findByRole('button', { name: /suspicious link/i });
+            const banner = await screen.findByRole('link', { name: /suspicious link/i });
             fireEvent.click(banner);
 
             await waitFor(() => {
@@ -487,7 +512,6 @@ describe('Admin Page', () => {
             vi.mocked(global.fetch).mock.calls.filter(([url]) => String(url).includes('/admin/stats')).length;
 
         it('shows the new counts and suspicious-links banner once a link is deleted', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
             const base = baseFetch();
             let liveStats = mockStats;
             global.fetch = vi.fn((url: string, init?: RequestInit) => {
@@ -500,16 +524,17 @@ describe('Admin Page', () => {
             }) as any;
 
             render(<Admin />);
-            expect(await screen.findByText('2 suspicious links live')).toBeInTheDocument();
+            expect(await screen.findByText('2 suspicious links are live')).toBeInTheDocument();
             expect(screen.getByText('5,000')).toBeInTheDocument();
 
-            fireEvent.click(screen.getByRole('button', { name: /^links$/i }));
-            const deleteButtons = await screen.findAllByRole('button', { name: /^delete$/i });
-            fireEvent.click(deleteButtons[1]);
+            fireEvent.click(screen.getByRole('tab', { name: /^links$/i }));
+            await screen.findByText('/muzzlava');
+            fireEvent.click(rowAction('Delete link muzzlava'));
+            await confirmDialog();
             await screen.findByText('Link deleted');
 
-            fireEvent.click(screen.getByRole('button', { name: /^overview$/i }));
-            expect(await screen.findByText('1 suspicious link live')).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('tab', { name: /^overview$/i }));
+            expect(await screen.findByText('1 suspicious link is live')).toBeInTheDocument();
             expect(screen.getByText('4,999')).toBeInTheDocument();
         });
 
@@ -526,19 +551,18 @@ describe('Admin Page', () => {
             }) as any;
 
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: /blocked content/i }));
+            fireEvent.click(await screen.findByRole('tab', { name: /^blocked$/i }));
             fireEvent.change(await screen.findByPlaceholderText(/example\.com\/malicious/i), {
                 target: { value: 'https://bad.com/page' },
             });
             fireEvent.click(screen.getAllByRole('button', { name: /^block$/i })[0]);
             await screen.findByText('URL blocked: https://bad.com/page');
 
-            fireEvent.click(screen.getByRole('button', { name: /^overview$/i }));
+            fireEvent.click(screen.getByRole('tab', { name: /^overview$/i }));
             expect(await screen.findByText('26')).toBeInTheDocument();
         });
 
         it('does not reload the overview when the action fails', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
             const base = baseFetch();
             global.fetch = vi.fn((url: string, init?: RequestInit) => {
                 if (init?.method === 'DELETE' && url.includes('/admin/links/10')) {
@@ -552,18 +576,18 @@ describe('Admin Page', () => {
             }) as any;
 
             render(<Admin />);
-            await screen.findByText('2 suspicious links live');
-            fireEvent.click(screen.getByRole('button', { name: /^links$/i }));
-            const deleteButtons = await screen.findAllByRole('button', { name: /^delete$/i });
+            await screen.findByText('2 suspicious links are live');
+            fireEvent.click(screen.getByRole('tab', { name: /^links$/i }));
+            await screen.findByText('/abc123');
             const before = statsRequests();
-            fireEvent.click(deleteButtons[0]);
+            fireEvent.click(rowAction('Delete link abc123'));
+            await confirmDialog();
             await screen.findByText('Could not delete the link');
 
             expect(statsRequests()).toBe(before);
         });
 
         it('keeps the newest overview when an older request answers last', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
             const base = baseFetch();
             const answers: Array<(stats: typeof mockStats) => void> = [];
             let initial = true;
@@ -582,14 +606,17 @@ describe('Admin Page', () => {
             }) as any;
 
             render(<Admin />);
-            await screen.findByText('2 suspicious links live');
-            fireEvent.click(screen.getByRole('button', { name: /^links$/i }));
+            await screen.findByText('2 suspicious links are live');
+            fireEvent.click(screen.getByRole('tab', { name: /^links$/i }));
 
-            fireEvent.click((await screen.findAllByRole('button', { name: /^delete$/i }))[0]);
+            await screen.findByText('/abc123');
+            fireEvent.click(rowAction('Delete link abc123'));
+            await confirmDialog();
             await waitFor(() => expect(answers).toHaveLength(1));
-            fireEvent.click((await screen.findAllByRole('button', { name: /^delete$/i }))[1]);
+            fireEvent.click(rowAction('Delete link muzzlava'));
+            await confirmDialog();
             await waitFor(() => expect(answers).toHaveLength(2));
-            fireEvent.click(screen.getByRole('button', { name: /^overview$/i }));
+            fireEvent.click(screen.getByRole('tab', { name: /^overview$/i }));
 
             // The second request answers first, with the newer numbers.
             await act(async () => answers[1]({ ...mockStats, total_links: 4998 }));
@@ -633,7 +660,7 @@ describe('Admin Page', () => {
         it('shows no warning when no address collides', async () => {
             render(<Admin />);
 
-            expect(await screen.findByText('Total Users')).toBeInTheDocument();
+            expect(await screen.findByText('Accounts')).toBeInTheDocument();
             expect(screen.queryByRole('status')).not.toBeInTheDocument();
         });
     });
@@ -680,9 +707,9 @@ describe('Admin Page', () => {
 
             const autoRow = (await screen.findByText('backup_auto_20261010_030000.sql.gz')).closest('li')!;
             const manualRow = screen.getByText('backup_20261011_030000.sql.gz').closest('li')!;
-            expect(within(autoRow).getByText('auto')).toBeInTheDocument();
-            expect(within(manualRow).queryByText('auto')).not.toBeInTheDocument();
-            expect(screen.getAllByText('auto')).toHaveLength(1);
+            expect(within(autoRow).getByText('automatic')).toBeInTheDocument();
+            expect(within(manualRow).queryByText('automatic')).not.toBeInTheDocument();
+            expect(screen.getAllByText('automatic')).toHaveLength(1);
             expect(screen.getByText(/only automatic backups are deleted/i)).toBeInTheDocument();
         });
 
@@ -739,7 +766,7 @@ describe('Admin Page', () => {
         it('displays backup section', async () => {
             render(<Admin />);
 
-            expect(await screen.findByText(/backup management/i)).toBeInTheDocument();
+            expect(await screen.findByRole('heading', { name: 'Backups' })).toBeInTheDocument();
         });
 
         it('can trigger backup creation', async () => {
@@ -759,7 +786,7 @@ describe('Admin Page', () => {
 
     describe('Blocked Content Tab', () => {
         const openBlockedTab = async () => {
-            const blockedTab = await screen.findByRole('button', { name: /blocked content/i });
+            const blockedTab = await screen.findByRole('tab', { name: /^blocked$/i });
             fireEvent.click(blockedTab);
         };
 
@@ -767,21 +794,21 @@ describe('Admin Page', () => {
             render(<Admin />);
             await openBlockedTab();
 
-            expect(await screen.findByRole('heading', { name: /block url/i })).toBeInTheDocument();
+            expect(await screen.findByRole('heading', { name: /block a url/i })).toBeInTheDocument();
         });
 
         it('displays blocked domains section', async () => {
             render(<Admin />);
             await openBlockedTab();
 
-            expect(await screen.findByRole('heading', { name: /block domain/i })).toBeInTheDocument();
+            expect(await screen.findByRole('heading', { name: /block a destination domain/i })).toBeInTheDocument();
         });
 
         it('displays blocked email domains section', async () => {
             render(<Admin />);
             await openBlockedTab();
 
-            expect(await screen.findByRole('heading', { name: /block email domain/i })).toBeInTheDocument();
+            expect(await screen.findByRole('heading', { name: /block an email domain/i })).toBeInTheDocument();
             expect(await screen.findByText(/throwaway\.testmail/)).toBeInTheDocument();
         });
 
@@ -804,7 +831,6 @@ describe('Admin Page', () => {
         });
 
         it('shows the normalized spelling the server stored for a blocked URL, domain and email domain', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
             const baseFetch = global.fetch as unknown as (url: string) => Promise<unknown>;
             const stored: Record<string, Record<string, string>> = {
                 '/admin/blocked/links': { url: 'https://bad.com/page' },
@@ -835,12 +861,14 @@ describe('Admin Page', () => {
                 target: { value: 'Bücher.de' },
             });
             fireEvent.click(screen.getAllByRole('button', { name: /^block$/i })[1]);
+            await confirmDialog();
             expect(await screen.findByText('Domain blocked: xn--bcher-kva.de')).toBeInTheDocument();
 
             fireEvent.change(screen.getByPlaceholderText(/throwaway-mail/i), {
                 target: { value: 'user@bücher.de' },
             });
             fireEvent.click(screen.getAllByRole('button', { name: /^block$/i })[2]);
+            await confirmDialog();
             expect(await screen.findByText('Email domain blocked: xn--bcher-kva.de')).toBeInTheDocument();
         });
 
@@ -855,7 +883,6 @@ describe('Admin Page', () => {
         });
 
         it('confirms before blocking a destination domain', async () => {
-            const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
             render(<Admin />);
             await openBlockedTab();
 
@@ -865,8 +892,12 @@ describe('Admin Page', () => {
             const blockBtns = screen.getAllByRole('button', { name: /^block$/i });
             fireEvent.click(blockBtns[1]);
 
-            expect(confirmSpy).toHaveBeenCalledWith(
-                expect.stringMatching(/block evil\.com\?.*all existing and future links to this host stop working/i),
+            expect(global.fetch).not.toHaveBeenCalledWith(
+                expect.stringContaining('/admin/blocked/domains'),
+                expect.objectContaining({ method: 'POST' }),
+            );
+            expect(await confirmDialog()).toMatch(
+                /block evil\.com\?.*all existing and future links to this host stop working/i,
             );
             await waitFor(() => {
                 expect(global.fetch).toHaveBeenCalledWith(
@@ -877,7 +908,6 @@ describe('Admin Page', () => {
         });
 
         it('does not POST when destination-domain block is cancelled', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(false);
             render(<Admin />);
             await openBlockedTab();
 
@@ -886,6 +916,7 @@ describe('Admin Page', () => {
 
             const blockBtns = screen.getAllByRole('button', { name: /^block$/i });
             fireEvent.click(blockBtns[1]);
+            await cancelDialog();
 
             await waitFor(() => {
                 expect(global.fetch).toHaveBeenCalled();
@@ -897,7 +928,6 @@ describe('Admin Page', () => {
         });
 
         it('can add blocked email domain', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
             render(<Admin />);
             await openBlockedTab();
 
@@ -906,6 +936,7 @@ describe('Admin Page', () => {
 
             const blockBtns = screen.getAllByRole('button', { name: /^block$/i });
             fireEvent.click(blockBtns[2]);
+            await confirmDialog();
 
             await waitFor(() => {
                 expect(global.fetch).toHaveBeenCalledWith(
@@ -916,7 +947,6 @@ describe('Admin Page', () => {
         });
 
         it('confirms before blocking an email domain, including the disable and takedown warning', async () => {
-            const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
             render(<Admin />);
             await openBlockedTab();
 
@@ -926,10 +956,12 @@ describe('Admin Page', () => {
             const blockBtns = screen.getAllByRole('button', { name: /^block$/i });
             fireEvent.click(blockBtns[2]);
 
-            expect(confirmSpy).toHaveBeenCalledWith(
-                expect.stringMatching(
-                    /block gmail\.com\?.*disables existing matching users.*links and bio pages stop working until they are re-enabled/i,
-                ),
+            expect(global.fetch).not.toHaveBeenCalledWith(
+                expect.stringContaining('/admin/blocked/email-domains'),
+                expect.objectContaining({ method: 'POST' }),
+            );
+            expect(await confirmDialog()).toMatch(
+                /block gmail\.com\?.*disables existing matching users.*links and bio pages stop working until they are re-enabled/i,
             );
             await waitFor(() => {
                 expect(global.fetch).toHaveBeenCalledWith(
@@ -940,7 +972,6 @@ describe('Admin Page', () => {
         });
 
         it('does not POST when email-domain block is cancelled', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(false);
             render(<Admin />);
             await openBlockedTab();
 
@@ -949,6 +980,7 @@ describe('Admin Page', () => {
 
             const blockBtns = screen.getAllByRole('button', { name: /^block$/i });
             fireEvent.click(blockBtns[2]);
+            await cancelDialog();
 
             await waitFor(() => {
                 expect(global.fetch).toHaveBeenCalled();
@@ -984,7 +1016,7 @@ describe('Admin Page', () => {
 
     describe('Users Tab', () => {
         const openUsersTab = async () => {
-            const usersTab = await screen.findByRole('button', { name: /^users$/i });
+            const usersTab = await screen.findByRole('tab', { name: /^users$/i });
             fireEvent.click(usersTab);
         };
 
@@ -1036,35 +1068,51 @@ describe('Admin Page', () => {
             await openUsersTab();
 
             expect(await screen.findByText(/^disabled$/i)).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: /^enable$/i })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Enable blocked@throwaway.testmail' })).toBeInTheDocument();
+            expect(screen.getByText('Email domain blocked')).toBeInTheDocument();
         });
 
         it('offers verify action for unverified users', async () => {
             render(<Admin />);
             await openUsersTab();
 
-            expect(await screen.findByRole('button', { name: /verify/i })).toBeInTheDocument();
+            await screen.findByText('unverified@example.com');
+            expect(rowAction('Verify email of unverified@example.com')).toBeInTheDocument();
+            fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+            fireEvent.click(screen.getByRole('button', { name: 'More for user@example.com' }));
+            expect(screen.queryByRole('menuitem', { name: /verify/i })).not.toBeInTheDocument();
         });
 
         it('can make user admin', async () => {
             render(<Admin />);
             await openUsersTab();
 
-            expect(await screen.findAllByRole('button', { name: /make admin/i })).not.toHaveLength(0);
+            await screen.findByText('user@example.com');
+            expect(rowAction('Make admin user@example.com')).toBeInTheDocument();
         });
 
         it('can remove admin status', async () => {
             render(<Admin />);
             await openUsersTab();
 
-            expect(await screen.findByRole('button', { name: /remove admin/i })).toBeInTheDocument();
+            await screen.findByText('admin@example.com');
+            expect(rowAction('Remove admin admin@example.com')).toBeInTheDocument();
         });
 
         it('can delete user', async () => {
             render(<Admin />);
             await openUsersTab();
 
-            expect(await screen.findAllByRole('button', { name: /^delete$/i })).not.toHaveLength(0);
+            await screen.findByText('user@example.com');
+            fireEvent.click(rowAction('Delete user user@example.com'));
+            await confirmDialog();
+
+            await waitFor(() => {
+                expect(global.fetch).toHaveBeenCalledWith(
+                    expect.stringMatching(/\/admin\/users\/2$/),
+                    expect.objectContaining({ method: 'DELETE' }),
+                );
+            });
         });
 
         it('can restore deleted user', async () => {
@@ -1080,7 +1128,7 @@ describe('Admin Page', () => {
 
             const deadline = new Date('2024-02-04T00:00:00Z').toLocaleDateString();
             const notice = await screen.findByText(`Permanently removed on ${deadline}`);
-            expect(notice.closest('tr')).toHaveTextContent('deleted@example.com');
+            expect(notice.closest('li')).toHaveTextContent('deleted@example.com');
             expect(screen.getAllByText(/permanently removed on/i)).toHaveLength(1);
         });
 
@@ -1119,7 +1167,6 @@ describe('Admin Page', () => {
         });
 
         it('returns to page 1 after deleting the only user on the last page', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
             let userCount = 26;
             const pagePayload = (page: number) => {
                 const start = (page - 1) * 25;
@@ -1164,7 +1211,8 @@ describe('Admin Page', () => {
             fireEvent.click(await screen.findByRole('button', { name: /next page/i }));
             expect(await screen.findByText('paged26@example.com')).toBeInTheDocument();
 
-            fireEvent.click(screen.getByRole('button', { name: /^delete$/i }));
+            fireEvent.click(rowAction('Delete user paged26@example.com'));
+            await confirmDialog();
 
             await waitFor(() => {
                 expect(screen.getByText('paged1@example.com')).toBeInTheDocument();
@@ -1175,7 +1223,7 @@ describe('Admin Page', () => {
 
     describe('Links Tab', () => {
         const openLinksTab = async () => {
-            const linksTab = await screen.findByRole('button', { name: /^links$/i });
+            const linksTab = await screen.findByRole('tab', { name: /^links$/i });
             fireEvent.click(linksTab);
         };
 
@@ -1204,12 +1252,12 @@ describe('Admin Page', () => {
         });
 
         it('can delete a live link', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
             render(<Admin />);
             await openLinksTab();
 
-            const deleteBtns = await screen.findAllByRole('button', { name: /^delete$/i });
-            fireEvent.click(deleteBtns[0]);
+            await screen.findByText('/abc123');
+            fireEvent.click(rowAction('Delete link abc123'));
+            expect(await confirmDialog()).toMatch(/delete link \/abc123\?.*stops redirecting immediately/i);
 
             await waitFor(() => {
                 expect(global.fetch).toHaveBeenCalledWith(
@@ -1272,12 +1320,14 @@ describe('Admin Page', () => {
         });
 
         it('block domain action calls the block-domain endpoint', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
             render(<Admin />);
             await openLinksTab();
 
-            const blockBtns = await screen.findAllByRole('button', { name: /block domain/i });
-            fireEvent.click(blockBtns[0]);
+            await screen.findByText('/abc123');
+            fireEvent.click(rowAction('Block domain of abc123'));
+            expect(await confirmDialog()).toMatch(
+                /block example\.com and delete \/abc123\?.*all existing and future links to this host stop working/i,
+            );
 
             await waitFor(() => {
                 expect(global.fetch).toHaveBeenCalledWith(
@@ -1288,7 +1338,6 @@ describe('Admin Page', () => {
         });
 
         it('select-all then bulk delete calls the bulk endpoint', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
             render(<Admin />);
             await openLinksTab();
 
@@ -1297,6 +1346,7 @@ describe('Admin Page', () => {
 
             const bulkDelete = await screen.findByRole('button', { name: /delete selected/i });
             fireEvent.click(bulkDelete);
+            await confirmDialog();
 
             await waitFor(() => {
                 expect(global.fetch).toHaveBeenCalledWith(
@@ -1307,7 +1357,6 @@ describe('Admin Page', () => {
         });
 
         it('returns to page 1 after deleting the only link on the last page', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
             let linkCount = 26;
             const pagePayload = (page: number) => {
                 const start = (page - 1) * 25;
@@ -1351,7 +1400,8 @@ describe('Admin Page', () => {
             fireEvent.click(await screen.findByRole('button', { name: /next page/i }));
             expect(await screen.findByText('/p26')).toBeInTheDocument();
 
-            fireEvent.click(screen.getByRole('button', { name: /^delete$/i }));
+            fireEvent.click(rowAction('Delete link p26'));
+            await confirmDialog();
 
             await waitFor(() => {
                 expect(screen.getByText('/p1')).toBeInTheDocument();
@@ -1364,7 +1414,7 @@ describe('Admin Page', () => {
         it('lists organizations with owner and counts', async () => {
             render(<Admin />);
 
-            const orgsTab = await screen.findByRole('button', { name: /organizations/i });
+            const orgsTab = await screen.findByRole('tab', { name: /organizations/i });
             fireEvent.click(orgsTab);
 
             expect(await screen.findByText('Acme Team')).toBeInTheDocument();
@@ -1404,7 +1454,7 @@ describe('Admin Page', () => {
             }) as any;
 
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: /organizations/i }));
+            fireEvent.click(await screen.findByRole('tab', { name: /organizations/i }));
             expect(await screen.findByText('Org 1')).toBeInTheDocument();
 
             fireEvent.click(await screen.findByRole('button', { name: /next page/i }));
@@ -1495,7 +1545,7 @@ describe('Admin Page', () => {
             });
 
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: /^users$/i }));
+            fireEvent.click(await screen.findByRole('tab', { name: /^users$/i }));
             expect(await screen.findByText('alice@example.com')).toBeInTheDocument();
 
             fireEvent.click(screen.getByRole('button', { name: /next page/i }));
@@ -1570,7 +1620,7 @@ describe('Admin Page', () => {
             });
 
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: /^links$/i }));
+            fireEvent.click(await screen.findByRole('tab', { name: /^links$/i }));
             expect(await screen.findByText('/alice1')).toBeInTheDocument();
 
             fireEvent.click(screen.getByRole('button', { name: /next page/i }));
@@ -1620,7 +1670,7 @@ describe('Admin Page', () => {
             });
 
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: /organizations/i }));
+            fireEvent.click(await screen.findByRole('tab', { name: /organizations/i }));
             expect(await screen.findByText('Alice Org')).toBeInTheDocument();
 
             fireEvent.click(screen.getByRole('button', { name: /next page/i }));
@@ -1673,17 +1723,16 @@ describe('Admin Page', () => {
         it('counts a single user and a single API key in the singular', async () => {
             mockAdminFetch({ users: { ...mockUsers, users: [mockUsers.users[0]], total: 1 } });
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: /^users$/i }));
+            fireEvent.click(await screen.findByRole('tab', { name: /^users$/i }));
 
             expect(await screen.findByText('1 user')).toBeInTheDocument();
-            expect(screen.getByTitle('1 API key · 0 passkeys')).toBeInTheDocument();
+            expect(screen.getByText('1 API key · 0 passkeys')).toBeInTheDocument();
         });
 
         it('counts a single link in the singular in the total and the bulk actions', async () => {
-            const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
             mockAdminFetch({ links: { ...mockLinks, links: [mockLinks.links[0]], total: 1 } });
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: /^links$/i }));
+            fireEvent.click(await screen.findByRole('tab', { name: /^links$/i }));
 
             expect(await screen.findByText('1 link')).toBeInTheDocument();
 
@@ -1693,13 +1742,13 @@ describe('Admin Page', () => {
 
             fireEvent.click(await screen.findByRole('checkbox', { name: /select all links/i }));
             fireEvent.click(await screen.findByRole('button', { name: /delete selected/i }));
-            expect(confirmSpy).toHaveBeenCalledWith('Delete 1 selected link? They stop redirecting immediately.');
+            expect(await confirmDialog()).toMatch(/^Delete 1 selected link\?They stop redirecting immediately\./);
             expect(await screen.findByText('Deleted 1 link')).toBeInTheDocument();
         });
 
         it('says "1 organization" for a single organization', async () => {
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: /organizations/i }));
+            fireEvent.click(await screen.findByRole('tab', { name: /organizations/i }));
 
             expect(await screen.findByText('1 organization')).toBeInTheDocument();
         });
@@ -1747,7 +1796,7 @@ describe('Admin Page', () => {
 
         async function openReports() {
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: 'Reports, 2 open' }));
+            fireEvent.click(await screen.findByRole('tab', { name: 'Reports, 2 open' }));
             expect(await screen.findByText('abc123')).toBeInTheDocument();
         }
 
@@ -1757,12 +1806,12 @@ describe('Admin Page', () => {
             expect(screen.getByText('phishing')).toBeInTheDocument();
             expect(screen.getByText('looks like a bank')).toBeInTheDocument();
             expect(screen.getByText('bob@example.com')).toBeInTheDocument();
-            expect(screen.getByText('active')).toBeInTheDocument();
+            expect(screen.getByText('Link is active')).toBeInTheDocument();
             expect(screen.getByText('https://www.iana.org/help/example-domains')).toBeInTheDocument();
             expect(screen.getByText('owner@users.opn.onl')).toBeInTheDocument();
             expect(screen.getByText(new Date('2026-10-16T12:00:00Z').toLocaleDateString())).toBeInTheDocument();
             expect(screen.getByText('1 report')).toBeInTheDocument();
-            expect(screen.getByRole('link', { name: 'https://www.iana.org/help/example-domains' })).toHaveAttribute(
+            expect(screen.getByRole('link', { name: 'Open it: https://www.iana.org/help/example-domains' })).toHaveAttribute(
                 'rel',
                 'noopener noreferrer nofollow',
             );
@@ -1794,7 +1843,7 @@ describe('Admin Page', () => {
             await openReports();
 
             expect(screen.getByText(/^Now/)).toBeInTheDocument();
-            expect(screen.getByRole('link', { name: 'https://iana.org/moved-after-the-report' })).toHaveAttribute(
+            expect(screen.getByRole('link', { name: 'Open it: https://iana.org/moved-after-the-report' })).toHaveAttribute(
                 'rel',
                 'noopener noreferrer nofollow',
             );
@@ -1833,12 +1882,15 @@ describe('Admin Page', () => {
         });
 
         it('blocks the destination and resolves after confirmation', async () => {
-            const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
             await openReports();
-            fireEvent.click(screen.getByRole('button', { name: 'Block link and resolve abc123' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Block and resolve abc123' }));
 
-            expect(confirmSpy).toHaveBeenCalledWith(
-                "Block this link's destinations and resolve the report? The reported URL, the current fallback, and each routing rule are blocked, so the short link stops redirecting.",
+            expect(global.fetch).not.toHaveBeenCalledWith(
+                expect.stringContaining('/admin/reports/9/resolve'),
+                expect.anything(),
+            );
+            expect(await confirmDialog()).toContain(
+                "Block this link's destinations and resolve the report?The reported URL, the current fallback, and each routing rule are blocked, so the short link stops redirecting.",
             );
             await waitFor(() => {
                 expect(global.fetch).toHaveBeenCalledWith(
@@ -1853,9 +1905,9 @@ describe('Admin Page', () => {
         });
 
         it('does not block when the confirmation is cancelled', async () => {
-            vi.spyOn(window, 'confirm').mockReturnValue(false);
             await openReports();
-            fireEvent.click(screen.getByRole('button', { name: 'Block link and resolve abc123' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Block and resolve abc123' }));
+            await cancelDialog();
 
             expect(global.fetch).not.toHaveBeenCalledWith(
                 expect.stringContaining('/admin/reports/9/resolve'),
@@ -1897,7 +1949,7 @@ describe('Admin Page', () => {
             }) as any;
 
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: 'Reports, 2 open' }));
+            fireEvent.click(await screen.findByRole('tab', { name: 'Reports, 2 open' }));
             await waitFor(() => {
                 expect(global.fetch).toHaveBeenCalledWith(
                     expect.stringContaining('/admin/reports?status=open'),
@@ -1951,7 +2003,7 @@ describe('Admin Page', () => {
             }) as any;
 
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: 'Reports, 2 open' }));
+            fireEvent.click(await screen.findByRole('tab', { name: 'Reports, 2 open' }));
             await waitFor(() => {
                 expect(global.fetch).toHaveBeenCalledWith(
                     expect.stringContaining('/admin/reports?status=open'),
@@ -1986,7 +2038,7 @@ describe('Admin Page', () => {
             }) as any;
 
             render(<Admin />);
-            fireEvent.click(await screen.findByRole('button', { name: 'Reports, 2 open' }));
+            fireEvent.click(await screen.findByRole('tab', { name: 'Reports, 2 open' }));
 
             expect(await screen.findByText('Failed to load reports')).toBeInTheDocument();
         });
@@ -2007,13 +2059,14 @@ describe('Admin Page', () => {
                 }
                 return routed(url, init);
             }) as any;
-            vi.spyOn(window, 'confirm').mockReturnValue(true);
 
             await openReports();
             fireEvent.click(screen.getByRole('button', { name: 'Resolve abc123' }));
             fireEvent.click(screen.getByRole('button', { name: 'Resolve abc123' }));
             fireEvent.click(screen.getByRole('button', { name: 'Dismiss abc123' }));
-            fireEvent.click(screen.getByRole('button', { name: 'Block link and resolve abc123' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Block and resolve abc123' }));
+            // No question is asked while another answer is on its way.
+            expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
             expect(posts).toEqual([JSON.stringify({ status: 'resolved' })]);
 
             release();
@@ -2027,6 +2080,271 @@ describe('Admin Page', () => {
                     JSON.stringify({ status: 'dismissed' }),
                 ]);
             });
+        });
+    });
+
+    describe('Address, tabs and confirmations', () => {
+        type Fetch = (url: string, init?: RequestInit) => Promise<unknown>;
+        const answer = (payload: unknown, status = 200) => Promise.resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            json: () => Promise.resolve(payload),
+        });
+        /** Answer some requests here and leave the rest to the default mock. */
+        const intercept = (pick: (url: string, init?: RequestInit) => Promise<unknown> | undefined) => {
+            const base = global.fetch as unknown as Fetch;
+            global.fetch = vi.fn((url: string, init?: RequestInit) => pick(url, init) ?? base(url, init)) as any;
+        };
+        const requested = (pattern: RegExp, method?: string) =>
+            vi.mocked(global.fetch).mock.calls.some(([url, init]) =>
+                pattern.test(String(url)) && (!method || (init as RequestInit | undefined)?.method === method));
+
+        it('keeps the open tab in the address', async () => {
+            render(<Admin />);
+            fireEvent.click(await screen.findByRole('tab', { name: /^users$/i }));
+
+            expect(window.location.search).toBe('?tab=users');
+            expect(screen.getByRole('tab', { name: /^users$/i })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByRole('tab', { name: /^overview$/i })).toHaveAttribute('aria-selected', 'false');
+            expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'admin-tab-users');
+
+            fireEvent.click(screen.getByRole('tab', { name: /^overview$/i }));
+            expect(window.location.search).toBe('');
+        });
+
+        it('opens the tab, filters, search and page that the address names', async () => {
+            render(<Admin />, { route: '/admin?tab=links&status=deleted&sort=clicks_desc&suspicious=1&user=2&q=abc&page=2' });
+
+            await waitFor(() => {
+                expect(requested(/\/admin\/links\?page=2&per_page=25&search=abc&status=deleted&suspicious=true&user_id=2&sort=clicks$/)).toBe(true);
+            });
+            expect(screen.getByRole('tab', { name: /^links$/i })).toHaveAttribute('aria-selected', 'true');
+            expect(await screen.findByRole('searchbox', { name: 'Search links' })).toHaveValue('abc');
+            expect(screen.getByRole('combobox', { name: 'Filter links' })).toHaveValue('deleted');
+            expect(screen.getByRole('combobox', { name: 'Sort links' })).toHaveValue('clicks_desc');
+            expect(screen.getByRole('button', { name: /suspicious only/i })).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        /** 75 users without a filter, one admin: pages only exist unfiltered. */
+        const manyUsers = () => intercept((url) => {
+            if (!url.includes('/admin/users')) return undefined;
+            const filtered = url.includes('status=');
+            return answer({ users: [mockUsers.users[0]], total: filtered ? 1 : 75, page: 1, per_page: 25 });
+        });
+
+        it('writes a filter into the address and starts again at the first page', async () => {
+            manyUsers();
+            render(<Admin />, { route: '/admin?tab=users&page=3' });
+            expect(await screen.findByText('Page 3 of 3')).toBeInTheDocument();
+
+            fireEvent.change(screen.getByRole('combobox', { name: 'Filter users' }), { target: { value: 'disabled' } });
+
+            expect(window.location.search).toBe('?tab=users&status=disabled');
+            await waitFor(() => expect(requested(/\/admin\/users\?page=1&per_page=25&status=disabled$/)).toBe(true));
+        });
+
+        it('goes back to the page that was open before a filter', async () => {
+            manyUsers();
+            render(<Admin />, { route: '/admin?tab=users&page=3' });
+            expect(await screen.findByText('Page 3 of 3')).toBeInTheDocument();
+            fireEvent.change(screen.getByRole('combobox', { name: 'Filter users' }), { target: { value: 'admins' } });
+            expect(await screen.findByText('1 user')).toBeInTheDocument();
+
+            await act(async () => {
+                window.history.back();
+                await wait(50);
+            });
+
+            expect(window.location.search).toBe('?tab=users&page=3');
+            expect(await screen.findByText('Page 3 of 3')).toBeInTheDocument();
+            expect(screen.getByRole('combobox', { name: 'Filter users' })).toHaveValue('all');
+        });
+
+        it('keeps a search that Back brings into the address again', async () => {
+            render(<Admin />, { route: '/admin?tab=links' });
+            const box = await screen.findByRole('searchbox', { name: 'Search links' });
+            fireEvent.change(box, { target: { value: 'abc' } });
+            await waitFor(() => expect(window.location.search).toContain('q=abc'));
+            await act(async () => {
+                window.history.pushState({}, '', '/admin?tab=links&user=2');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+                await wait(50);
+            });
+            expect(box).toHaveValue('');
+
+            await act(async () => {
+                window.history.back();
+                await wait(400);
+            });
+
+            expect(box).toHaveValue('abc');
+            expect(window.location.search).toContain('q=abc');
+        });
+
+        it('says that a list did not load, without a count, and offers it again', async () => {
+            let broken = true;
+            intercept((url) => (broken && url.includes('/admin/users') ? answer({}, 500) : undefined));
+            render(<Admin />, { route: '/admin?tab=users' });
+            expect(await screen.findByText('This list did not load.')).toBeInTheDocument();
+            expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
+            expect(screen.queryByText('0 users')).not.toBeInTheDocument();
+            expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+
+            broken = false;
+            fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+            expect(await screen.findByRole('heading', { name: /^\d+ users?$/ })).toBeInTheDocument();
+        });
+
+        it('moves between the tabs with the arrow keys', async () => {
+            render(<Admin />);
+            const overview = await screen.findByRole('tab', { name: /^overview$/i });
+            overview.focus();
+
+            fireEvent.keyDown(overview, { key: 'ArrowRight' });
+
+            const reports = screen.getByRole('tab', { name: 'Reports, 2 open' });
+            expect(reports).toHaveAttribute('aria-selected', 'true');
+            expect(reports).toHaveFocus();
+            expect(overview).toHaveAttribute('tabindex', '-1');
+
+            fireEvent.keyDown(reports, { key: 'ArrowLeft' });
+            expect(overview).toHaveAttribute('aria-selected', 'true');
+        });
+
+        it('leads the overview with the open reports, as a link to them', async () => {
+            render(<Admin />);
+
+            const sentence = await screen.findByRole('link', { name: '2 reports wait for a decision' });
+            const attention = screen.getByRole('heading', { name: 'Needs attention' });
+            const numbers = screen.getByRole('heading', { name: 'Numbers' });
+            expect(attention.compareDocumentPosition(numbers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+            fireEvent.click(sentence);
+            expect(window.location.search).toBe('?tab=reports');
+        });
+
+        const backupNameFor = (at: Date) =>
+            `backup_auto_${at.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '_')}.sql.gz`;
+        const withBackups = (newest: Date, stats = mockStats) => intercept((url, init) => {
+            if (url.includes('/admin/stats')) return answer(stats);
+            if (url.endsWith('/admin/backup') && init?.method !== 'POST') {
+                return answer({ backups: [backupNameFor(newest)], automatic: [backupNameFor(newest)], schedule: { interval_hours: 24, keep: 7 } });
+            }
+            return undefined;
+        });
+
+        it('says that the newest backup is late when it is older than two intervals', async () => {
+            withBackups(new Date(Date.now() - 5 * 24 * 3_600_000));
+            render(<Admin />);
+
+            expect(await screen.findByText('The newest backup is 5 days old, though one is due every 24 h.')).toBeInTheDocument();
+        });
+
+        it('says nothing needs attention with no reports, no suspicious links and a backup in time', async () => {
+            const taken = new Date(Date.now() - 30 * 3_600_000);
+            withBackups(taken, { ...mockStats, open_reports: 0, suspicious_links_count: 0 });
+            render(<Admin />);
+
+            await screen.findByText(backupNameFor(taken));
+            expect(screen.getByText('Nothing at the moment.')).toBeInTheDocument();
+            expect(screen.queryByText(/newest backup is/i)).not.toBeInTheDocument();
+        });
+
+        it('says what deleting a user cannot undo, and deletes nothing when cancelled', async () => {
+            render(<Admin />);
+            fireEvent.click(await screen.findByRole('tab', { name: /^users$/i }));
+            await screen.findByText('user@example.com');
+
+            fireEvent.click(rowAction('Delete user user@example.com'));
+            const dialog = await screen.findByRole('alertdialog', { name: 'Delete user@example.com?' });
+            expect(dialog).toHaveTextContent(/API keys and passkeys are removed for good/);
+            expect(dialog).toHaveTextContent(/Restoring the account does not bring these back/);
+            expect(dialog).toHaveTextContent(/links stop working until restored/);
+            await cancelDialog();
+
+            await wait(20);
+            expect(requested(/\/admin\/users\/2$/, 'DELETE')).toBe(false);
+        });
+
+        it('asks before making a user an admin', async () => {
+            render(<Admin />);
+            fireEvent.click(await screen.findByRole('tab', { name: /^users$/i }));
+            await screen.findByText('user@example.com');
+
+            fireEvent.click(rowAction('Make admin user@example.com'));
+            await wait(20);
+            expect(requested(/\/admin\/users\/2\/make-admin$/, 'POST')).toBe(false);
+            expect(await confirmDialog()).toMatch(/Make user@example\.com an admin\?.*delete or restore any user and link.*signed out once/);
+
+            await waitFor(() => expect(requested(/\/admin\/users\/2\/make-admin$/, 'POST')).toBe(true));
+        });
+
+        it('closes a confirmation with Escape and gives the focus back to the row', async () => {
+            render(<Admin />);
+            fireEvent.click(await screen.findByRole('tab', { name: /^links$/i }));
+            await screen.findByText('/abc123');
+
+            fireEvent.click(rowAction('Delete link abc123'));
+            expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+            fireEvent.keyDown(document, { key: 'Escape' });
+
+            expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'More for abc123' })).toHaveFocus();
+            expect(requested(/\/admin\/links\/10$/, 'DELETE')).toBe(false);
+        });
+
+        it('says so when a list cannot be loaded, instead of showing it as empty', async () => {
+            intercept((url) => (url.includes('/admin/users') ? answer({ error: 'Database error' }, 500) : undefined));
+            render(<Admin />);
+            fireEvent.click(await screen.findByRole('tab', { name: /^users$/i }));
+
+            expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load users');
+            expect(screen.queryByText(/no users match this filter/i)).not.toBeInTheDocument();
+        });
+
+        it('shows the reason of a refused action when the server calls it "error"', async () => {
+            intercept((url, init) => (init?.method === 'DELETE' ? answer({ error: 'Too many requests' }, 429) : undefined));
+            render(<Admin />);
+            fireEvent.click(await screen.findByRole('tab', { name: /^links$/i }));
+            await screen.findByText('/abc123');
+            fireEvent.click(rowAction('Delete link abc123'));
+            await confirmDialog();
+
+            expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests');
+        });
+
+        it('reports how many links the server deleted, not how many were ticked', async () => {
+            intercept((url, init) => (init?.method === 'POST' && url.includes('/admin/links/bulk/delete')
+                ? answer({ success: true, affected: 2, message: 'Deleted 2 link(s)' })
+                : undefined));
+            render(<Admin />);
+            fireEvent.click(await screen.findByRole('tab', { name: /^links$/i }));
+            fireEvent.click(await screen.findByRole('checkbox', { name: /select all links/i }));
+            expect(screen.getByText('3 selected')).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: /delete selected/i }));
+            await confirmDialog();
+
+            expect(await screen.findByText('Deleted 2 links')).toBeInTheDocument();
+        });
+
+        it('says after unblocking a domain that the deleted links stay deleted', async () => {
+            render(<Admin />);
+            fireEvent.click(await screen.findByRole('tab', { name: /^blocked$/i }));
+            fireEvent.click(await screen.findByRole('button', { name: 'Unblock spam.com' }));
+
+            expect(await screen.findByText(/Domain unblocked\. Links deleted by the block stay deleted/)).toBeInTheDocument();
+            expect(requested(/\/admin\/blocked\/domains\/1$/, 'DELETE')).toBe(true);
+        });
+
+        it('names both fields of each block form', async () => {
+            render(<Admin />);
+            fireEvent.click(await screen.findByRole('tab', { name: /^blocked$/i }));
+
+            expect(await screen.findByRole('textbox', { name: 'Address' })).toHaveAttribute('placeholder', 'https://example.com/malicious');
+            expect(screen.getByRole('textbox', { name: 'Domain' })).toBeInTheDocument();
+            expect(screen.getByRole('textbox', { name: 'Email domain' })).toBeInTheDocument();
+            expect(screen.getAllByRole('textbox', { name: 'Reason (optional)' })).toHaveLength(3);
         });
     });
 });

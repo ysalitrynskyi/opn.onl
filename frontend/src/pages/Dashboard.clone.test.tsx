@@ -1,3 +1,4 @@
+import { rowAction } from '../test/rowMenu';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, mockFetchResponse, mockToken, mockLink } from '../test/test-utils';
 import Dashboard from './Dashboard';
@@ -64,8 +65,9 @@ describe('Dashboard clone', () => {
         const { clonePosts } = mockDashboard(clone.reply);
 
         const { user } = render(<Dashboard />);
-        const button = await screen.findByRole('button', { name: /clone link aaa111/i });
-        await user.dblClick(button);
+        const button = () => rowAction('Duplicate link aaa111');
+        await screen.findByRole('button', { name: 'More for aaa111' });
+        await user.dblClick(button());
 
         expect(clonePosts()).toHaveLength(1);
         clone.finish();
@@ -76,9 +78,10 @@ describe('Dashboard clone', () => {
         const { clonePosts } = mockDashboard(clone.reply);
 
         render(<Dashboard />);
-        const button = await screen.findByRole('button', { name: /clone link aaa111/i });
-        fireEvent.click(button);
-        fireEvent.click(button);
+        const button = () => rowAction('Duplicate link aaa111');
+        await screen.findByRole('button', { name: 'More for aaa111' });
+        fireEvent.click(button());
+        fireEvent.click(button());
 
         expect(clonePosts()).toHaveLength(1);
         clone.finish();
@@ -90,21 +93,22 @@ describe('Dashboard clone', () => {
         const { clonePosts } = mockDashboard(() => reply());
 
         const { user } = render(<Dashboard />);
-        const button = await screen.findByRole('button', { name: /clone link aaa111/i });
-        expect(button).toBeEnabled();
-        await user.click(button);
-        expect(button).toBeDisabled();
+        const button = () => rowAction('Duplicate link aaa111');
+        await screen.findByRole('button', { name: 'More for aaa111' });
+        expect(button()).toBeEnabled();
+        await user.click(button());
+        expect(button()).toBeDisabled();
 
         first.finish();
-        await waitFor(() => expect(button).toBeEnabled());
+        await waitFor(() => expect(button()).toBeEnabled());
 
         // A deliberate second clone, after the first was answered, goes through.
         const second = pendingClone();
         reply = second.reply;
-        await user.click(button);
-        await waitFor(() => expect(button).toBeDisabled());
+        await user.click(button());
+        await waitFor(() => expect(button()).toBeDisabled());
         second.finish();
-        await waitFor(() => expect(button).toBeEnabled());
+        await waitFor(() => expect(button()).toBeEnabled());
         expect(clonePosts()).toHaveLength(2);
     });
 
@@ -114,18 +118,19 @@ describe('Dashboard clone', () => {
         const { clonePosts } = mockDashboard(() => reply());
 
         const { user } = render(<Dashboard />);
-        const button = await screen.findByRole('button', { name: /clone link aaa111/i });
-        await user.click(button);
+        const button = () => rowAction('Duplicate link aaa111');
+        await screen.findByRole('button', { name: 'More for aaa111' });
+        await user.click(button());
         refused.finish(false);
-        await waitFor(() => expect(button).toBeEnabled());
+        await waitFor(() => expect(button()).toBeEnabled());
         expect(clonePosts()).toHaveLength(1);
 
         const retry = pendingClone();
         reply = retry.reply;
-        await user.click(button);
-        await waitFor(() => expect(button).toBeDisabled());
+        await user.click(button());
+        await waitFor(() => expect(button()).toBeDisabled());
         retry.finish();
-        await waitFor(() => expect(button).toBeEnabled());
+        await waitFor(() => expect(button()).toBeEnabled());
         expect(clonePosts()).toHaveLength(2);
     });
 });

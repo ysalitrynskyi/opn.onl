@@ -1,11 +1,6 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import {
-    Plus, Download, X, ChevronLeft, ChevronRight,
-    MousePointer,
-    Zap, Link2, Upload, ArrowRight,
-} from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { ChevronLeft, ChevronRight, Download, Upload, X } from 'lucide-react';
 import { API_ENDPOINTS, SessionExpiredError, authFetch, errorText, failureMessage, responseError, shortLinkBase, totalCount } from '../config/api';
 import SEO from '../components/SEO';
 import logger from '../utils/logger';
@@ -40,6 +35,7 @@ import {
     sameScope,
     type CatalogItem,
     type LinkListScope,
+    type LinkSort,
     type OrgOption,
 } from '../components/dashboard/linkScope';
 
@@ -71,23 +67,23 @@ export default function Dashboard() {
     // server holds the rest.
     const [total, setTotal] = useState(0);
     const [activeSearch, setActiveSearch] = useState('');
-    // How many links the account has, searched or not.
-    const [accountTotal, setAccountTotal] = useState(0);
+    // How many links the account has, searched or not. Unknown while the only
+    // list that has arrived is a search or a filter.
+    const [accountTotal, setAccountTotal] = useState<number | null>(null);
     const [accountClicks, setAccountClicks] = useState<number | null>(null);
     const [loadingMore, setLoadingMore] = useState(false);
     const [loading, setLoading] = useState(true);
     // Homepage shorten hands the URL over before the create form mounts.
     const [createInitialUrl, setCreateInitialUrl] = useState('');
-    const [searchQuery, setSearchQuery] = useState('');
     const [editingLink, setEditingLink] = useState<LinkData | null>(null);
     const [qrLink, setQrLink] = useState<LinkData | null>(null);
     const [shareLink, setShareLink] = useState<LinkData | null>(null);
     const [copiedId, setCopiedId] = useState<number | null>(null);
     const [copiedSourceId, setCopiedSourceId] = useState<number | null>(null);
     const [error, setError] = useState('');
+    // No list has arrived yet, so there is nothing to say about it.
+    const [listLoaded, setListLoaded] = useState(false);
     const [currentPage, setCurrentPage] = useState(1);
-    const [sortBy, setSortBy] = useState<LinkSortBy>('date');
-    const [sortOrder, setSortOrder] = useState<LinkSortOrder>('desc');
     const [appSettings, setAppSettings] = useState<AppSettings>({
         custom_aliases_enabled: true,
         min_alias_length: 5,
@@ -113,6 +109,13 @@ export default function Dashboard() {
     const orgId = parsePositiveId(searchParams.get('org'));
     const folderId = parsePositiveId(searchParams.get('folder'));
     const tagId = parsePositiveId(searchParams.get('tag'));
+    // Search and order start from the address and are written back to it, so a
+    // reload, a bookmark and the way back from a link's page keep them.
+    const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
+    const firstSearch = useRef(searchQuery.trim());
+    const [sortBy, setSortBy] = useState<LinkSortBy>(() => (searchParams.get('sort') === 'clicks' ? 'clicks' : 'date'));
+    const [sortOrder, setSortOrder] = useState<LinkSortOrder>(() => (searchParams.get('order') === 'asc' ? 'asc' : 'desc'));
+    const sort: LinkSort = `${sortBy === 'clicks' ? 'clicks' : 'created'}_${sortOrder}`;
     const [orgs, setOrgs] = useState<OrgOption[]>([]);
     // True once GET /orgs has answered, so an empty list means "no teams".
     const [orgsLoaded, setOrgsLoaded] = useState(false);
@@ -129,8 +132,8 @@ export default function Dashboard() {
     // `scope` is the last fetch that landed, not the URL, so a new filter
     // starts from the first page instead of asking for every row already shown.
     const listRef = useRef({ loaded: 0, scope: EMPTY_SCOPE });
-    const urlScopeRef = useRef({ orgId, folderId, tagId });
-    urlScopeRef.current = { orgId, folderId, tagId };
+    const urlScopeRef = useRef({ orgId, folderId, tagId, sort });
+    urlScopeRef.current = { orgId, folderId, tagId, sort };
     const folderReq = useRef(0);
     const tagReq = useRef(0);
     // IDs removed locally while a fetchLinks was in flight. Stale responses
@@ -147,7 +150,7 @@ export default function Dashboard() {
         }
         const pending = takePendingUrl();
         if (pending) setCreateInitialUrl(pending);
-        fetchLinks();
+        fetchLinks(firstSearch.current);
         fetchSettings();
     }, [navigate]);
 
@@ -168,7 +171,7 @@ export default function Dashboard() {
         {
             key: 'n',
             handler: () => {
-                const input = document.querySelector('input[placeholder*="example.com"]') as HTMLInputElement;
+                const input = document.getElementById('create-url');
                 if (input) input.focus();
             },
             description: 'Focus new link input',
@@ -379,6 +382,7 @@ export default function Dashboard() {
                 }
                 const count = totalCount(res) ?? data.length;
                 setLinks(data);
+                setListLoaded(true);
                 setTotal(count);
                 setActiveSearch(search);
                 setListedFilters({ orgId: scope.orgId, folderId: scope.folderId, tagId: scope.tagId });
@@ -458,10 +462,17 @@ export default function Dashboard() {
     useEffect(() => {
         if (loading) return;
         const current = listRef.current.scope;
-        if (current.orgId === orgId && current.folderId === folderId && current.tagId === tagId) return;
+        // With every link loaded a new order is a matter for this page alone.
+        const sameOrder = current.sort === sort || listRef.current.loaded >= total;
+        if (current.orgId === orgId && current.folderId === folderId && current.tagId === tagId && sameOrder) {
+            // Remember it all the same, or the next reload takes the new order
+            // for a new list and folds away the pages that are open.
+            listRef.current.scope = { ...current, sort };
+            return;
+        }
         const timer = window.setTimeout(() => { void fetchLinks(searchTerm); }, 0);
         return () => window.clearTimeout(timer);
-    }, [loading, orgId, folderId, tagId, searchTerm]);
+    }, [loading, orgId, folderId, tagId, searchTerm, sort, total]);
 
     // Fetch sparkline data for the given links. Batch ids so a large account
     // cannot blow typical request-line limits (~8KB) with one query string.
@@ -478,7 +489,12 @@ export default function Dashboard() {
                 if (res.ok) {
                     const data = await res.json();
                     for (const item of data.sparklines) {
-                        merged[item.link_id] = { data: item.data, labels: item.labels };
+                        merged[item.link_id] = {
+                            data: item.data,
+                            labels: item.labels,
+                            recent: item.last_30_days,
+                            previous: item.previous_30_days,
+                        };
                     }
                 }
             }
@@ -525,7 +541,6 @@ export default function Dashboard() {
     // one Settings shows, and "active" is unknown, so it is left out.
     const shownTotal = Math.max(total, links.length);
     const hasMore = links.length < shownTotal;
-    const unloaded = shownTotal - links.length;
     // A folder, tag or team is not the whole account. Its count is the
     // filtered total, and the account's click total must not stand in for it.
     const scopeFiltered = listedFilters.orgId != null || listedFilters.folderId != null || listedFilters.tagId != null;
@@ -549,6 +564,7 @@ export default function Dashboard() {
                 if (!res.ok) return;
                 const profile = await res.json();
                 if (typeof profile?.total_clicks === 'number') setAccountClicks(profile.total_clicks);
+                if (typeof profile?.link_count === 'number') setAccountTotal(known => known ?? profile.link_count);
             } catch (error) {
                 logger.error('Failed to fetch account totals', error);
             }
@@ -562,6 +578,10 @@ export default function Dashboard() {
         setLinks(prev => prev.map(link => (
             link.id === linkId ? { ...link, click_count: link.click_count + 1 } : link
         )));
+        setSparklineData(prev => {
+            const series = prev[linkId];
+            return series?.recent === undefined ? prev : { ...prev, [linkId]: { ...series, recent: series.recent + 1 } };
+        });
         setAccountClicks(prev => (prev == null ? prev : prev + 1));
     }, []);
     const live = useLiveClicks(pageIds, onLiveClick);
@@ -700,7 +720,7 @@ export default function Dashboard() {
                 linksFetchId.current += 1;
                 setLinks(prev => prev.filter(l => l.id !== id));
                 setTotal(t => Math.max(0, t - 1));
-                setAccountTotal(t => Math.max(0, t - 1));
+                setAccountTotal(t => t === null ? null : Math.max(0, t - 1));
             } else {
                 setError('Failed to delete link');
             }
@@ -923,6 +943,18 @@ export default function Dashboard() {
         setSearchParams(next, { replace: true });
     };
 
+    useEffect(() => {
+        const next = new URLSearchParams(searchParams);
+        const keep = (name: string, value: string, usual: string) => {
+            if (value === usual) next.delete(name);
+            else next.set(name, value);
+        };
+        keep('q', searchTerm, '');
+        keep('sort', sortBy, 'date');
+        keep('order', sortOrder, 'desc');
+        if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+    }, [searchTerm, sortBy, sortOrder, searchParams, setSearchParams]);
+
     const folderById = new Map(folders.map(folder => [folder.id, folder]));
     const activeOrg = orgId != null ? orgs.find(org => org.id === orgId) ?? null : null;
     const activeOrgName = activeOrg?.name ?? null;
@@ -931,11 +963,35 @@ export default function Dashboard() {
     // answer 403, so they are not offered. Until GET /orgs says the role, the
     // controls stay and the server decides.
     const readOnly = readOnlyIn(activeOrg);
+    // Nothing here to search, sort, filter or export.
+    const firstRun = links.length === 0 && accountTotal === 0 && !scopeFiltered && !searchQuery
+        && orgs.length === 0 && folders.length === 0 && tags.length === 0;
     const showBulkBar = selectedOnPage.length > 0 && !readOnly;
+
+    if (!loading && !listLoaded) {
+        return (
+            <div className="page-frame py-12 lg:py-20">
+                <SEO title="Dashboard" noIndex />
+                <h1 className="section-title">Your links did not load</h1>
+                <p role="alert" className="mt-4 max-w-[34em] text-lg text-muted">{error}</p>
+                <button
+                    type="button"
+                    className="button-main mt-7"
+                    onClick={() => {
+                        setError('');
+                        setLoading(true);
+                        void fetchLinks(searchTerm);
+                    }}
+                >
+                    Try again
+                </button>
+            </div>
+        );
+    }
 
     if (loading) {
         return (
-            <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+            <div className="page-frame py-6 lg:py-10">
                 <SEO title="Dashboard" noIndex />
                 <div className="mb-8">
                     <div className="h-9 w-48 rounded bg-line2/70 animate-pulse" />
@@ -946,120 +1002,68 @@ export default function Dashboard() {
     }
 
     return (
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="page-frame py-6 lg:py-10">
             <SEO title="Dashboard" noIndex />
 
-            <AnimatePresence>
-                {editingLink && (
-                    <EditModal
-                        link={editingLink}
-                        onClose={() => setEditingLink(null)}
-                        onSave={handleUpdate}
-                        burnEnabled={appSettings.burn_after_reading_enabled}
-                        interstitialEnabled={appSettings.safe_link_interstitial_enabled}
-                        routingEnabled={appSettings.conditional_routing_enabled}
-                        bioEnabled={appSettings.link_in_bio_enabled}
-                        folders={folders}
-                        tags={tags}
-                    />
-                )}
-                {qrLink && (
-                    <QRModal link={qrLink} onClose={() => setQrLink(null)} brandingEnabled={appSettings.qr_branding_enabled} />
-                )}
-                {shareLink && (
-                    <ShareModal
-                        url={`${shortLinkBase()}/${shareLink.code}`}
-                        title={shareLink.title || `Check out this link`}
-                        onClose={() => setShareLink(null)}
-                    />
-                )}
-                {previewLink && (
-                    <PreviewModal
-                        link={previewLink}
-                        sparkline={sparklineData[previewLink.id]}
-                        onClose={() => setPreviewLink(null)}
-                    />
-                )}
-            </AnimatePresence>
-
-            {/* Header with Stats */}
-            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-8">
-                <div>
-                    <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">Dashboard</h1>
-                    <div className="flex items-center gap-4 mt-3 text-sm text-muted">
-                        <span className="inline-flex items-center gap-1.5">
-                            <Link2 className="h-4 w-4 text-faint" />
-                            {linkCount.toLocaleString()} {pluralize(linkCount, 'link')}
-                        </span>
-                        {activeLinks !== null && (
-                            <span className="inline-flex items-center gap-1.5">
-                                <Zap className="h-4 w-4 text-success" />
-                                {activeLinks} active
-                            </span>
-                        )}
-                        {totalClicks !== null && (
-                            <span className="inline-flex items-center gap-1.5">
-                                <MousePointer className="h-4 w-4 text-faint" />
-                                {totalClicks.toLocaleString()} {pluralize(totalClicks, 'click')}
-                            </span>
-                        )}
-                        <LiveClickIndicator status={live.status} />
-                    </div>
-                </div>
-                <div className="flex gap-2">
-                    {!readOnly && (
-                        <button
-                            onClick={() => {
-                                setBulkReport(null);
-                                setShowBulkImport(true);
-                            }}
-                            className="inline-flex items-center gap-2 rounded-lg border border-line2 bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink/30"
-                        >
-                            <Upload className="h-4 w-4 text-muted" />
-                            Bulk Import
-                        </button>
-                    )}
-                    <button
-                        onClick={handleExport}
-                        className="inline-flex items-center gap-2 rounded-lg border border-line2 bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink/30"
-                    >
-                        <Download className="h-4 w-4 text-muted" />
-                        Export CSV
-                    </button>
-                </div>
-            </div>
+            {editingLink && (
+                <EditModal
+                    link={editingLink}
+                    onClose={() => setEditingLink(null)}
+                    onSave={handleUpdate}
+                    onTagsSaved={() => fetchLinks()}
+                    burnEnabled={appSettings.burn_after_reading_enabled}
+                    interstitialEnabled={appSettings.safe_link_interstitial_enabled}
+                    routingEnabled={appSettings.conditional_routing_enabled}
+                    bioEnabled={appSettings.link_in_bio_enabled}
+                    folders={folders}
+                    tags={tags}
+                />
+            )}
+            {qrLink && (
+                <QRModal link={qrLink} onClose={() => setQrLink(null)} brandingEnabled={appSettings.qr_branding_enabled} />
+            )}
+            {shareLink && (
+                <ShareModal
+                    url={`${shortLinkBase()}/${shareLink.code}`}
+                    title={shareLink.title || `Check out this link`}
+                    onClose={() => setShareLink(null)}
+                />
+            )}
+            {previewLink && (
+                <PreviewModal
+                    link={previewLink}
+                    sparkline={sparklineData[previewLink.id]}
+                    onClose={() => setPreviewLink(null)}
+                />
+            )}
 
             {/* Bulk Import Modal */}
-            <AnimatePresence>
-                {showBulkImport && (
-                    <BulkImportModal
-                        urls={bulkUrls}
-                        onUrlsChange={setBulkUrls}
-                        importing={bulkImporting}
-                        report={bulkReport}
-                        onImport={handleBulkImport}
-                        onClose={() => setShowBulkImport(false)}
-                    />
-                )}
-            </AnimatePresence>
+            {showBulkImport && (
+                <BulkImportModal
+                    urls={bulkUrls}
+                    onUrlsChange={setBulkUrls}
+                    importing={bulkImporting}
+                    report={bulkReport}
+                    onImport={handleBulkImport}
+                    onClose={() => setShowBulkImport(false)}
+                />
+            )}
 
             {error && (
-                <motion.div
-                    initial={{ opacity: 0, y: -10 }}
-                    animate={{ opacity: 1, y: 0 }}
+                <div
                     role="alert"
-                    className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger"
+                    className="animate-fade-in mb-4 flex items-center justify-between gap-3 rounded-lg border border-danger bg-surface py-1 pl-4 pr-1 font-medium text-danger"
                 >
                     {error}
-                    <button onClick={() => setError('')} aria-label="Dismiss error" className="text-danger/70 transition-colors hover:text-danger">
-                        <X className="h-4 w-4" />
+                    <button onClick={() => setError('')} aria-label="Dismiss error" className="inline-flex h-11 w-11 shrink-0 items-center justify-center">
+                        <X className="h-5 w-5" />
                     </button>
-                </motion.div>
+                </div>
             )}
 
             {/* Create Link Form */}
             {readOnly ? (
-                <p className="mb-8 rounded-2xl border border-dashed border-line2 bg-paper px-6 py-4 text-sm text-muted">
+                <p className="text-lg text-muted">
                     You can view the links in {activeOrgName}. Editors and admins can add and change them.
                 </p>
             ) : (
@@ -1075,65 +1079,112 @@ export default function Dashboard() {
                 />
             )}
 
-            {/* Search and filter stay up with no links, so the first folder can be created here. */}
-            <LinkFilters
-                searchQuery={searchQuery}
-                onSearchQueryChange={setSearchQuery}
-                sortBy={sortBy}
-                onSortByChange={setSortBy}
-                sortOrder={sortOrder}
-                onSortOrderChange={setSortOrder}
-                orgs={orgs}
-                orgId={orgId}
-                onOrgChange={(id) => {
-                    replaceParams((next) => {
-                        if (id == null) next.delete('org');
-                        else next.set('org', String(id));
-                        next.delete('folder');
-                        next.delete('tag');
-                    });
-                }}
-                folders={folders}
-                folderId={folderId}
-                onFolderChange={(id) => {
-                    replaceParams((next) => {
-                        if (id == null) next.delete('folder');
-                        else next.set('folder', String(id));
-                    });
-                }}
-                tags={tags}
-                tagId={tagId}
-                onTagChange={(id) => {
-                    replaceParams((next) => {
-                        if (id == null) next.delete('tag');
-                        else next.set('tag', String(id));
-                    });
-                }}
-                canManage={!readOnly}
-                onOrganizeChanged={(kind) => { void loadScopedList(kind, orgId); }}
-                onFolderDeleted={(id) => {
-                    if (folderId === id) {
-                        replaceParams((next) => { next.delete('folder'); });
-                    }
-                    void loadScopedList('folder', orgId);
-                }}
-                onTagDeleted={(id) => {
-                    if (tagId === id) {
-                        replaceParams((next) => { next.delete('tag'); });
-                    }
-                    void loadScopedList('tag', orgId);
-                }}
-            />
+            {!firstRun && (
+                <>
+                    <div className="mb-4 mt-8 flex flex-wrap items-center gap-x-6 gap-y-1 lg:mt-10">
+                        <div className="mr-auto">
+                            <h1 className="text-3xl leading-tight lg:text-[2.75rem]">
+                                {linkCount === null ? 'Your links' : `${linkCount.toLocaleString()} ${pluralize(linkCount, 'link')}`}
+                            </h1>
+                            <p className="flex flex-wrap items-center gap-x-4 text-muted">
+                                {totalClicks !== null && (
+                                    <span>{totalClicks.toLocaleString()} {pluralize(totalClicks, 'click')} in all</span>
+                                )}
+                                {activeLinks !== null && <span>{activeLinks} active</span>}
+                                <LiveClickIndicator status={live.status} />
+                            </p>
+                        </div>
+                        <div className="flex gap-x-5">
+                            {!readOnly && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setBulkReport(null);
+                                        setShowBulkImport(true);
+                                    }}
+                                    className="inline-flex min-h-11 items-center gap-2 font-semibold text-ink underline-offset-4 hover:underline"
+                                >
+                                    <Upload className="h-5 w-5" aria-hidden="true" />
+                                    Import
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={handleExport}
+                                className="inline-flex min-h-11 items-center gap-2 font-semibold text-ink underline-offset-4 hover:underline"
+                            >
+                                <Download className="h-5 w-5" aria-hidden="true" />
+                                Export
+                            </button>
+                        </div>
+                    </div>
+
+                    <LinkFilters
+                        searchQuery={searchQuery}
+                        onSearchQueryChange={setSearchQuery}
+                        sortBy={sortBy}
+                        onSortByChange={setSortBy}
+                        sortOrder={sortOrder}
+                        onSortOrderChange={setSortOrder}
+                        orgs={orgs}
+                        orgId={orgId}
+                        onOrgChange={(id) => {
+                            replaceParams((next) => {
+                                if (id == null) next.delete('org');
+                                else next.set('org', String(id));
+                                next.delete('folder');
+                                next.delete('tag');
+                            });
+                        }}
+                        folders={folders}
+                        folderId={folderId}
+                        onFolderChange={(id) => {
+                            replaceParams((next) => {
+                                if (id == null) next.delete('folder');
+                                else next.set('folder', String(id));
+                            });
+                        }}
+                        tags={tags}
+                        tagId={tagId}
+                        onTagChange={(id) => {
+                            replaceParams((next) => {
+                                if (id == null) next.delete('tag');
+                                else next.set('tag', String(id));
+                            });
+                        }}
+                        canManage={!readOnly}
+                        onOrganizeChanged={(kind) => { void loadScopedList(kind, orgId); }}
+                        onFolderDeleted={(id) => {
+                            if (folderId === id) {
+                                replaceParams((next) => { next.delete('folder'); });
+                            }
+                            void loadScopedList('folder', orgId);
+                        }}
+                        onTagDeleted={(id) => {
+                            if (tagId === id) {
+                                replaceParams((next) => { next.delete('tag'); });
+                            }
+                            void loadScopedList('tag', orgId);
+                        }}
+                    />
+                </>
+            )}
 
             {/* Links List */}
             <div className={showBulkBar ? 'pb-24 sm:pb-0' : undefined}>
-                {paginatedLinks.length > 0 && !readOnly && (
-                    <div className="flex items-center gap-2 py-3">
-                        <SelectAllCheckbox
-                            checked={allOnPage}
-                            indeterminate={selectedOnPage.length > 0 && !allOnPage}
-                            onChange={toggleSelectPage}
-                        />
+                {paginatedLinks.length > 0 && (
+                    <div className="mt-4 flex min-h-11 items-center justify-between gap-4 text-muted">
+                        {!readOnly && (
+                            <SelectAllCheckbox
+                                checked={allOnPage}
+                                indeterminate={selectedOnPage.length > 0 && !allOnPage}
+                                onChange={toggleSelectPage}
+                            />
+                        )}
+                        <p className="ml-auto text-right text-[0.95rem]">
+                            Clicks in 30 days
+                            <span className="max-sm:hidden">{sortBy === 'clicks' ? ', and in all' : ', and in the 30 before'}</span>
+                        </p>
                     </div>
                 )}
                 {showBulkBar && (
@@ -1147,38 +1198,34 @@ export default function Dashboard() {
                         folders={folders}
                     />
                 )}
-                <div className="divide-y divide-line border-y border-line">
-                    <AnimatePresence mode="popLayout">
-                        {paginatedLinks.map((link, index) => {
-                            // Calculate link number (bottom to top, 1 = oldest)
-                            const linkNumber = filteredLinks.length + unloaded - ((currentPage - 1) * LINKS_PER_PAGE + index);
-                            return (
-                                <LinkRow
-                                    key={link.id}
-                                    link={link}
-                                    linkNumber={linkNumber}
-                                    sparkline={sparklineData[link.id]}
-                                    copied={copiedId === link.id}
-                                    sourceCopied={copiedSourceId === link.id}
-                                    cloning={cloningIds.has(link.id)}
-                                    selected={selectedIds.has(link.id)}
-                                    clickFlash={live.flashNonce(link.id)}
-                                    onToggleSelect={toggleSelected}
-                                    onCopy={handleCopy}
-                                    onCopySource={handleCopySource}
-                                    onPreview={setPreviewLink}
-                                    onPin={handlePin}
-                                    onClone={handleClone}
-                                    onShare={handleShare}
-                                    onQr={setQrLink}
-                                    onEdit={setEditingLink}
-                                    onDelete={handleDelete}
-                                    folder={link.folder_id != null ? folderById.get(link.folder_id) ?? null : null}
-                                    readOnly={readOnly}
-                                />
-                            );
-                        })}
-                    </AnimatePresence>
+                <div className={paginatedLinks.length > 0 ? 'divide-y divide-line2 border-y border-faint' : undefined}>
+                    {paginatedLinks.map(link => {
+                        return (
+                            <LinkRow
+                                key={link.id}
+                                link={link}
+                                sparkline={sparklineData[link.id]}
+                                showAll={sortBy === 'clicks'}
+                                copied={copiedId === link.id}
+                                sourceCopied={copiedSourceId === link.id}
+                                cloning={cloningIds.has(link.id)}
+                                selected={selectedIds.has(link.id)}
+                                clickFlash={live.flashNonce(link.id)}
+                                onToggleSelect={toggleSelected}
+                                onCopy={handleCopy}
+                                onCopySource={handleCopySource}
+                                onPreview={setPreviewLink}
+                                onPin={handlePin}
+                                onClone={handleClone}
+                                onShare={handleShare}
+                                onQr={setQrLink}
+                                onEdit={setEditingLink}
+                                onDelete={handleDelete}
+                                folder={link.folder_id != null ? folderById.get(link.folder_id) ?? null : null}
+                                readOnly={readOnly}
+                            />
+                        );
+                    })}
                 </div>
 
                 {/* Pagination */}
@@ -1186,10 +1233,7 @@ export default function Dashboard() {
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-1">
                         <p className="text-sm text-faint" aria-live="polite">
                             {hasMore ? (
-                                <>
-                                    Showing {links.length.toLocaleString()} of {shownTotal.toLocaleString()} links
-                                    {(sortBy !== 'date' || sortOrder !== 'desc') && '. Sorting covers the links loaded so far.'}
-                                </>
+                                <>Showing {links.length.toLocaleString()} of {shownTotal.toLocaleString()} links</>
                             ) : (
                                 <>
                                     Showing {((currentPage - 1) * LINKS_PER_PAGE) + 1}-{Math.min(currentPage * LINKS_PER_PAGE, filteredLinks.length)} of {filteredLinks.length}
@@ -1203,7 +1247,7 @@ export default function Dashboard() {
                                         onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                                         disabled={currentPage === 1}
                                         aria-label="Previous page"
-                                        className="rounded-lg border border-line2 bg-surface p-2 text-muted transition-colors hover:text-ink hover:border-ink/30 disabled:opacity-50 disabled:cursor-not-allowed"
+                                        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-faint bg-surface text-ink hover:border-ink disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
                                         <ChevronLeft className="h-4 w-4" />
                                     </button>
@@ -1214,7 +1258,7 @@ export default function Dashboard() {
                                         onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                                         disabled={currentPage === totalPages}
                                         aria-label="Next page"
-                                        className="rounded-lg border border-line2 bg-surface p-2 text-muted transition-colors hover:text-ink hover:border-ink/30 disabled:opacity-50 disabled:cursor-not-allowed"
+                                        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-faint bg-surface text-ink hover:border-ink disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
                                         <ChevronRight className="h-4 w-4" />
                                     </button>
@@ -1224,7 +1268,7 @@ export default function Dashboard() {
                                 <button
                                     onClick={loadMore}
                                     disabled={loadingMore}
-                                    className="rounded-lg border border-line2 bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink/30 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="min-h-11 rounded-lg border border-faint bg-surface px-5 font-semibold text-ink hover:border-ink disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     {loadingMore ? 'Loading…' : 'Load more'}
                                 </button>
@@ -1234,39 +1278,43 @@ export default function Dashboard() {
                 )}
 
                 {filteredLinks.length === 0 && searchQuery && (
-                    <div className="py-12 text-center text-muted">
-                        No links found matching "{searchQuery}"
+                    <div className="py-12 text-lg text-muted">
+                        No link matches “{searchQuery}”.
                     </div>
                 )}
 
                 {filteredLinks.length === 0 && !searchQuery && scopeFiltered && !error && (
-                    <div className="py-12 text-center text-muted">
-                        No links in this view
+                    <div className="py-12 text-lg text-muted">
+                        No links in this view.
                     </div>
                 )}
 
-                {links.length === 0 && accountTotal === 0 && !scopeFiltered && !searchQuery && !error && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        className="rounded-2xl border border-dashed border-line2 bg-paper py-16 text-center"
+                {links.length === 0 && accountTotal === 0 && !scopeFiltered && !searchQuery && (
+                    <div
+                        className="animate-fade-in py-12"
                     >
-                        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-line bg-surface">
-                            <Plus className="h-6 w-6 text-faint" />
-                        </div>
-                        <h3 className="font-display text-lg font-bold text-ink">No links yet</h3>
-                        <p className="mt-1 text-muted">Create your first shortened link above.</p>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                const input = document.querySelector('input[placeholder*="example.com"]') as HTMLInputElement;
-                                if (input) input.focus();
-                            }}
-                            className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 transition-colors hover:text-primary-700"
-                        >
-                            Start shortening <ArrowRight className="h-4 w-4" />
-                        </button>
-                    </motion.div>
+                        {firstRun ? <h1 className="text-2xl">No links yet</h1> : <h2 className="text-2xl">No links yet</h2>}
+                        <p className="mt-2 max-w-[34em] text-lg text-muted">
+                            Paste a long address at the top and press Shorten. The short link then waits here with its QR code and its clicks.
+                        </p>
+                        <p className="mt-3 flex flex-wrap gap-x-7">
+                            <button type="button" onClick={() => document.getElementById('create-url')?.focus()} className="text-link text-primary-600">
+                                Make the first one
+                            </button>
+                            {firstRun && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setBulkReport(null);
+                                        setShowBulkImport(true);
+                                    }}
+                                    className="text-link text-primary-600"
+                                >
+                                    Import a list
+                                </button>
+                            )}
+                        </p>
+                    </div>
                 )}
             </div>
         </div>

@@ -221,20 +221,18 @@ async function openAnalytics(page: Page, linkId: number) {
     return answered;
 }
 
-/** Assert a breakdown card lists exactly `rows` of [label, clicks, share], in order. */
+/** Assert a breakdown table lists exactly `rows` of [label, clicks, share], in order. */
 async function expectBreakdown(page: Page, title: string, rows: [string, string, string][]) {
-    const items = page
-        .getByRole('heading', { name: title, exact: true })
-        .locator('xpath=following-sibling::div[1]/div');
+    const items = page.getByRole('table', { name: title, exact: true }).locator('tbody tr');
     await expect(items).toHaveCount(rows.length);
     for (const [i, row] of rows.entries()) {
-        await expect(items.nth(i).locator('span')).toHaveText(row);
+        await expect(items.nth(i).locator('th, td')).toHaveText(row);
     }
 }
 
 /** The Location cell of every recent-click row, newest first. */
 function locations(page: Page) {
-    return page.getByRole('table').locator('tbody tr td:nth-child(2)');
+    return page.getByRole('table', { name: 'Recent clicks' }).locator('tbody tr td:nth-child(2)');
 }
 
 test.describe('GeoIP Analytics', () => {
@@ -244,8 +242,8 @@ test.describe('GeoIP Analytics', () => {
 
     test('should show clicks without a known location as Unknown', async ({ page, clicked: { link } }) => {
         await openAnalytics(page, link.id);
-        await expectBreakdown(page, 'Top Countries', [['Unknown', '6', '100.0%']]);
-        await expectBreakdown(page, 'Top Cities', [['Unknown', '6', '100.0%']]);
+        await expectBreakdown(page, 'Top countries', [['Unknown', '6', '100.0%']]);
+        await expectBreakdown(page, 'Top cities', [['Unknown', '6', '100.0%']]);
         await expect(locations(page)).toHaveText(Array(6).fill('Unknown'));
     });
 
@@ -265,8 +263,11 @@ test.describe('GeoIP Analytics', () => {
             await openAnalytics(page, link.id);
         });
 
+        // The page also asks for the period before; a test can end while that answer is on its way.
+        test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
         test('should display country breakdown', async ({ page }) => {
-            await expectBreakdown(page, 'Top Countries', [
+            await expectBreakdown(page, 'Top countries', [
                 ['United States', '3', '50.0%'],
                 ['United Kingdom', '2', '33.3%'],
                 ['Germany', '1', '16.7%'],
@@ -275,7 +276,7 @@ test.describe('GeoIP Analytics', () => {
 
         test('should display city breakdown', async ({ page }) => {
             // The click resolved to Germany alone has no city.
-            await expectBreakdown(page, 'Top Cities', [
+            await expectBreakdown(page, 'Top cities', [
                 ['New York, United States', '3', '50.0%'],
                 ['London, United Kingdom', '2', '33.3%'],
                 ['Unknown', '1', '16.7%'],

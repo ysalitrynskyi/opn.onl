@@ -25,7 +25,7 @@ make_root() {
     root="$WORK/$1"
     rm -rf "$root"
     mkdir -p "$root/features"
-    for page in "$root/index.html" "$root/features/index.html"; do
+    for page in "$root/index.html" "$root/app.html" "$root/features/index.html"; do
         cat > "$page" <<'HTML'
 <!doctype html>
 <html><head>
@@ -56,6 +56,7 @@ root="$(make_root optout)"
 HTML_ROOT="$root" GA_ID=G-ABC123 GA_CONSENT_MODE=opt-out sh "$ENTRYPOINT" true > /dev/null
 assert_no_placeholders "$root"
 assert_global "$root/index.html" GA_ID G-ABC123
+assert_global "$root/app.html" GA_ID G-ABC123
 assert_global "$root/features/index.html" GA_ID G-ABC123
 assert_global "$root/features/index.html" GA_CONSENT_MODE opt-out
 

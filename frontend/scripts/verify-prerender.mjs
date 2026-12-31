@@ -113,8 +113,23 @@ for (const route of routes) {
   if (canonicals.length !== 1 || canonicals[0] !== expected) {
     headFailures.push(`${route}: canonical ${JSON.stringify(canonicals)}, sitemap entry ${expected ?? '(none)'}`)
   }
+  // The picture a shared link shows has to be in the build.
+  const pictures = [...head.matchAll(/<meta\b[^>]*(?:og:image|twitter:image)"[^>]*\bcontent="([^"]*)"/g)].map((m) => m[1])
+  if (pictures.length !== 2 || pictures.some((url) => !existsSync(join(distDir, new URL(url).pathname)))) {
+    headFailures.push(`${route}: share pictures ${JSON.stringify(pictures)} missing or not in dist`)
+  }
   const faqPages = (html.match(/"@type":"FAQPage"/g) || []).length
   if (faqPages > 1) headFailures.push(`${route}: ${faqPages} FAQPage JSON-LD blocks`)
+}
+
+// Every address without a page of its own is served app.html. It must start the
+// app and must not claim to be the home page.
+const appPath = join(distDir, 'app.html')
+const app = existsSync(appPath) ? readFileSync(appPath, 'utf8') : ''
+if (!app.includes('<div id="root"></div>') || !/<script\b[^>]*type="module"/.test(app)) {
+  failures.push('app.html is missing or does not start the app')
+} else if (/rel="canonical"|ld\+json|data-prerendered/.test(app) || !app.includes('noindex')) {
+  headFailures.push("app.html: carries the home page's tags, or no noindex")
 }
 
 // robots.txt must point crawlers at the sitemap this build shipped, not at

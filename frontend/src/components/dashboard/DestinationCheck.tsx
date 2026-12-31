@@ -1,12 +1,12 @@
+import { CircleAlert, CircleCheck } from 'lucide-react';
+import { quietButton } from './controls';
 import type { DestinationStatus } from './linkFields';
-
-const buttonClass = 'inline-flex shrink-0 items-center justify-center rounded-lg border border-line2 bg-surface px-4 text-sm font-medium text-ink transition-colors hover:border-ink/30 disabled:opacity-70';
 
 export function DestinationCheckButton({
     pending,
     disabled,
     onClick,
-    className = 'py-2.5 w-full sm:w-auto',
+    className = 'w-full sm:w-auto',
 }: {
     pending: boolean;
     disabled: boolean;
@@ -19,7 +19,7 @@ export function DestinationCheckButton({
             onClick={onClick}
             disabled={disabled || pending}
             aria-busy={pending}
-            className={`${buttonClass} ${className}`}
+            className={`${quietButton} shrink-0 ${className}`}
         >
             Check destination
         </button>
@@ -28,8 +28,10 @@ export function DestinationCheckButton({
 
 export function DestinationStatus({ status }: { status: DestinationStatus | null }) {
     if (!status) return null;
+    const Icon = status.ok ? CircleCheck : CircleAlert;
     return (
-        <p role="status" className={`text-xs ${status.ok ? 'text-success' : 'text-danger'}`}>
+        <p role="status" className={`flex items-start gap-2 font-medium ${status.ok ? 'text-success' : 'text-danger'}`}>
+            <Icon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             {status.text}
         </p>
     );

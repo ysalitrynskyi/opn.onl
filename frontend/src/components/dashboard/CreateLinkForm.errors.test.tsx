@@ -45,8 +45,8 @@ describe('CreateLinkForm errors', () => {
             <CreateLinkForm appSettings={settings} initialUrl="" onCreated={vi.fn()} onError={onError} />,
         );
 
-        await user.type(screen.getByPlaceholderText('https://example.com/long-url'), 'https://iana.org/repeated');
-        await user.click(screen.getByRole('button', { name: 'Create' }));
+        await user.type(screen.getByLabelText('Destination URL'), 'https://iana.org/repeated');
+        await user.click(screen.getByRole('button', { name: 'Shorten' }));
 
         await waitFor(() => expect(onError).toHaveBeenCalledWith(SAME_URL));
         const [, init] = vi.mocked(global.fetch).mock.calls[0];
@@ -62,8 +62,8 @@ describe('CreateLinkForm errors', () => {
             <CreateLinkForm appSettings={settings} initialUrl="" onCreated={vi.fn()} onError={onError} />,
         );
 
-        await user.type(screen.getByPlaceholderText('https://example.com/long-url'), 'https://iana.org/blocked');
-        await user.click(screen.getByRole('button', { name: 'Create' }));
+        await user.type(screen.getByLabelText('Destination URL'), 'https://iana.org/blocked');
+        await user.click(screen.getByRole('button', { name: 'Shorten' }));
 
         await waitFor(() => expect(onError).toHaveBeenCalledWith('URL is blocked'));
     });

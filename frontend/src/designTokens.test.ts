@@ -94,10 +94,56 @@ describe('design token contrast (WCAG AA, 4.5:1 for body text)', () => {
         expect(contrast(WHITE, token(name))).toBeGreaterThanOrEqual(AA);
     });
 
+    it('text and buttons are readable on cobalt and on ink', () => {
+        const cobalt = token('600');
+        const ink = token('ink');
+        const sand = parseOklch(config.slice(config.indexOf('sand: {')), 'sand');
+        for (const ground of [cobalt, ink]) {
+            expect(contrast(WHITE, ground)).toBeGreaterThanOrEqual(AA);
+            expect(contrast(sand, ground)).toBeGreaterThanOrEqual(AA);
+        }
+        expect(contrast(ink, sand)).toBeGreaterThanOrEqual(AA);
+        expect(contrast(cobalt, WHITE)).toBeGreaterThanOrEqual(AA);
+    });
+
+    it('the edge of a field stands out from the page (3:1)', () => {
+        expect(contrast(token('faint'), WHITE)).toBeGreaterThanOrEqual(3);
+    });
+
     it('placeholder text is readable on the white field background', () => {
         const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
         const rule = css.match(/input::placeholder[^{]*\{([^}]*)\}/);
         expect(rule).not.toBeNull();
         expect(contrast(parseOklch(rule![1], 'placeholder'), WHITE)).toBeGreaterThanOrEqual(AA);
+    });
+});
+
+describe('keyboard focus', () => {
+    // Safari draws no shadow on a checkbox and Windows high contrast removes
+    // shadows, so a ring made of a shadow is no ring there.
+    it('is drawn with an outline', () => {
+        const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+        const rule = css.match(/\n\*:focus-visible \{([^}]*)\}/)![1];
+        expect(rule).toMatch(/outline: 2px solid/);
+        const onDark = css.match(/\.on-dark \*:focus-visible \{([^}]*)\}/)![1];
+        expect(onDark).toMatch(/outline: 3px solid/);
+    });
+});
+
+describe('screen variants', () => {
+    // One screen with a raw or combined query silently turns every `max-*`
+    // variant off, and what they hide on a phone shows again.
+    it('keeps the max-* variants working', async () => {
+        const { default: postcss } = await import('postcss');
+        const { default: tailwind } = await import('tailwindcss');
+        // @ts-expect-error The config is plain JavaScript without types.
+        const { default: config } = await import('../tailwind.config.js');
+        const css = await postcss([
+            tailwind({ ...config, content: [{ raw: 'max-sm:hidden low:static lg:absolute' }] }),
+        ]).process('@tailwind utilities', { from: undefined });
+        expect(css.css).toMatch(/max-sm\\:hidden/);
+        expect(css.css).toMatch(/max-height: 760px/);
+        // It is written before lg:, so it needs more weight to win on the same element.
+        expect(css.css).toMatch(/:root \.low\\:static/);
     });
 });

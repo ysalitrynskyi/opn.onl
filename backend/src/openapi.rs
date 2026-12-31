@@ -311,6 +311,7 @@ pub struct TooManyRequests(pub RateLimitResponse);
             links::BulkDeleteRequest,
             links::BulkUpdateRequest,
             links::LinksQuery,
+            links::LinkSort,
             links::LinkResponse,
             links::CreateLinkResponse,
             links::BulkCreateLinkResponse,

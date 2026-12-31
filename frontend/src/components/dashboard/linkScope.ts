@@ -4,13 +4,18 @@ export interface LinkListScope {
     orgId: number | null;
     folderId: number | null;
     tagId: number | null;
+    sort: LinkSort;
 }
+
+/** The orders the server can list links in. The first is what it does unasked. */
+export type LinkSort = 'created_desc' | 'created_asc' | 'clicks_desc' | 'clicks_asc';
 
 export const EMPTY_SCOPE: LinkListScope = {
     search: '',
     orgId: null,
     folderId: null,
     tagId: null,
+    sort: 'created_desc',
 };
 
 /** A folder or tag row the dashboard can list. `link_count` is 0 when the payload omitted it. */
@@ -59,7 +64,8 @@ export function sameScope(a: LinkListScope, b: LinkListScope): boolean {
     return a.search === b.search
         && a.orgId === b.orgId
         && a.folderId === b.folderId
-        && a.tagId === b.tagId;
+        && a.tagId === b.tagId
+        && a.sort === b.sort;
 }
 
 /** Personal links, with no folder or tag filter: the account-wide totals apply. */
@@ -78,6 +84,7 @@ export function linksQuery(scope: LinkListScope, limit: number, offset: number):
     if (scope.orgId != null) params.set('org_id', String(scope.orgId));
     if (scope.folderId != null) params.set('folder_id', String(scope.folderId));
     if (scope.tagId != null) params.set('tag_id', String(scope.tagId));
+    if (scope.sort !== EMPTY_SCOPE.sort) params.set('sort', scope.sort);
     return params.toString();
 }
 

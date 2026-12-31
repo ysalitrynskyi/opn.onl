@@ -1,3 +1,4 @@
+import { rowAction, findRowAction } from '../test/rowMenu';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '../test/test-utils';
 import Dashboard from './Dashboard';
@@ -74,7 +75,7 @@ function listRequestCount() {
         .length;
 }
 
-const createInput = () => screen.getByPlaceholderText('https://example.com/long-url');
+const createInput = () => screen.getByLabelText('Destination URL');
 const searchInput = () => screen.getByPlaceholderText(/search links/i);
 
 describe('Dashboard bulk import', () => {
@@ -103,7 +104,7 @@ describe('Dashboard bulk import', () => {
 
     async function openAndPaste(urls: string[]) {
         const rendered = render(<Dashboard />);
-        await rendered.user.click(await screen.findByRole('button', { name: /bulk import/i }));
+        await rendered.user.click(await screen.findByRole('button', { name: /^import( a list)?$/i }));
         const dialog = await screen.findByRole('dialog', { name: 'Bulk import URLs' });
         fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: urls.join('\n') } });
         return { ...rendered, dialog };
@@ -141,7 +142,7 @@ describe('Dashboard bulk import', () => {
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         expect(bulkRequests()).toEqual([pasted, failed]);
 
-        await user.click(screen.getByRole('button', { name: /bulk import/i }));
+        await user.click(screen.getByRole('button', { name: /^import( a list)?$/i }));
         expect(within(await screen.findByRole('dialog')).getByRole('textbox')).toHaveValue('');
     });
 
@@ -152,7 +153,7 @@ describe('Dashboard bulk import', () => {
         await user.click(within(dialog).getByRole('button', { name: /import all/i }));
 
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-        await user.click(screen.getByRole('button', { name: /bulk import/i }));
+        await user.click(screen.getByRole('button', { name: /^import( a list)?$/i }));
         expect(within(await screen.findByRole('dialog')).getByRole('textbox')).toHaveValue('');
     });
 
@@ -176,7 +177,7 @@ describe('Dashboard bulk import', () => {
 
         await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-        await user.click(screen.getByRole('button', { name: /bulk import/i }));
+        await user.click(screen.getByRole('button', { name: /^import( a list)?$/i }));
 
         const reopened = await screen.findByRole('dialog', { name: 'Bulk import URLs' });
         expect(within(reopened).getByRole('textbox')).toHaveValue(failed.join('\n'));
@@ -203,7 +204,7 @@ describe('Dashboard shortcuts and Escape with a modal open', () => {
 
     it('ignores n while the bulk-import modal is open, and works again once it is closed', async () => {
         const { user } = render(<Dashboard />);
-        await user.click(await screen.findByRole('button', { name: /bulk import/i }));
+        await user.click(await screen.findByRole('button', { name: /^import( a list)?$/i }));
         expect(await screen.findByRole('dialog', { name: 'Bulk import URLs' })).toBeInTheDocument();
 
         await user.keyboard('n');
@@ -218,7 +219,7 @@ describe('Dashboard shortcuts and Escape with a modal open', () => {
 
     it('ignores / while the edit modal is open, and works again once it is closed', async () => {
         const { user } = render(<Dashboard />);
-        await user.click(await screen.findByRole('button', { name: 'Edit link code1' }));
+        await user.click(await findRowAction('Edit link code1'));
         expect(await screen.findByRole('heading', { name: 'Edit link' })).toBeInTheDocument();
 
         await user.keyboard('/');
@@ -233,7 +234,7 @@ describe('Dashboard shortcuts and Escape with a modal open', () => {
 
     it('ignores n and / while the link preview is open', async () => {
         const { user } = render(<Dashboard />);
-        await user.click(await screen.findByRole('button', { name: 'Preview destination for code1' }));
+        await user.click(await findRowAction('Preview destination for code1'));
         expect(await screen.findByRole('dialog', { name: 'Link preview' })).toBeInTheDocument();
 
         await user.keyboard('n');
@@ -245,10 +246,10 @@ describe('Dashboard shortcuts and Escape with a modal open', () => {
 
     it('closes only the topmost modal on each Escape', async () => {
         const { user } = render(<Dashboard />);
-        await user.click(await screen.findByRole('button', { name: /bulk import/i }));
+        await user.click(await screen.findByRole('button', { name: /^import( a list)?$/i }));
         expect(await screen.findByRole('dialog', { name: 'Bulk import URLs' })).toBeInTheDocument();
         // The edit modal opens as well, the way a second dialog would on a real page.
-        await user.click(screen.getByRole('button', { name: 'Edit link code1' }));
+        await user.click(rowAction('Edit link code1'));
         expect(await screen.findByRole('heading', { name: 'Edit link' })).toBeInTheDocument();
 
         await user.keyboard('{Escape}');
@@ -267,13 +268,13 @@ describe('Dashboard shortcuts and Escape with a modal open', () => {
         const { user } = render(<Dashboard />);
         await user.type(await screen.findByPlaceholderText(/search links/i), 'code1');
 
-        await user.click(screen.getByRole('button', { name: /bulk import/i }));
+        await user.click(screen.getByRole('button', { name: /^import( a list)?$/i }));
         expect(await screen.findByRole('dialog', { name: 'Bulk import URLs' })).toBeInTheDocument();
         await user.keyboard('{Escape}');
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         expect(searchInput()).toHaveValue('code1');
 
-        await user.click(screen.getByRole('button', { name: 'Preview destination for code1' }));
+        await user.click(rowAction('Preview destination for code1'));
         expect(await screen.findByRole('dialog', { name: 'Link preview' })).toBeInTheDocument();
         await user.keyboard('{Escape}');
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

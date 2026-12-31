@@ -364,11 +364,14 @@ async fn a_transfer_overlapping_delete_does_not_purge_the_new_owners_org() {
         );
     }
     hold_links.rollback().await.expect("release links lock");
-    let transfer = transfer.await;
-    let delete = match delete_done {
-        Some(done) => done,
-        None => delete.await,
-    };
+    // Together: the delete may hold the row lock by now, and the transfer's
+    // audit entry waits for it. Awaited alone, the transfer never ends.
+    let (transfer, delete) = tokio::join!(transfer, async {
+        match delete_done {
+            Some(done) => done,
+            None => delete.await,
+        }
+    });
 
     assert_eq!(
         transfer.status_code(),

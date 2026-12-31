@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { API_URL, TEST_PASSWORD, api, uniqueEmail, verifyEmail } from './support/api';
+import { addressField, chooseRowAction, linkRows, shortenButton } from './support/dashboard';
 
 /**
  * The suite's one end-to-end journey, against the real backend and database:
@@ -55,8 +56,8 @@ test('a visitor signs up, is verified, signs in, shortens a link and sees its cl
     // mount. Waiting for that data (no timeout but the test's) rather than for
     // the first element keeps a slow first compile from failing an assertion.
     const linkListLoaded = () => apiResponse('GET', '/links');
-    const urlInput = page.getByPlaceholder('https://example.com/long-url');
-    const createButton = page.getByRole('button', { name: 'Create', exact: true });
+    const urlInput = addressField(page);
+    const createButton = shortenButton(page);
 
     let userId = 0;
     await test.step('sign up with the registration form', async () => {
@@ -97,7 +98,6 @@ test('a visitor signs up, is verified, signs in, shortens a link and sees its cl
 
     let token = '';
     await test.step('sign out, then sign back in, mistyping the password once', async () => {
-        await page.getByRole('button', { name: 'Account menu' }).click();
         await page.getByRole('button', { name: 'Log out' }).click();
         await expect(page).toHaveURL(/\/login$/);
 
@@ -138,9 +138,9 @@ test('a visitor signs up, is verified, signs in, shortens a link and sees its cl
 
         // The dashboard shows the short link on the frontend origin, with no clicks yet.
         const origin = new URL(page.url()).origin;
-        const shortLink = page.getByRole('link', { name: `${new URL(origin).host}/${link.code}`, exact: true });
+        const shortLink = linkRows(page).getByRole('link', { name: `${new URL(origin).host}/${link.code}`, exact: true });
         await expect(shortLink).toHaveAttribute('href', `${origin}/${link.code}`);
-        await expect(page.locator(`a[href="/analytics/${link.id}"]`)).toHaveText('0');
+        await expect(page.locator(`a[href="/analytics/${link.id}"]`)).toHaveText(/^0 clicks in 30 days, before: 0/);
         await expect(urlInput).toHaveValue('');
         await expect(page.getByText('No links yet')).toBeHidden();
     });
@@ -171,8 +171,8 @@ test('a visitor signs up, is verified, signs in, shortens a link and sees its cl
         const listed = linkListLoaded();
         await page.reload();
         expect((await listed).status()).toBe(200);
-        await expect(page.locator(`a[href="/analytics/${link.id}"]`)).toHaveText('1');
-        await expect(page.getByText(/^1 clicks?$/)).toBeVisible();
+        await expect(page.locator(`a[href="/analytics/${link.id}"]`)).toHaveText(/^1 click in 30 days, before: 0/);
+        await expect(page.getByText('1 click in all', { exact: true })).toBeVisible();
     });
 
     await test.step("the link's analytics page shows the click", async () => {
@@ -183,9 +183,7 @@ test('a visitor signs up, is verified, signs in, shortens a link and sees its cl
         expect((await statsLoaded).status()).toBe(200);
         await expect(page).toHaveURL(new RegExp(`/analytics/${link.id}$`));
         await expect(page.getByRole('heading', { level: 1 })).toContainText(link.code);
-        // StatCard: title span inside a header row, value in the card below it.
-        const totalClicks = page.getByText('Total Clicks', { exact: true }).locator('xpath=../..');
-        await expect(totalClicks).toHaveText(/^Total Clicks\s*1$/);
+        await expect(page.getByText('click in the last 30 days', { exact: true }).locator('..')).toHaveText('1click in the last 30 days');
     });
 
     await test.step('deleting the link retires the short URL', async () => {
@@ -212,7 +210,7 @@ test('a visitor signs up, is verified, signs in, shortens a link and sees its cl
             void dialog.accept();
         });
         const deleted = apiResponse('DELETE', `/links/${link.id}`);
-        await page.getByRole('button', { name: 'Delete link' }).click();
+        await chooseRowAction(linkRows(page), 'Delete link');
         expect((await deleted).status()).toBe(200);
         expect(dialogs).toEqual(['Are you sure you want to delete this link?']);
         await expect(page.getByText('No links yet')).toBeVisible();

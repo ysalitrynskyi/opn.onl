@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '../test/test-utils';
+import { API_BASE_URL, API_ENDPOINTS } from '../config/api';
 import Settings from './Settings';
 import { mockToken } from '../test/test-utils';
 import { formatDate } from '../utils';
@@ -279,7 +280,7 @@ describe('Settings Page', () => {
 
     describe('Passkeys Section', () => {
         it('displays passkeys section when enabled', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=security' });
             
             await waitFor(() => {
                 const passkeysSection = screen.queryByText(/passkeys/i);
@@ -288,7 +289,7 @@ describe('Settings Page', () => {
         });
 
         it('displays registered passkeys', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=security' });
             
             await waitFor(() => {
                 expect(screen.queryByText('MacBook Pro')).toBeDefined();
@@ -296,7 +297,7 @@ describe('Settings Page', () => {
         });
 
         it('has add passkey button', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=security' });
             
             await waitFor(() => {
                 const addButton = screen.queryByRole('button', { name: /add passkey/i });
@@ -337,7 +338,7 @@ describe('Settings Page', () => {
                 });
             }) as any;
 
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=security' });
             fireEvent.click(await screen.findByRole('button', { name: /add passkey/i }));
 
             await waitFor(() => {
@@ -350,7 +351,7 @@ describe('Settings Page', () => {
         });
 
         it('can delete passkey', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=security' });
             
             await waitFor(() => {
                 const deleteButton = screen.queryByRole('button', { name: /delete/i });
@@ -358,7 +359,7 @@ describe('Settings Page', () => {
         });
 
         it('can rename passkey', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=security' });
             
             await waitFor(() => {
                 const renameButton = screen.queryByRole('button', { name: /rename/i }) ||
@@ -369,7 +370,7 @@ describe('Settings Page', () => {
 
     describe('Security Section', () => {
         it('displays security section', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=security' });
             
             await waitFor(() => {
                 expect(screen.queryByText(/security/i)).toBeDefined();
@@ -377,7 +378,7 @@ describe('Settings Page', () => {
         });
 
         it('has change password option', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=security' });
             
             await waitFor(() => {
                 expect(screen.queryByText(/change password/i)).toBeDefined();
@@ -387,7 +388,7 @@ describe('Settings Page', () => {
 
     describe('Change Password', () => {
         it('shows password form when clicked', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=security' });
             
             await waitFor(async () => {
                 const changePasswordBtn = screen.queryByText(/change password/i);
@@ -398,7 +399,7 @@ describe('Settings Page', () => {
         });
 
         it('validates password length', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=security' });
             
             await waitFor(async () => {
                 const changePasswordBtn = screen.queryByText(/change password/i);
@@ -419,7 +420,7 @@ describe('Settings Page', () => {
         });
 
         it('validates password confirmation', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=security' });
             
             // Test that passwords must match
         });
@@ -427,7 +428,7 @@ describe('Settings Page', () => {
 
     describe('Data Export', () => {
         it('has export data option', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=data' });
             
             await waitFor(() => {
                 expect(screen.queryByText(/export/i)).toBeDefined();
@@ -435,7 +436,7 @@ describe('Settings Page', () => {
         });
 
         it('can export links as CSV', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=data' });
             
             await waitFor(async () => {
                 const exportBtn = screen.queryByText(/export.*csv/i) ||
@@ -449,7 +450,7 @@ describe('Settings Page', () => {
 
     describe('Delete Account', () => {
         it('shows delete account option when enabled', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=data' });
             
             await waitFor(() => {
                 const deleteSection = screen.queryByText(/danger zone|delete account/i);
@@ -457,7 +458,7 @@ describe('Settings Page', () => {
         });
 
         it('requires password confirmation to delete', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=data' });
             
             await waitFor(async () => {
                 const deleteBtn = screen.queryByText(/delete.*account/i);
@@ -471,7 +472,7 @@ describe('Settings Page', () => {
         });
 
         it('shows warning before deletion', async () => {
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=data' });
             
             await waitFor(async () => {
                 const deleteBtn = screen.queryByText(/delete.*account/i);
@@ -523,7 +524,7 @@ describe('Settings Page', () => {
             expect(await screen.findByRole('alert')).toHaveTextContent(/server error/i);
             expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
             expect(screen.queryByText('test@example.com')).not.toBeInTheDocument();
-            expect(screen.queryByText('Total Links')).not.toBeInTheDocument();
+            expect(screen.queryByText('Total links')).not.toBeInTheDocument();
         });
 
         it('says the session ended instead of a load failure when the stored session is rejected', async () => {
@@ -551,7 +552,7 @@ describe('Settings Page', () => {
 
             expect(await screen.findByRole('alert')).toHaveTextContent(/failed to load account settings/i);
             expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
-            expect(screen.queryByText('Total Links')).not.toBeInTheDocument();
+            expect(screen.queryByText('Total links')).not.toBeInTheDocument();
         });
 
         it('displays success messages', async () => {
@@ -624,8 +625,8 @@ describe('Settings Page', () => {
                 return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
             }) as any;
 
-            render(<Settings />);
-            const nameInput = await screen.findByPlaceholderText(/key name/i);
+            render(<Settings />, { route: '/settings?part=keys' });
+            const nameInput = await screen.findByLabelText(/key name/i);
             fireEvent.change(nameInput, { target: { value: 'First' } });
             fireEvent.click(screen.getByRole('button', { name: /create key/i }));
 
@@ -678,8 +679,8 @@ describe('Settings Page', () => {
                 return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
             }) as any;
 
-            render(<Settings />);
-            const nameInput = await screen.findByPlaceholderText(/key name/i);
+            render(<Settings />, { route: '/settings?part=keys' });
+            const nameInput = await screen.findByLabelText(/key name/i);
             fireEvent.change(nameInput, { target: { value: 'First' } });
             fireEvent.click(screen.getByRole('button', { name: /create key/i }));
 
@@ -694,7 +695,7 @@ describe('Settings Page', () => {
             mockWithKeys();
             vi.spyOn(window, 'confirm').mockReturnValue(false);
 
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=keys' });
             fireEvent.click(await screen.findByRole('button', { name: /revoke laptop/i }));
 
             expect(global.fetch).not.toHaveBeenCalledWith(
@@ -737,8 +738,8 @@ describe('Settings Page', () => {
                 return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
             }) as any;
 
-            render(<Settings />);
-            const nameInput = await screen.findByPlaceholderText(/key name/i);
+            render(<Settings />, { route: '/settings?part=keys' });
+            const nameInput = await screen.findByLabelText(/key name/i);
             expect(screen.getByRole('option', { name: 'Full access' })).toHaveValue('full');
             expect(screen.getByRole('option', { name: 'Read-only' })).toHaveValue('read_only');
             expect(screen.getByRole('option', { name: 'Never' })).toHaveValue('never');
@@ -756,7 +757,7 @@ describe('Settings Page', () => {
             await waitFor(() => expect(screen.getByLabelText('Access')).toHaveValue('full'));
             expect(screen.getByLabelText('Expires')).toHaveValue('never');
 
-            fireEvent.change(screen.getByPlaceholderText(/key name/i), { target: { value: 'Laptop' } });
+            fireEvent.change(screen.getByLabelText(/key name/i), { target: { value: 'Laptop' } });
             fireEvent.click(screen.getByRole('button', { name: /create key/i }));
 
             await waitFor(() => expect(posts).toHaveLength(2));
@@ -815,7 +816,7 @@ describe('Settings Page', () => {
                 return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
             }) as any;
 
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=keys' });
             const reader = (await screen.findByRole('button', { name: /revoke reader/i })).closest('li');
             const old = screen.getByRole('button', { name: /revoke old/i }).closest('li');
             const forever = screen.getByRole('button', { name: /revoke forever/i }).closest('li');
@@ -827,6 +828,59 @@ describe('Settings Page', () => {
             expect(within(old as HTMLElement).getByText('Expired')).toHaveClass('text-danger');
             expect(forever).toHaveTextContent('Full access');
             expect(forever).toHaveTextContent('Never expires');
+        });
+    });
+
+    describe('Parts', () => {
+        const everything = { ...mockAppSettings, api_keys_enabled: true, link_in_bio_enabled: true };
+        const withSettings = (settings: object) => {
+            const baseFetch = global.fetch as any;
+            global.fetch = vi.fn((url: string) => {
+                if (url.includes('/auth/settings')) return Promise.resolve({ ok: true, json: () => Promise.resolve(settings) });
+                if (url.includes('/auth/api-keys')) return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+                return baseFetch(url);
+            }) as any;
+        };
+
+        it('shows one part at a time and keeps it in the address', async () => {
+            withSettings(everything);
+            const { user } = render(<Settings />, { route: '/settings' });
+
+            const nav = await screen.findByRole('navigation', { name: 'Settings' });
+            expect(within(nav).getAllByRole('link').map(link => link.textContent))
+                .toEqual(['Account', 'Sign-in', 'API keys', 'Profile page', 'Your data']);
+            expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Account');
+
+            await user.click(within(nav).getByRole('link', { name: 'Your data' }));
+            expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Your data');
+            expect(window.location.search).toBe('?part=data');
+            expect(within(nav).getByRole('link', { current: 'page' })).toHaveTextContent('Your data');
+        });
+
+        it('opens the first part for one the instance has switched off', async () => {
+            withSettings({ ...everything, api_keys_enabled: false });
+            render(<Settings />, { route: '/settings?part=keys' });
+
+            expect(await screen.findByRole('heading', { level: 2 })).toHaveTextContent('Account');
+            expect(screen.queryByRole('link', { name: 'API keys' })).not.toBeInTheDocument();
+        });
+
+        it('keeps what was typed when another part is opened and left again', async () => {
+            withSettings(everything);
+            const { user } = render(<Settings />, { route: '/settings?part=keys' });
+
+            await user.type(await screen.findByLabelText('Key name'), 'Laptop');
+            await user.click(screen.getByRole('link', { name: 'Account' }));
+            await user.click(screen.getByRole('link', { name: 'API keys' }));
+            expect(screen.getByLabelText('Key name')).toHaveValue('Laptop');
+        });
+
+        it('gives examples that call this instance', async () => {
+            withSettings(everything);
+            render(<Settings />, { route: '/settings?part=keys' });
+
+            expect(await screen.findByText(/^curl/)).toHaveTextContent(`curl -X POST ${API_ENDPOINTS.links} `);
+            expect(screen.getByText(/mcpServers/)).toHaveTextContent(`"OPN_BASE_URL": "${API_BASE_URL}"`);
         });
     });
 
@@ -848,10 +902,10 @@ describe('Settings Page', () => {
                 return baseFetch(url);
             }) as any;
 
-            render(<Settings />);
+            render(<Settings />, { route: '/settings?part=page' });
 
-            expect(await screen.findByText('links.example.org/@')).toBeInTheDocument();
-            expect(screen.queryByText('opn.onl/@')).not.toBeInTheDocument();
+            expect(await screen.findByText('Your page: links.example.org/@yourname')).toBeInTheDocument();
+            expect(screen.queryByText(/ opn\.onl\/@/)).not.toBeInTheDocument();
         });
     });
 });

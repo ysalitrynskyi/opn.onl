@@ -20,7 +20,7 @@ A privacy-focused, open-source URL shortener built with Rust and React. Self-hos
 - **Smart Conditional Routing** - Optionally route one short link to different destinations by device, OS, country or language, with weighted A/B splits
 - **Link-in-Bio** - Privacy-first public profile page (`/@username`) aggregating your links — public only when you opt in: each user claims a username and enables their own page
 - **API & MCP Server** - Personal API keys + an [official MCP server](#mcp-server) so AI assistants (Claude, etc.) can manage links — against opn.onl or your own self-hosted instance
-- **Branded QR Codes** - Generate a QR for any link, with optional brand colour, centre logo and PNG/SVG export
+- **Branded QR Codes** - Generate a QR for any link, with optional brand colour, the opn.onl logo in the centre and PNG/SVG export
 
 ### Organization & Management
 - **Organizations** - Team workspaces with role-based access (owner, admin, editor, viewer; see [Organizations](#organizations)). A team's links open on the dashboard
@@ -157,7 +157,7 @@ docker-compose logs -f
 
 ```bash
 curl https://api.opn.onl/health
-# {"status":"healthy","version":"1.9.0","database":"connected","redis":"connected",...}
+# {"status":"healthy","version":"1.10.0","database":"connected","redis":"connected",...}
 ```
 
 `status` is `healthy`, `degraded` or `unhealthy`. Only the database can fail the check (503, `unhealthy`).
@@ -172,7 +172,7 @@ Docker images are automatically built by GitHub Actions on every push to `releas
 2. Choose the appropriate file for your architecture:
    - `docker-compose.portainer.amd64.yml` - Intel/AMD servers
    - `docker-compose.portainer.arm64.yml` - ARM servers (Raspberry Pi, Apple Silicon, etc.)
-3. Add environment variables (rolling `:latest`, or pin a release tag such as `:1.9.0`):
+3. Add environment variables (rolling `:latest`, or pin a release tag such as `:1.10.0`):
    ```
    BACKEND_IMAGE=ghcr.io/ysalitrynskyi/opn-backend:latest
    FRONTEND_IMAGE=ghcr.io/ysalitrynskyi/opn-frontend:latest
@@ -356,7 +356,7 @@ Authenticate any request with `Authorization: Bearer <token>` — either a **JWT
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/links` | List your links, or with `?org_id=` every link of that organization (members only). Pinned links first, then newest first. Filters: `folder_id`, `tag_id`, `search`. Pages with `limit` (default and maximum 1000) and `offset`; the body is a JSON array and the `X-Total-Count` response header carries how many links match, ignoring `limit`/`offset` |
+| GET | `/links` | List your links, or with `?org_id=` every link of that organization (members only). Pinned links first, then in the order of `sort`: `created_desc` (default), `created_asc`, `clicks_desc` or `clicks_asc`. Filters: `folder_id`, `tag_id`, `search`. Pages with `limit` (default and maximum 1000) and `offset`; the body is a JSON array and the `X-Total-Count` response header carries how many links match, ignoring `limit`/`offset` |
 | POST | `/links` | Create new link (`custom_alias` sets the code). Needs a sign-in token or API key: without an `Authorization` header the answer is a 401, unless `ALLOW_ANONYMOUS_LINKS` is on, which creates an anonymous link; a header that does not authenticate (expired, revoked or unknown token) is a 401 either way |
 | GET | `/links/{id}` | Get one link, in the same shape as an item of `GET /links`. Organization links: any current member. A missing, deleted or someone else's link is a `403` |
 | PUT | `/links/{id}` | Update link. The short code cannot be changed. Only the fields you send change; `null` counts as not sent, so clear a field with its flag: `remove_expiration`, `remove_starts_at`, `remove_max_clicks`, `remove_password`, `remove_folder`. An empty `title` or `notes` clears it. A burn-after-reading link always has a click cap (1 unless you set another): turning burn off removes the cap it implied, and `remove_max_clicks` on a burn link turns burn off |
@@ -365,6 +365,7 @@ Authenticate any request with `Authorization: Bearer <token>` — either a **JWT
 | GET | `/links/{id}/qr` | Get QR code image. Optional query: `color` (hex), `bg` (hex), `logo` (`true`), `format` (`png`\|`svg`), `size` (256–1024) |
 | GET / PUT | `/links/{id}/rules` | List or replace smart-routing rules (requires `ENABLE_CONDITIONAL_ROUTING`) |
 | GET | `/links/{id}/stats` | Get link analytics |
+| GET | `/links/sparklines` | Daily clicks of the links in `?ids=1,2,3`, with `last_30_days` and `previous_30_days` for each. Links you may not read are left out |
 | POST | `/links/bulk` | Create multiple links |
 | POST | `/links/bulk/delete` | Delete multiple links |
 | POST | `/links/bulk/update` | Update multiple links: `folder_id` or `remove_folder`, `expires_at` or `remove_expiration`. Links you may not edit are skipped, and so are links whose new `expires_at` would not be after their own `starts_at` |
@@ -459,7 +460,7 @@ up pointing at someone else's page.
 | POST | `/admin/users/{id}/make-admin` | Promote to admin |
 | POST | `/admin/users/{id}/remove-admin` | Demote from admin |
 | POST | `/admin/users/{id}/verify-email` | Force-verify a user's email |
-| GET | `/admin/links` | List every link across all users — paginated, searchable (code/URL/title/owner email), filter by user, deleted status, or `suspicious=true` (dangerous file type / raw-IP host); each row carries a `suspicious` flag + reason |
+| GET | `/admin/links` | List every link across all users — paginated, searchable (code/URL/title/owner email), filter by user, deleted status, or `suspicious=true` (dangerous file type, raw-IP host, or a host reserved for tests and examples); each row carries a `suspicious` flag + reason |
 | DELETE | `/admin/links/{id}` | Soft delete any link (takedown; stops redirecting immediately) |
 | POST | `/admin/links/{id}/restore` | Restore a deleted link |
 | POST | `/admin/links/bulk/delete` | Soft delete many links at once (body: `{"ids":[…]}`) |

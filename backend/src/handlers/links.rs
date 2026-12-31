@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use rand::distributions::Alphanumeric;
 use rand::{Rng, thread_rng};
 use sea_orm::sea_query::extension::postgres::PgExpr;
-use sea_orm::sea_query::{Alias, Expr};
+use sea_orm::sea_query::{Alias, Expr, Func};
 use sea_orm::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -1138,6 +1138,20 @@ pub struct LinksQuery {
     /// `true` so an older personal link is not pushed off the first page by
     /// newer links that are not on the page.
     pub bio_visible: Option<bool>,
+    /// Order of the list; pinned links lead in every order. Newest first when
+    /// omitted.
+    pub sort: Option<LinkSort>,
+}
+
+/// The orders `GET /links` can answer in.
+#[derive(Clone, Copy, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkSort {
+    #[default]
+    CreatedDesc,
+    CreatedAsc,
+    ClicksDesc,
+    ClicksAsc,
 }
 
 /// Paging of the folder and tag link lists, the same as `GET /links`.
@@ -4573,10 +4587,11 @@ fn tag_name_matches(user_id: i32, pattern: &str) -> sea_orm::sea_query::SimpleEx
     responses(
         (
             status = 200,
-            description = "The caller's non-deleted links, or every non-deleted link of the organization given by `org_id` when the caller is a member. Pinned links first, then newest first (limit defaults to 1000, maximum 1000). `search` is a case-insensitive substring match on URL, code, title, notes and the name of a tag in the link's scope. `bio_visible` keeps only links that are or are not on a bio page",
+            description = "The caller's non-deleted links, or every non-deleted link of the organization given by `org_id` when the caller is a member. Pinned links first, then in the order given by `sort`, newest first by default (limit defaults to 1000, maximum 1000). `search` is a case-insensitive substring match on URL, code, title, notes and the name of a tag in the link's scope. `bio_visible` keeps only links that are or are not on a bio page",
             body = Vec<LinkResponse>,
             headers(("X-Total-Count" = u64, description = "How many links match the filters, ignoring `limit` and `offset`"))
         ),
+        (status = 400, description = "A query parameter has an unknown value"),
         (status = 401, description = "Unauthorized"),
         (status = 500, description = "The links could not be read"),
     ),
@@ -4646,13 +4661,19 @@ pub async fn get_user_links(
         Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
     };
 
-    // Pinned links lead, then newest first. `id` breaks ties: a bulk create
-    // stamps many rows with the same instant, and without it the database may
-    // order them differently for each page, so paging repeats and skips rows.
+    // Pinned links lead, then the order asked for. `id` breaks ties: a bulk
+    // create stamps many rows with the same instant, and without it the database
+    // may order them differently for each page, so paging repeats and skips rows.
+    let (column, order) = match query.sort.unwrap_or_default() {
+        LinkSort::CreatedDesc => (links::Column::CreatedAt, Order::Desc),
+        LinkSort::CreatedAsc => (links::Column::CreatedAt, Order::Asc),
+        LinkSort::ClicksDesc => (links::Column::ClickCount, Order::Desc),
+        LinkSort::ClicksAsc => (links::Column::ClickCount, Order::Asc),
+    };
     let link_query = link_query
         .order_by_desc(links::Column::IsPinned)
-        .order_by_desc(links::Column::CreatedAt)
-        .order_by_desc(links::Column::Id);
+        .order_by(column, order.clone())
+        .order_by(links::Column::Id, order);
     let link_query = page_links(link_query, query.limit, query.offset);
 
     // A failed read is a 500: an empty 200 would show the dashboard's "no links
@@ -6781,6 +6802,8 @@ pub async fn build_utm_url(Json(payload): Json<BuildUtmRequest>) -> impl IntoRes
 
 /// Days a sparkline covers: today and the six UTC calendar days before it.
 const SPARKLINE_DAYS: i64 = 7;
+/// Days in each of the two periods a link's clicks are compared over.
+const COMPARED_DAYS: i64 = 30;
 /// Most ids one sparkline request may carry. The dashboard sends 80 at a time.
 const MAX_SPARKLINE_IDS: usize = 500;
 
@@ -6792,6 +6815,10 @@ pub struct SparklineData {
     /// `MM/DD` (UTC) of each day in `data`.
     pub labels: Vec<String>,
     pub total: i64,
+    /// Clicks in the last 30 UTC calendar days, today included.
+    pub last_30_days: i64,
+    /// Clicks in the 30 UTC calendar days before those.
+    pub previous_30_days: i64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -6823,7 +6850,42 @@ fn sparkline_series(
     series
 }
 
-/// Get sparkline data (last 7 UTC days) for multiple links
+/// Clicks of each link in the last [`COMPARED_DAYS`] and in as many days before,
+/// as `(recent, previous)`. A link without a click in either is left out. The
+/// ids must already be ones the caller may read.
+async fn compared_clicks(
+    db: &DatabaseConnection,
+    link_ids: Vec<i32>,
+    today: chrono::NaiveDate,
+) -> Result<HashMap<i32, (i64, i64)>, sea_orm::DbErr> {
+    let recent_start =
+        (today - chrono::Duration::days(COMPARED_DAYS - 1)).and_time(chrono::NaiveTime::MIN);
+    let previous_start = recent_start - chrono::Duration::days(COMPARED_DAYS);
+    // `count` skips NULL, which is what the CASE gives a click outside the period.
+    let recent = Func::count(Expr::case(
+        click_events::Column::CreatedAt.gte(recent_start),
+        1,
+    ));
+
+    let rows: Vec<(i32, i64, i64)> = click_events::Entity::find()
+        .select_only()
+        .column(click_events::Column::LinkId)
+        .column_as(Expr::expr(recent), "recent")
+        .column_as(Expr::cust("COUNT(*)"), "both")
+        .filter(click_events::Column::LinkId.is_in(link_ids))
+        .filter(click_events::Column::CreatedAt.gte(previous_start))
+        .group_by(click_events::Column::LinkId)
+        .into_tuple()
+        .all(db)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, recent, both)| (id, (recent, both - recent)))
+        .collect())
+}
+
+/// Get click counts for multiple links: per day for the last 7 UTC days, and in
+/// total for the last 30 days and the 30 before
 #[utoipa::path(
     get,
     path = "/links/sparklines",
@@ -6880,7 +6942,8 @@ pub async fn get_sparklines(
 
     // `created_at` is a naive UTC timestamp, so casting it to `date` buckets by
     // UTC calendar day whatever the session time zone.
-    let days = sparkline_days(chrono::Utc::now().date_naive());
+    let today = chrono::Utc::now().date_naive();
+    let days = sparkline_days(today);
     let window_start = days[0].and_time(chrono::NaiveTime::MIN);
     let click_day = Expr::col((click_events::Entity, click_events::Column::CreatedAt))
         .cast_as(Alias::new("date"));
@@ -6920,6 +6983,13 @@ pub async fn get_sparklines(
     };
 
     let mut series = sparkline_series(&days, rows);
+    let compared = match compared_clicks(&state.db, series.keys().copied().collect(), today).await {
+        Ok(compared) => compared,
+        Err(error) => {
+            tracing::error!("Failed to load compared clicks: {}", error);
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error");
+        }
+    };
     let labels: Vec<String> = days.iter().map(|d| d.format("%m/%d").to_string()).collect();
 
     // Answer in the order asked, which is also what the client batches by.
@@ -6928,11 +6998,15 @@ pub async fn get_sparklines(
         .filter_map(|link_id| {
             let data = series.remove(&link_id)?;
             let total = data.iter().sum();
+            let (last_30_days, previous_30_days) =
+                compared.get(&link_id).copied().unwrap_or_default();
             Some(SparklineData {
                 link_id,
                 data,
                 labels: labels.clone(),
                 total,
+                last_30_days,
+                previous_30_days,
             })
         })
         .collect();

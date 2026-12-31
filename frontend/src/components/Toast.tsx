@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Check, X, AlertCircle, Info } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Check, Info, X } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'info' | 'warning';
 
 const MAX_TOASTS = 5;
+
+const ICONS = { success: Check, error: AlertCircle, warning: AlertTriangle, info: Info };
+
+// White text needs a fill dark enough for 4.5:1. The state tokens all clear it.
+const FILLS = { success: 'bg-success', error: 'bg-danger', warning: 'bg-warning', info: 'bg-primary-600' };
 
 interface ToastProps {
     id: number;
@@ -14,46 +18,26 @@ interface ToastProps {
     onClose: (id: number) => void;
 }
 
-export function Toast({ id, message, type = 'success', duration = 3000, onClose }: ToastProps) {
+export function Toast({ id, message, type = 'success', duration, onClose }: ToastProps) {
     useEffect(() => {
-        const timer = setTimeout(() => onClose(id), duration);
+        const timer = setTimeout(() => onClose(id), duration ?? (type === 'error' ? 8000 : 3000));
         return () => clearTimeout(timer);
-    }, [duration, onClose, id]);
+    }, [duration, type, onClose, id]);
 
-    const icons = {
-        success: <Check className="h-5 w-5" />,
-        error: <X className="h-5 w-5" />,
-        warning: <AlertCircle className="h-5 w-5" />,
-        info: <Info className="h-5 w-5" />,
-    };
-
-    // White text needs a fill dark enough for 4.5:1; the 500 shades these
-    // toasts used were 2.2-3.8:1. The state tokens all clear it.
-    const styles = {
-        success: 'bg-success text-white',
-        error: 'bg-danger text-white',
-        warning: 'bg-warning text-white',
-        info: 'bg-primary-600 text-white',
-    };
-
+    const Icon = ICONS[type];
     return (
-        <motion.div
-            initial={{ opacity: 0, y: 50, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.9 }}
-            className={`flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg ${styles[type]}`}
-            // Positioned by ToastContainer; `fixed` here pins every toast to the same corner.
-        >
-            {icons[type]}
-            <span className="font-medium">{message}</span>
-            <button 
-                onClick={() => onClose(id)} 
-                className="ml-2 hover:opacity-80 transition-opacity"
+        <div className={`pointer-events-auto flex w-full items-start gap-3 rounded-2xl py-1 pl-4 pr-1 text-white shadow-lift sm:w-auto sm:max-w-md ${FILLS[type]}`}>
+            <Icon className="mt-3 h-5 w-5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 py-2.5 font-semibold leading-snug [overflow-wrap:anywhere]">{message}</span>
+            <button
+                type="button"
+                onClick={() => onClose(id)}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white/15"
                 aria-label="Close notification"
             >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" aria-hidden="true" />
             </button>
-        </motion.div>
+        </div>
     );
 }
 
@@ -82,23 +66,14 @@ export function ToastContainer() {
         setToasts(prev => prev.filter(t => t.id !== id));
     }, []);
 
+    // Always on the page, so that screen readers hear what is added. One column:
+    // a message that needs two lines pushes the others up instead of covering them.
     return (
-        <AnimatePresence>
-            {toasts.map((toast, index) => (
-                <motion.div
-                    key={toast.id}
-                    style={{ bottom: `${(index * 70) + 16}px` }}
-                    className="fixed right-4 z-50"
-                >
-                    <Toast
-                        id={toast.id}
-                        message={toast.message}
-                        type={toast.type}
-                        onClose={removeToast}
-                    />
-                </motion.div>
+        <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 z-[70] flex flex-col-reverse items-end gap-2">
+            {toasts.map((toast) => (
+                <Toast key={toast.id} id={toast.id} message={toast.message} type={toast.type} onClose={removeToast} />
             ))}
-        </AnimatePresence>
+        </div>
     );
 }
 
@@ -111,6 +86,3 @@ export function toast(message: string, type: ToastType = 'success') {
 }
 
 export default Toast;
-
-
-

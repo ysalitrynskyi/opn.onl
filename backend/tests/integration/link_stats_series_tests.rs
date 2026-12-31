@@ -8,7 +8,9 @@ use chrono::{Duration, NaiveDate, Utc};
 use common::{mark_email_verified, spawn_real_app, unique_code, unique_email};
 use opn_onl_backend::entity::{click_events, links};
 use opn_onl_backend::utils::rate_limiter::{RateLimitConfig, RateLimiter, RateLimiters};
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, ConnectionTrait, DatabaseConnection};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::Set, ConnectionTrait, DatabaseConnection, EntityTrait,
+};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -129,7 +131,7 @@ async fn link_stats_keeps_days_without_clicks_as_zero() {
     assert_consecutive(&days);
     assert_eq!(
         days.first().map(|(d, _)| *d),
-        Some(utc_day(7)),
+        Some(utc_day(6)),
         "the series opens on the day the window opens: {days:?}"
     );
     assert_eq!(
@@ -137,7 +139,7 @@ async fn link_stats_keeps_days_without_clicks_as_zero() {
         Some(utc_day(0)),
         "and runs through today: {days:?}"
     );
-    assert_eq!(days.len(), 8, "{days:?}");
+    assert_eq!(days.len(), 7, "{days:?}");
     assert_eq!(count_on(&days, utc_day(5)), Some(1), "{days:?}");
     assert_eq!(count_on(&days, utc_day(4)), Some(0), "{days:?}");
     assert_eq!(count_on(&days, utc_day(1)), Some(0), "{days:?}");
@@ -161,7 +163,7 @@ async fn link_stats_without_clicks_is_all_zero_days() {
     let days = series(&body);
 
     assert_consecutive(&days);
-    assert_eq!(days.len(), 4, "{days:?}");
+    assert_eq!(days.len(), 3, "{days:?}");
     assert!(days.iter().all(|(_, count)| *count == 0), "{days:?}");
     assert_eq!(body["total_clicks"], 0);
 }
@@ -318,11 +320,69 @@ async fn dashboard_clicks_by_day_keeps_days_without_clicks_as_zero() {
     let days = series(&res.json());
 
     assert_consecutive(&days);
-    assert_eq!(days.len(), 31, "{days:?}");
-    assert_eq!(days.first().map(|(d, _)| *d), Some(utc_day(30)));
+    assert_eq!(days.len(), 30, "{days:?}");
+    assert_eq!(days.first().map(|(d, _)| *d), Some(utc_day(29)));
     assert_eq!(days.last().map(|(d, _)| *d), Some(utc_day(0)));
     assert_eq!(count_on(&days, utc_day(20)), Some(1), "{days:?}");
     assert_eq!(count_on(&days, utc_day(2)), Some(2), "{days:?}");
     assert_eq!(count_on(&days, utc_day(10)), Some(0), "{days:?}");
     assert_eq!(days.iter().map(|(_, count)| count).sum::<i64>(), 3);
+}
+
+/// One period, one number: the dashboard row, the link's own statistics and
+/// the overview count the same whole UTC days. The statistics used to count
+/// back from the hour of the request, so they took in part of a 31st day.
+#[tokio::test]
+async fn every_page_counts_the_same_thirty_days() {
+    let (server, db) = spawn_real_app().await;
+    let (token, user_id) = register_verified(&server, &db).await;
+
+    // A second round only when midnight passes in between.
+    for _ in 0..3 {
+        let today = Utc::now().date_naive();
+        let link_id = insert_link(&db, user_id).await;
+        let first = (today - Duration::days(29)).and_time(chrono::NaiveTime::MIN);
+        // The first second of the window, and the last one before it.
+        for moment in [first, first - Duration::seconds(1)] {
+            click_events::ActiveModel {
+                link_id: Set(link_id),
+                created_at: Set(moment),
+                ..Default::default()
+            }
+            .insert(&db)
+            .await
+            .expect("insert click event");
+        }
+
+        let stats = link_stats(&server, &token, link_id, 30).await;
+        let too_far = link_stats(&server, &token, link_id, 184).await;
+        let row: Value = server
+            .get("/links/sparklines")
+            .authorization_bearer(&token)
+            .add_query_param("ids", link_id)
+            .await
+            .json();
+        let overview: Value = server
+            .get("/analytics/dashboard")
+            .authorization_bearer(&token)
+            .await
+            .json();
+        links::Entity::delete_by_id(link_id)
+            .exec(&db)
+            .await
+            .expect("remove the link of this round");
+        if Utc::now().date_naive() != today {
+            continue;
+        }
+
+        assert_eq!(stats["total_clicks"], 1, "{stats}");
+        assert_eq!(stats["previous_clicks"], 1, "{stats}");
+        assert!(too_far["previous_clicks"].is_null(), "{too_far}");
+        let row = &row["sparklines"][0];
+        assert_eq!(row["last_30_days"], 1, "{row}");
+        assert_eq!(row["previous_30_days"], 1, "{row}");
+        assert_eq!(overview["clicks_this_month"], 1, "{overview}");
+        return;
+    }
+    panic!("midnight passed three times in a row");
 }

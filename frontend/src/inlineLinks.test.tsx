@@ -27,7 +27,8 @@ function inlineLinksWithoutUnderline(): string[] {
             if (rest.length < 3) return false;
             // index.css underlines every .prose a.
             if (a.closest('.prose')) return false;
-            return !/(^|\s)underline(\s|$)/.test(a.getAttribute('class') ?? '');
+            // .text-link carries its own underline.
+            return !/(^|\s)(underline|text-link)(\s|$)/.test(a.getAttribute('class') ?? '');
         })
         .map((a) => (a.textContent ?? '').trim());
 }
@@ -76,7 +77,7 @@ describe('links in running text are underlined', () => {
             return json([]);
         });
 
-        renderAt('/settings');
+        renderAt('/settings?part=keys');
         await screen.findByRole('link', { name: 'opn.onl MCP server' }, LAZY);
         expect(inlineLinksWithoutUnderline()).toEqual([]);
     });
@@ -98,7 +99,7 @@ describe('links in running text are underlined', () => {
         });
 
         renderAt('/dashboard');
-        await screen.findByRole('button', { name: 'Delete link abc123' }, LAZY);
+        await screen.findByRole('link', { name: /analytics for abc123/ }, LAZY);
         expect(inlineLinksWithoutUnderline()).toEqual([]);
     });
 });

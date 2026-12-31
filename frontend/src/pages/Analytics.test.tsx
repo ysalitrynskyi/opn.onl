@@ -142,12 +142,8 @@ describe('Analytics Page', () => {
     describe('Charts', () => {
         it('renders clicks over time chart', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                // Check for chart container or recharts elements
-                const chart = document.querySelector('.recharts-wrapper') || 
-                             document.querySelector('[class*="chart"]');
-            });
+
+            expect(await screen.findByRole('img', { name: /^Clicks per day/ })).toBeInTheDocument();
         });
 
         it('labels a UTC date-only bucket as that calendar day, not the previous local date', () => {
@@ -156,20 +152,21 @@ describe('Analytics Page', () => {
         });
     });
 
-    describe('This Week', () => {
+    describe('Last 7 days', () => {
         afterEach(() => {
             vi.useRealTimers();
         });
 
-        it('includes a UTC day from seven days ago even when it is afternoon', () => {
+        it('covers seven UTC days, today included, whatever the time of day', () => {
             const now = new Date('2026-09-17T18:00:00.000Z');
             expect(sumClicksInUtcWindow([
-                { date: '2026-09-10', count: 5 },
+                { date: '2026-09-10', count: 100 },
+                { date: '2026-09-11', count: 5 },
                 { date: '2026-09-17', count: 10 },
             ], 7, now)).toBe(15);
         });
 
-        it('shows the UTC-week total on the This Week card', async () => {
+        it('shows the UTC-week total beside Last 7 days', async () => {
             vi.useFakeTimers({ toFake: ['Date'] });
             vi.setSystemTime(new Date('2026-09-17T18:00:00.000Z'));
 
@@ -180,7 +177,8 @@ describe('Analytics Page', () => {
                     ...mockLinkStats,
                     total_clicks: 99,
                     clicks_by_day: [
-                        { date: '2026-09-10', count: 5 },
+                        { date: '2026-09-10', count: 100 },
+                        { date: '2026-09-11', count: 5 },
                         { date: '2026-09-17', count: 10 },
                     ],
                 }),
@@ -189,11 +187,9 @@ describe('Analytics Page', () => {
             render(<Analytics />);
 
             await waitFor(() => {
-                expect(screen.getByText('This Week')).toBeInTheDocument();
+                expect(screen.getByText('Last 7 days', { selector: 'dt' })).toBeInTheDocument();
             });
-            const card = screen.getByText('This Week').closest('.bg-surface');
-            expect(card).not.toBeNull();
-            expect(within(card as HTMLElement).getByText('15')).toBeInTheDocument();
+            expect(screen.getByText('Last 7 days', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^15$/);
         });
     });
 
@@ -522,10 +518,9 @@ describe('Analytics Page', () => {
             });
         }
 
-        function card(title: string): HTMLElement {
-            const found = screen.getByText(title).closest('.bg-surface');
-            expect(found).not.toBeNull();
-            return found as HTMLElement;
+        /** The row of the facts list with this name. */
+        function fact(name: string): HTMLElement {
+            return screen.getByText(name, { selector: 'dt' }).parentElement as HTMLElement;
         }
 
         it('says the figures cover only the most recent clicks, and how many clicks there are in all', async () => {
@@ -542,20 +537,20 @@ describe('Analytics Page', () => {
             render(<Analytics />);
 
             await screen.findByRole('status');
-            expect(within(card('Total Clicks')).getByText('412,345')).toBeInTheDocument();
-            expect(within(card('Total Clicks')).getByText('All clicks in this period')).toBeInTheDocument();
-            expect(within(card('Unique Visitors')).getByText('9,000')).toBeInTheDocument();
-            expect(within(card('Unique Visitors')).getByText('Most recent 50,000')).toBeInTheDocument();
+            expect(screen.getByText('clicks in the last 30 days').parentElement).toHaveTextContent('412,345');
+            expect(screen.getByRole('status')).toHaveTextContent('the big number counts every one');
+            expect(fact('Unique visitors')).toHaveTextContent('9,000');
+            expect(fact('Unique visitors')).toHaveTextContent('Among the most recent 50,000 clicks');
         });
 
-        it('shows no notice or card labels when the whole period was analysed', async () => {
+        it('shows no notice or note when the whole period was analysed', async () => {
             respondWith({ ...mockLinkStats, truncated: false });
             render(<Analytics />);
 
-            await screen.findByText('Total Clicks');
+            await screen.findByText('clicks in the last 30 days');
             expect(screen.queryByRole('status')).not.toBeInTheDocument();
             expect(screen.queryByText(/most recent/i)).not.toBeInTheDocument();
-            expect(screen.queryByText('All clicks in this period')).not.toBeInTheDocument();
+            expect(screen.queryByText(/the big number/)).not.toBeInTheDocument();
         });
     });
 
@@ -576,7 +571,7 @@ describe('Analytics Page', () => {
             });
             render(<Analytics />);
 
-            const heading = await screen.findByRole('heading', { name: 'Top Cities' });
+            const heading = await screen.findByRole('heading', { name: 'Top cities' });
             const table = heading.parentElement as HTMLElement;
             expect(within(table).getByText('Paris, France')).toBeInTheDocument();
             expect(within(table).getByText('Paris, United States')).toBeInTheDocument();
@@ -585,12 +580,10 @@ describe('Analytics Page', () => {
     });
 
     describe('Destinations', () => {
-        /** `[label, clicks, share]` of each row of a breakdown card, top to bottom. */
+        /** `[label, clicks, share]` of each row of a breakdown table, top to bottom. */
         async function breakdown(title: string): Promise<(string | null)[][]> {
-            const card = (await screen.findByRole('heading', { name: title })).parentElement as HTMLElement;
-            return Array.from(card.querySelectorAll(':scope > div > div')).map((row) =>
-                Array.from(row.querySelectorAll('span')).map((span) => span.textContent),
-            );
+            const [, ...rows] = within(await screen.findByRole('table', { name: title })).getAllByRole('row');
+            return rows.map((row) => Array.from(row.children).map((cell) => cell.textContent));
         }
 
         it('shows where routing rules sent the clicks, with each share', async () => {
@@ -612,7 +605,7 @@ describe('Analytics Page', () => {
                 ['https://example.com/landing?variant=b', '10', '25.0%'],
             ]);
             // A URL is wrapped, not cut down to a prefix every destination shares.
-            expect(screen.getByText('https://example.com/landing?variant=a')).toHaveClass('break-all');
+            expect(screen.getByText('https://example.com/landing?variant=a')).toHaveClass('[overflow-wrap:anywhere]');
             expect(screen.getByText('https://example.com/landing?variant=a')).not.toHaveClass('truncate');
         });
 
@@ -627,14 +620,14 @@ describe('Analytics Page', () => {
             });
             render(<Analytics />);
 
-            expect(await screen.findByRole('heading', { name: 'Top Countries' })).toBeInTheDocument();
+            expect(await screen.findByRole('heading', { name: 'Top countries' })).toBeInTheDocument();
             expect(screen.queryByRole('heading', { name: 'Destinations' })).not.toBeInTheDocument();
         });
 
         it('is left out, and the page still loads, when the server sends no destinations', async () => {
             render(<Analytics />);
 
-            expect(await screen.findByRole('heading', { name: 'Top Countries' })).toBeInTheDocument();
+            expect(await screen.findByRole('heading', { name: 'Top countries' })).toBeInTheDocument();
             expect(screen.queryByRole('heading', { name: 'Destinations' })).not.toBeInTheDocument();
         });
     });
@@ -674,8 +667,41 @@ describe('Analytics Page', () => {
             });
             render(<Analytics />);
 
-            expect(await screen.findByRole('heading', { name: 'No clicks yet' })).toBeInTheDocument();
+            expect(await screen.findByRole('heading', { name: 'No clicks in the last 30 days' })).toBeInTheDocument();
             expect(screen.queryByRole('heading', { name: 'Clicks over time' })).not.toBeInTheDocument();
+        });
+    });
+
+    describe('Compared with the period before', () => {
+        /** Answers each `days` with the clicks of that period and of the one before. */
+        function totals(byDays: Record<string, [number, number | null]>) {
+            global.fetch = vi.fn((url: string) => {
+                const [total, previous] = byDays[new URL(url, 'http://localhost').searchParams.get('days') ?? ''];
+                return Promise.resolve({
+                    ok: true,
+                    status: 200,
+                    json: () => Promise.resolve({ ...mockLinkStats, total_clicks: total, previous_clicks: previous }),
+                });
+            }) as unknown as typeof fetch;
+        }
+
+        it('says which of the two periods had more, from one request each', async () => {
+            totals({ 30: [70, 30], 7: [10, 25] });
+            const { user } = render(<Analytics />);
+            expect(await screen.findByText('More than in the 30 days before: 30 clicks')).toBeInTheDocument();
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+
+            await user.selectOptions(screen.getByLabelText('Time range'), '7');
+            expect(await screen.findByText('Fewer than in the 7 days before: 25 clicks')).toBeInTheDocument();
+            expect(screen.queryByText(/30 days before/)).not.toBeInTheDocument();
+        });
+
+        it('says nothing when the server keeps no earlier period', async () => {
+            totals({ 30: [70, 30], 365: [400, null] });
+            const { user } = render(<Analytics />);
+            await user.selectOptions(await screen.findByLabelText('Time range'), '365');
+            expect(await screen.findByText('clicks in the last year')).toBeInTheDocument();
+            expect(screen.queryByText(/days before/)).not.toBeInTheDocument();
         });
     });
 
@@ -807,7 +833,7 @@ describe('Analytics Page', () => {
             expect(text).toContain('"referrer","Google",400');
             expect(text).not.toContain('recent');
 
-            const countriesCard = (await screen.findByRole('heading', { name: 'Top Countries' })).parentElement as HTMLElement;
+            const countriesCard = (await screen.findByRole('heading', { name: 'Top countries' })).parentElement as HTMLElement;
             expect(within(countriesCard).getByText('C11')).toBeInTheDocument();
             expect(within(countriesCard).queryByText('C01')).not.toBeInTheDocument();
         });
@@ -904,13 +930,9 @@ describe('Analytics Page', () => {
             const pending = new Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>((resolve) => {
                 release = resolve;
             });
-            global.fetch = vi.fn()
-                .mockResolvedValueOnce({
-                    ok: true,
-                    status: 200,
-                    json: () => Promise.resolve(mockLinkStats),
-                })
-                .mockImplementationOnce(() => pending);
+            global.fetch = vi.fn((url: string) => (url.endsWith('days=7')
+                ? pending
+                : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(mockLinkStats) }))) as unknown as typeof fetch;
 
             const { user } = render(<Analytics />);
             const downloadButton = await screen.findByRole('button', { name: 'Download CSV' });
@@ -920,8 +942,7 @@ describe('Analytics Page', () => {
 
             expect(downloadButton).toBeDisabled();
             expect(downloads).toHaveLength(0);
-            expect(global.fetch).toHaveBeenCalledTimes(2);
-            expect(String(vi.mocked(global.fetch).mock.calls[1][0])).toContain('days=7');
+            expect(vi.mocked(global.fetch).mock.calls.filter(([url]) => String(url).endsWith('days=7'))).toHaveLength(1);
 
             release({
                 ok: true,

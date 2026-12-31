@@ -57,7 +57,7 @@ describe('Dashboard clipboard and title search', () => {
 
         expect(await screen.findByText('Lifecycle title')).toBeInTheDocument();
         expect(screen.queryByText(/url detected in clipboard/i)).not.toBeInTheDocument();
-        const urlInput = screen.getByPlaceholderText('https://example.com/long-url');
+        const urlInput = screen.getByLabelText('Destination URL');
         expect(urlInput).toHaveValue('');
 
         // user-event replaces navigator.clipboard, so install the spy after render.
@@ -73,6 +73,6 @@ describe('Dashboard clipboard and title search', () => {
         expect(screen.getByText('Lifecycle title')).toBeInTheDocument();
 
         fireEvent.change(search, { target: { value: 'missing-title' } });
-        expect(await screen.findByText(/no links found matching/i)).toBeInTheDocument();
+        expect(await screen.findByText(/no link matches/i)).toBeInTheDocument();
     });
 });

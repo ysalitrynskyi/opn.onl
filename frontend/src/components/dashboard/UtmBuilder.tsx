@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { API_ENDPOINTS, authFetch, responseError, type BuildUtmResponse } from '../../config/api';
+import { field, label as labelClass, quietButton, textButton } from './controls';
 
 const FIELDS = [
     ['utm_source', 'Source'],
@@ -9,8 +10,6 @@ const FIELDS = [
     ['utm_term', 'Term'],
     ['utm_content', 'Content'],
 ] as const;
-
-const inputClass = 'w-full rounded-lg border border-line2 bg-surface px-4 py-2 text-sm text-ink outline-none transition-colors focus:border-primary-500 placeholder:text-faint';
 
 /**
  * Writes `url_with_utm` from POST /links/build-utm into the destination.
@@ -86,9 +85,9 @@ export default function UtmBuilder({
                 type="button"
                 aria-expanded={open}
                 onClick={() => setOpen(v => !v)}
-                className="inline-flex items-center gap-1 text-sm text-muted transition-colors hover:text-ink"
+                className={textButton}
             >
-                <ChevronDown className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`h-5 w-5 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
                 Add UTM parameters
             </button>
             {open && (
@@ -96,7 +95,7 @@ export default function UtmBuilder({
                     <div className="grid sm:grid-cols-2 gap-3">
                         {FIELDS.map(([key, label]) => (
                             <div key={key}>
-                                <label htmlFor={`utm-${key}`} className="block font-mono text-xs uppercase tracking-[0.14em] text-faint mb-1.5">
+                                <label htmlFor={`utm-${key}`} className={labelClass}>
                                     {label}
                                 </label>
                                 <input
@@ -112,7 +111,7 @@ export default function UtmBuilder({
                                         e.preventDefault();
                                         void apply();
                                     }}
-                                    className={inputClass}
+                                    className={field}
                                     autoComplete="off"
                                 />
                             </div>
@@ -123,11 +122,11 @@ export default function UtmBuilder({
                         onClick={() => void apply()}
                         disabled={!canApply || pending}
                         aria-busy={pending}
-                        className="inline-flex items-center justify-center rounded-lg border border-line2 bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink/30 disabled:opacity-70"
+                        className={quietButton}
                     >
                         Add to URL
                     </button>
-                    {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+                    {error && <p role="alert" className="font-medium text-danger">{error}</p>}
                 </div>
             )}
         </div>

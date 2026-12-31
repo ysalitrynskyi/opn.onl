@@ -24,31 +24,20 @@ test.describe('Static pages', () => {
 
         test('shows the page title', async ({ page }) => {
             await expect(page).toHaveTitle('Features | opn.onl');
-            await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-                /^Everything you need to\s*manage your links$/,
-            );
+            await expect(page.getByRole('heading', { level: 1 })).toHaveText('Every feature');
         });
 
-        test('shows the feature cards', async ({ page }) => {
-            for (const title of [
-                'Custom Short Links',
-                'Advanced Analytics',
-                'Branded QR Codes',
-                'Password Protection',
-                'Burn After Reading',
-                'Smart Conditional Routing',
-            ]) {
-                await expect(page.getByRole('heading', { level: 3, name: title })).toBeVisible();
+        test('explains each feature under its group', async ({ page }) => {
+            for (const group of ['The link', 'Your links together', 'Your account and your data']) {
+                await expect(page.getByRole('heading', { level: 2, name: group })).toBeVisible();
+            }
+            for (const name of ['Your own ending', 'QR code', 'Password', 'Click statistics', 'Passkeys', 'API and MCP server']) {
+                await expect(page.getByRole('term').filter({ hasText: new RegExp(`^${name}$`) })).toBeVisible();
             }
         });
 
-        test('shows the comparison section', async ({ page }) => {
-            await expect(page.getByRole('heading', { level: 2, name: 'Why choose opn.onl?' })).toBeVisible();
-            await expect(page.getByText('Privacy-first, first-party analytics')).toBeVisible();
-        });
-
         test('sends the call to action to sign up', async ({ page }) => {
-            await page.getByRole('link', { name: 'Get started for free' }).click();
+            await page.getByRole('main').getByRole('link', { name: 'Create a free account' }).first().click();
             await expect(page).toHaveURL('/register');
         });
     });
@@ -60,26 +49,15 @@ test.describe('Static pages', () => {
 
         test('shows the page title', async ({ page }) => {
             await expect(page).toHaveTitle('Pricing | opn.onl');
-            await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Simple pricing\.\s*Actually free\.$/);
+            await expect(page.getByRole('heading', { level: 1 })).toHaveText('Every feature costs nothing.');
         });
 
-        test('shows the three plans', async ({ page }) => {
-            for (const plan of ['Free', 'Pro', 'Self-Hosted']) {
-                await expect(page.getByRole('heading', { level: 3, name: plan, exact: true })).toBeVisible();
+        test('names the two ways to use it and what each costs', async ({ page }) => {
+            for (const way of ['Use it here', 'Run it yourself']) {
+                await expect(page.getByRole('heading', { level: 2, name: way })).toBeVisible();
             }
-        });
-
-        test('prices every plan at $0', async ({ page }) => {
-            const prices = page.getByText('$0', { exact: true });
-            await expect(prices).toHaveCount(3);
-            for (const price of await prices.all()) {
-                await expect(price).toBeVisible();
-            }
-        });
-
-        test('has a FAQ section', async ({ page }) => {
-            await expect(page.getByRole('heading', { level: 2, name: 'Frequently Asked Questions' })).toBeVisible();
-            await expect(page.getByRole('heading', { level: 3, name: 'Is opn.onl really free?' })).toBeVisible();
+            await expect(page.getByText('$0', { exact: true })).toBeVisible();
+            await expect(page.getByText('$0 for the program. The server is yours to pay for.')).toBeVisible();
         });
     });
 
@@ -90,22 +68,16 @@ test.describe('Static pages', () => {
 
         test('shows the page title', async ({ page }) => {
             await expect(page).toHaveTitle('About | opn.onl');
-            await expect(page.getByRole('heading', { level: 1, name: 'About opn.onl' })).toBeVisible();
+            await expect(page.getByRole('heading', { level: 1, name: 'Open source, and yours.' })).toBeVisible();
         });
 
-        test('tells the story', async ({ page }) => {
-            await expect(page.getByRole('heading', { level: 2, name: 'Our Story' })).toBeVisible();
-        });
-
-        test('lists the values', async ({ page }) => {
-            await expect(page.getByRole('heading', { level: 2, name: 'Our Values' })).toBeVisible();
-            for (const value of ['Privacy First', 'Performance', 'Open Source', 'Accessibility']) {
-                await expect(page.getByRole('heading', { level: 3, name: value })).toBeVisible();
-            }
+        test('says what we hold to and who makes it', async ({ page }) => {
+            await expect(page.getByRole('heading', { level: 2, name: 'What we hold to' })).toBeVisible();
+            await expect(page.getByRole('heading', { level: 2, name: 'Who makes it' })).toBeVisible();
         });
 
         test('links to the source on GitHub', async ({ page }) => {
-            await expect(page.getByRole('link', { name: 'View on GitHub' })).toHaveAttribute(
+            await expect(page.getByRole('link', { name: 'Open GitHub' })).toHaveAttribute(
                 'href',
                 'https://github.com/ysalitrynskyi/opn.onl',
             );
@@ -161,7 +133,7 @@ test.describe('Static pages', () => {
         });
 
         test('offers email and GitHub as contact options', async ({ page }) => {
-            await expect(page.getByRole('link', { name: /Email Support/ })).toHaveAttribute(
+            await expect(page.getByRole('link', { name: 'Email support' })).toHaveAttribute(
                 'href',
                 'mailto:support@opn.onl',
             );
@@ -216,7 +188,7 @@ test.describe('Static pages', () => {
         });
 
         test('groups the questions by category', async ({ page }) => {
-            for (const category of ['Getting Started', 'Features', 'Security & Privacy', 'Technical']) {
+            for (const category of ['Getting started', 'Features', 'Security and privacy', 'Technical']) {
                 await expect(page.getByRole('heading', { level: 2, name: category, exact: true })).toBeVisible();
             }
         });

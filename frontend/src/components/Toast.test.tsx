@@ -1,36 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import type { JSX, ReactNode } from 'react';
 import { fireEvent, render, screen } from '../test/test-utils';
 import { act } from '@testing-library/react';
 import { ToastContainer, toast } from './Toast';
-
-// framer-motion's <AnimatePresence> keeps exiting elements mounted until their
-// exit animation (driven by requestAnimationFrame) completes, which never happens
-// under fake timers. Stub it out so removal from state immediately unmounts the
-// node — this lets us assert the auto-dismiss logic deterministically.
-vi.mock('framer-motion', () => {
-    // Cache motion.* so rerenders keep the same component type; a new function
-    // each time remounts the toast and restarts its dismiss timer.
-    const cache: Record<string, (props: { children?: ReactNode } & Record<string, unknown>) => JSX.Element> = {};
-    return {
-        AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
-        motion: new Proxy({} as Record<string, unknown>, {
-            get: (_t, tag: string) => {
-                if (!cache[tag]) {
-                    cache[tag] = ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-                        const Tag = tag as keyof JSX.IntrinsicElements;
-                        // Drop framer-only props that aren't valid DOM attributes.
-                        const { initial, animate, exit, transition, whileInView, whileHover, whileTap, viewport, variants, ...rest } = props;
-                        void initial; void animate; void exit; void transition; void whileInView;
-                        void whileHover; void whileTap; void viewport; void variants;
-                        return <Tag {...rest}>{children}</Tag>;
-                    };
-                }
-                return cache[tag];
-            },
-        }),
-    };
-});
 
 // NOTE: testing-library's `waitFor` polls with real timers, so it deadlocks when
 // global fake timers are installed. `toast()` updates state synchronously, so we
@@ -117,6 +88,22 @@ describe('Toast Component', () => {
             expect(screen.queryByText('Temporary message')).not.toBeInTheDocument();
         });
 
+        it('leaves an error up long enough to read', () => {
+            vi.useFakeTimers();
+            render(<ToastContainer />);
+
+            act(() => toast('The link could not be saved', 'error'));
+            act(() => {
+                vi.advanceTimersByTime(7000);
+            });
+            expect(screen.getByText('The link could not be saved')).toBeInTheDocument();
+
+            act(() => {
+                vi.advanceTimersByTime(2000);
+            });
+            expect(screen.queryByText('The link could not be saved')).not.toBeInTheDocument();
+        });
+
         it('displays multiple toasts', () => {
             render(<ToastContainer />);
 
@@ -129,7 +116,7 @@ describe('Toast Component', () => {
             expect(screen.getByText('Second toast')).toBeInTheDocument();
         });
 
-        it('stacks toasts with distinct bottom offsets', () => {
+        it('stacks toasts in one column, so none covers another', () => {
             render(<ToastContainer />);
 
             act(() => {
@@ -139,10 +126,11 @@ describe('Toast Component', () => {
 
             const first = screen.getByText('First toast').parentElement;
             const second = screen.getByText('Second toast').parentElement;
+            // Only their shared column is fixed; a fixed toast would lie on the next one.
             expect(first?.className).not.toMatch(/\bfixed\b/);
             expect(second?.className).not.toMatch(/\bfixed\b/);
-            expect(first?.parentElement?.style.bottom).toBe('16px');
-            expect(second?.parentElement?.style.bottom).toBe('86px');
+            expect(second?.parentElement).toBe(first?.parentElement);
+            expect(first?.parentElement).toHaveClass('fixed', 'flex', 'flex-col-reverse');
         });
 
         it('does not restart an existing toast timer when another toast is added', () => {

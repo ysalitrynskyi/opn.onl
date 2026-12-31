@@ -59,7 +59,7 @@ describe('Preview page', () => {
         render(<Preview />);
 
         expect(await screen.findByRole('link', { name: /visit link/i })).toBeInTheDocument();
-        expect(screen.getByText(/looks safe/i)).toBeInTheDocument();
+        expect(screen.getByText(/is not a safety check/i)).toBeInTheDocument();
         expect(screen.queryByText(/no longer active/i)).not.toBeInTheDocument();
     });
 
@@ -71,7 +71,6 @@ describe('Preview page', () => {
         expect(await screen.findByText('This link is not active yet')).toBeInTheDocument();
         expect(screen.queryByText(/no longer active/i)).not.toBeInTheDocument();
         expect(screen.queryByText(/has expired/i)).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Not Active Yet' })).toBeDisabled();
         expect(screen.queryByRole('link', { name: /visit link/i })).not.toBeInTheDocument();
         expect(screen.queryByText(/looks safe/i)).not.toBeInTheDocument();
         expect(screen.queryByText('Destination')).not.toBeInTheDocument();
@@ -83,7 +82,7 @@ describe('Preview page', () => {
         render(<Preview />);
 
         expect(await screen.findByText('This link has reached its click limit')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Link Unavailable' })).toBeDisabled();
+        expect(screen.queryByRole('link', { name: /visit link/i })).not.toBeInTheDocument();
     });
 
     it('says an opened one-time link has already been opened', async () => {
@@ -105,7 +104,6 @@ describe('Preview page', () => {
         render(<Preview />);
 
         expect(await screen.findByText('This link has been disabled')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Link Unavailable' })).toBeDisabled();
         expect(screen.queryByRole('link', { name: /visit link/i })).not.toBeInTheDocument();
     });
 
@@ -114,7 +112,6 @@ describe('Preview page', () => {
         render(<Preview />);
 
         expect(await screen.findByText('This link is no longer active')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Link Unavailable' })).toBeDisabled();
         expect(screen.queryByRole('link', { name: /visit link/i })).not.toBeInTheDocument();
     });
 
@@ -123,7 +120,6 @@ describe('Preview page', () => {
         render(<Preview />);
 
         expect(await screen.findByText('This link has expired')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Link Expired' })).toBeDisabled();
         expect(screen.queryByRole('link', { name: /visit link/i })).not.toBeInTheDocument();
     });
 
@@ -132,7 +128,7 @@ describe('Preview page', () => {
         render(<Preview />);
 
         expect(await screen.findByText('This link has expired')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Link Expired' })).toBeDisabled();
+        expect(screen.queryByRole('link', { name: /visit link/i })).not.toBeInTheDocument();
     });
 
     it('explains a one-time link instead of showing an empty destination', async () => {
@@ -169,7 +165,7 @@ describe('Preview page', () => {
         });
         render(<Preview />);
 
-        expect(await screen.findByRole('heading', { name: 'Link Not Found' })).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: 'Link not found' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Report this link' })).not.toBeInTheDocument();
     });
 });

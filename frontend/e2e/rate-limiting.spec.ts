@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import { API_URL, WEB_URL, TEST_PASSWORD, createLink, createUser, isLinkListUrl, signIn, uniqueEmail } from './support/api';
+import { addressField, shortenButton } from './support/dashboard';
 
 /**
  * Rate limiting against the real backend (backend/src/utils/rate_limiter.rs).
@@ -317,8 +318,8 @@ test.describe('link creation', () => {
         expect((await listed).status()).toBe(200);
         await expect(page.getByText(/^10 links?$/)).toBeVisible();
 
-        const urlInput = page.getByPlaceholder('https://example.com/long-url');
-        const createButton = page.getByRole('button', { name: 'Create', exact: true });
+        const urlInput = addressField(page);
+        const createButton = shortenButton(page);
         const createResponse = () =>
             page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${API_URL}/links`);
 

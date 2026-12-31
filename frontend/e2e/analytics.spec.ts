@@ -165,19 +165,22 @@ async function openAnalytics(page: Page, linkId: number) {
     return answered;
 }
 
-/** The number on a metric card ("Total Clicks", "Today", ...). */
+/** The value beside a name in the list of facts ("Unique visitors", "Today", ...). */
 function metric(page: Page, title: string) {
-    return page.getByText(title, { exact: true }).locator('xpath=../following-sibling::div[1]');
+    return page.getByRole('term').filter({ hasText: new RegExp(`^${title}$`) }).locator('xpath=following-sibling::dd[1]');
 }
 
-/** Assert a breakdown card lists exactly `rows` of [label, clicks, share], in order. */
+/** The big number at the top, with the period it covers. */
+function headline(page: Page, count: number, period = 'the last 30 days') {
+    return expect(page.getByText(`clicks in ${period}`, { exact: true }).locator('..')).toHaveText(`${count}clicks in ${period}`);
+}
+
+/** Assert a breakdown table lists exactly `rows` of [label, clicks, share], in order. */
 async function expectBreakdown(page: Page, title: string, rows: [string, string, string][]) {
-    const items = page
-        .getByRole('heading', { name: title, exact: true })
-        .locator('xpath=following-sibling::div[1]/div');
+    const items = page.getByRole('table', { name: title, exact: true }).locator('tbody tr');
     await expect(items).toHaveCount(rows.length);
     for (const [i, row] of rows.entries()) {
-        await expect(items.nth(i).locator('span')).toHaveText(row);
+        await expect(items.nth(i).locator('th, td')).toHaveText(row);
     }
 }
 
@@ -199,28 +202,29 @@ test.describe('Analytics Page', () => {
     });
 
     test('should display total clicks', async ({ page }) => {
-        await expect(metric(page, 'Total Clicks')).toHaveText('6');
+        await headline(page, 6);
     });
 
     test('should display unique vs total visitors', async ({ page }) => {
         // Six clicks, but two of the four visitors clicked twice.
-        await expect(metric(page, 'Total Clicks')).toHaveText('6');
-        await expect(metric(page, 'Unique Visitors')).toHaveText('4');
+        await headline(page, 6);
+        await expect(metric(page, 'Unique visitors')).toHaveText('4');
     });
 
     test('should display today clicks', async ({ page }) => {
-        await expect(metric(page, 'Today')).toHaveText('6');
+        await expect(metric(page, 'Today')).toHaveText('6UTC day');
     });
 
     test('should display 7-day clicks', async ({ page }) => {
-        await expect(metric(page, 'This Week')).toHaveText('6');
+        await expect(metric(page, 'Last 7 days')).toHaveText('6');
     });
 
     test('should display click trend chart', async ({ page, clicked: { stats } }) => {
         const chart = page.getByRole('heading', { name: 'Clicks over time' }).locator('..');
-        await expect(chart.locator('svg.recharts-surface')).toBeVisible();
+        await expect(chart.getByRole('img')).toBeVisible();
+        await chart.getByText('Show the numbers').click();
         // The series holds every UTC day of the period, zero where nothing was
-        // clicked; each day with clicks is labelled like "Sep 30" on the x-axis.
+        // clicked; each day with clicks has a row like "Sep 30" in the table.
         const clickDays = stats.clicks_by_day.filter(({ count }) => count > 0);
         expect(clickDays.length).toBeGreaterThan(0);
         for (const { date } of clickDays) {
@@ -229,7 +233,7 @@ test.describe('Analytics Page', () => {
                 day: 'numeric',
                 timeZone: 'UTC',
             });
-            await expect(chart.getByText(label, { exact: true })).toBeVisible();
+            await expect(chart.getByRole('rowheader', { name: label, exact: true })).toBeVisible();
         }
     });
 
@@ -249,7 +253,7 @@ test.describe('Analytics Page', () => {
     });
 
     test('should display operating system distribution', async ({ page }) => {
-        await expectBreakdown(page, 'Operating Systems', [
+        await expectBreakdown(page, 'Operating systems', [
             ['Windows 10', '3', '50.0%'],
             ['iOS', '2', '33.3%'],
             ['Linux', '1', '16.7%'],
@@ -259,7 +263,7 @@ test.describe('Analytics Page', () => {
     test('should display top referrers', async ({ page }) => {
         // Only the referring host is kept (no tweet paths, no search terms);
         // clicks without a Referer count as Direct.
-        await expectBreakdown(page, 'Top Referrers', [
+        await expectBreakdown(page, 'Top referrers', [
             ['twitter.com', '3', '50.0%'],
             ['www.google.com', '2', '33.3%'],
             ['Direct', '1', '16.7%'],
@@ -267,13 +271,13 @@ test.describe('Analytics Page', () => {
     });
 
     test('should leave out destinations for a link without routing rules', async ({ page }) => {
-        await expect(metric(page, 'Total Clicks')).toHaveText('6');
-        await expect(page.getByRole('heading', { name: 'Top Referrers', exact: true })).toBeVisible();
+        await headline(page, 6);
+        await expect(page.getByRole('heading', { name: 'Top referrers', exact: true })).toBeVisible();
         await expect(page.getByRole('heading', { name: 'Destinations', exact: true })).toHaveCount(0);
     });
 
     test('should display recent clicks table', async ({ page }) => {
-        const table = page.getByRole('table');
+        const table = page.getByRole('table', { name: 'Recent clicks' });
         await expect(page.getByRole('heading', { name: 'Recent clicks' })).toBeVisible();
         await expect(table.getByRole('columnheader')).toHaveText(['Time', 'Location', 'Device', 'Browser', 'Referrer']);
         // Newest first: the reverse of the order the visits were made in.
@@ -299,14 +303,14 @@ test.describe('Analytics Page', () => {
         test('should show when each click happened in local time', async ({ page, clicked: { stats } }) => {
             const newest = stats.recent_clicks[0];
             const local = await page.evaluate((instant) => new Date(instant).toLocaleString(), utcInstant(newest.timestamp));
-            await expect(page.getByRole('table').locator('tbody tr').first().getByRole('cell').first()).toHaveText(local);
+            await expect(page.getByRole('table', { name: 'Recent clicks' }).locator('tbody tr').first().getByRole('cell').first()).toHaveText(local);
         });
     });
 
     test('should reload the stats for the chosen time range', async ({ page, clicked: { link } }) => {
         const range = page.getByLabel('Time range');
         await expect(range).toHaveValue('30');
-        await expect(metric(page, 'Total Clicks')).toHaveText('6');
+        await headline(page, 6);
 
         const reloaded = page.waitForResponse(
             (res) => res.url().endsWith(`/links/${link.id}/stats?days=7`) && res.request().method() === 'GET',
@@ -314,15 +318,15 @@ test.describe('Analytics Page', () => {
         await range.selectOption({ label: 'Last 7 days' });
         expect((await reloaded).status()).toBe(200);
         // Every click is from today, so the 7-day window still holds all six.
-        await expect(metric(page, 'Total Clicks')).toHaveText('6');
+        await headline(page, 6, 'the last 7 days');
         await expect(range).toHaveValue('7');
     });
 
     test('should navigate back to dashboard', async ({ page, clicked: { link } }) => {
         await page.getByRole('link', { name: 'Back to Dashboard' }).click();
         await expect(page).toHaveURL(/\/dashboard$/);
-        await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
-        await expect(page.locator(`a[href="/analytics/${link.id}"]`)).toHaveText('6');
+        await expect(page.getByRole('heading', { name: /^(\d+ links?|No links yet|Links)$/, level: 1 })).toBeVisible();
+        await expect(page.locator(`a[href="/analytics/${link.id}"]`)).toHaveText(/^6 clicks in 30 days/);
     });
 });
 
@@ -334,27 +338,21 @@ test.describe('Analytics Page - Empty State', () => {
         await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${new URL(WEB_URL).host}/${link.code}`);
     });
 
-    test('should show zero clicks', async ({ page }) => {
-        for (const title of ['Total Clicks', 'Unique Visitors', 'Today', 'This Week']) {
-            await expect(metric(page, title), title).toHaveText('0');
-        }
-    });
-
     test('should show no clicks message', async ({ page }) => {
-        await expect(page.getByRole('heading', { name: 'No clicks yet' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'No clicks in the last 30 days' })).toBeVisible();
         await expect(page.getByText('Share your link to start seeing analytics.')).toBeVisible();
     });
 
     test('should leave out the chart, breakdowns and recent clicks', async ({ page }) => {
-        await expect(page.getByRole('heading', { name: 'No clicks yet' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'No clicks in the last 30 days' })).toBeVisible();
         for (const title of [
             'Clicks over time',
-            'Top Countries',
-            'Top Cities',
+            'Top countries',
+            'Top cities',
             'Devices',
             'Browsers',
-            'Operating Systems',
-            'Top Referrers',
+            'Operating systems',
+            'Top referrers',
             'Destinations',
             'Recent clicks',
         ]) {
@@ -418,6 +416,6 @@ test.describe('Analytics Page - Error Handling', () => {
         ).toBeVisible();
         // None of the owner's numbers leak into the page.
         await expect(page.getByRole('heading', { level: 1 })).toHaveCount(0);
-        await expect(page.getByText('Total Clicks', { exact: true })).toHaveCount(0);
+        await expect(page.getByText(/clicks in the last/)).toHaveCount(0);
     });
 });

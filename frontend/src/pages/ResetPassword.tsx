@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { Lock, CheckCircle, XCircle, Eye, EyeOff } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { API_ENDPOINTS } from '../config/api';
 import { stripQueryFromAddressBar } from '../utils/addressBar';
+
+const label = 'mb-1.5 block text-lg font-semibold';
+const field = 'block min-h-[3.25rem] w-full rounded-lg border border-faint px-4 text-lg';
+
+/** The form is gone once this heading appears, so focus moves to it. */
+const focusOnShow = (heading: HTMLHeadingElement | null) => heading?.focus();
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
@@ -64,128 +69,93 @@ export default function ResetPassword() {
     }
   };
 
-  if (!token) {
-    return (
-      <>
-        <Helmet>
-          <title>Reset Password - opn.onl</title>
-          <meta name="robots" content="noindex, nofollow" />
-        </Helmet>
+  const head = (
+    <Helmet>
+      <title>Reset Password - opn.onl</title>
+      <meta name="robots" content="noindex, nofollow" />
+    </Helmet>
+  );
 
-        <div className="min-h-[80vh] flex items-center justify-center py-12 px-4">
-          <div className="max-w-md w-full rounded-2xl border border-line bg-surface p-8 text-center shadow-card">
-            <XCircle className="w-16 h-16 text-danger mx-auto mb-4" aria-hidden="true" />
-            <h1 className="font-display text-2xl font-bold text-ink mb-2">Invalid Link</h1>
-            <p className="text-muted mb-6">This password reset link is invalid or has expired.</p>
-            <Link
-              to="/forgot-password"
-              className="inline-flex items-center justify-center px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-semibold transition-colors"
-            >
-              Request New Link
-            </Link>
-          </div>
-        </div>
-      </>
+  if (!token || status === 'success') {
+    return (
+      <section className="page-frame min-h-[60vh] py-12 lg:py-24">
+        {head}
+        {token ? (
+          <>
+            <h1 ref={focusOnShow} tabIndex={-1} className="section-title focus:outline-none focus-visible:shadow-none">Password reset!</h1>
+            <p className="mt-4 text-lg lg:text-xl">{message} You will be taken to the login page in a moment.</p>
+            <Link to="/login" className="button-main mt-8">Go to login</Link>
+          </>
+        ) : (
+          <>
+            <h1 className="section-title">Invalid link</h1>
+            <p className="mt-4 text-lg lg:text-xl">This password reset link is invalid or has expired.</p>
+            <Link to="/forgot-password" className="button-main mt-8">Request new link</Link>
+          </>
+        )}
+      </section>
     );
   }
 
   return (
-    <>
-      <Helmet>
-        <title>Reset Password - opn.onl</title>
-        <meta name="robots" content="noindex, nofollow" />
-      </Helmet>
-
-      <div className="min-h-[80vh] flex items-center justify-center py-12 px-4">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="max-w-md w-full"
-        >
-          <div className="rounded-2xl border border-line bg-surface p-8 shadow-card">
-            {status === 'success' ? (
-              <div className="text-center">
-                <CheckCircle className="w-16 h-16 text-success mx-auto mb-4" aria-hidden="true" />
-                <h1 className="font-display text-2xl font-bold text-ink mb-2">Password Reset!</h1>
-                <p className="text-muted mb-2">{message}</p>
-                <p className="text-sm text-muted">Redirecting to login...</p>
-              </div>
-            ) : (
-              <>
-                <div className="text-center mb-8">
-                  <div className="w-16 h-16 bg-primary-50 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <Lock className="w-8 h-8 text-primary-600" aria-hidden="true" />
-                  </div>
-                  <h1 className="font-display text-2xl font-bold text-ink mb-2">Reset your password</h1>
-                  <p className="text-muted">Enter your new password below.</p>
-                </div>
-
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <div>
-                    <label htmlFor="password" className="block text-sm font-medium text-ink mb-2">
-                      New Password
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="password"
-                        type={showPassword ? 'text' : 'password'}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        required
-                        minLength={8}
-                        className="block w-full rounded-xl border border-line2 bg-white px-4 py-3 text-ink shadow-subtle outline-none transition-colors placeholder:text-muted/70 focus:border-primary-500 pr-12"
-                        placeholder="••••••••"
-                        aria-required="true"
-                        aria-describedby="password-requirements"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      >
-                        {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                      </button>
-                    </div>
-                    <p id="password-requirements" className="text-xs text-muted mt-1">
-                      Must be at least 8 characters
-                    </p>
-                  </div>
-
-                  <div>
-                    <label htmlFor="confirmPassword" className="block text-sm font-medium text-ink mb-2">
-                      Confirm Password
-                    </label>
-                    <input
-                      id="confirmPassword"
-                      type={showPassword ? 'text' : 'password'}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      required
-                      className="block w-full rounded-xl border border-line2 bg-white px-4 py-3 text-ink shadow-subtle outline-none transition-colors placeholder:text-muted/70 focus:border-primary-500"
-                      placeholder="••••••••"
-                      aria-required="true"
-                    />
-                  </div>
-
-                  {status === 'error' && (
-                    <p className="text-danger text-sm" role="alert">{message}</p>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={status === 'loading'}
-                    className="w-full py-3 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-semibold transition-colors"
-                  >
-                    {status === 'loading' ? 'Resetting...' : 'Reset Password'}
-                  </button>
-                </form>
-              </>
-            )}
-          </div>
-        </motion.div>
+    <section className="page-frame grid gap-x-[7%] gap-y-8 py-10 lg:grid-cols-2 lg:py-24">
+      {head}
+      <div>
+        <h1 className="section-title">Reset your password</h1>
+        <p className="mt-4 text-lg">Enter your new password below.</p>
       </div>
-    </>
+
+      <form method="post" onSubmit={handleSubmit} className="max-w-xl space-y-6">
+        <div>
+          <label htmlFor="password" className={label}>New password</label>
+          <div className="relative">
+            <input
+              id="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={8}
+              className={`${field} pr-14`}
+              aria-describedby="password-requirements"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute inset-y-0 right-0 inline-flex w-[3.25rem] items-center justify-center"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword ? <EyeOff className="h-6 w-6" aria-hidden="true" /> : <Eye className="h-6 w-6" aria-hidden="true" />}
+            </button>
+          </div>
+          <p id="password-requirements" className="mt-2 text-muted">Must be at least 8 characters</p>
+        </div>
+
+        <div>
+          <label htmlFor="confirmPassword" className={label}>Confirm password</label>
+          <input
+            id="confirmPassword"
+            type={showPassword ? 'text' : 'password'}
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            required
+            className={field}
+          />
+        </div>
+
+        {status === 'error' && (
+          <p role="alert" className="flex items-start gap-2 text-lg font-semibold text-danger">
+            <AlertCircle className="mt-1 h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>{message}</span>
+          </p>
+        )}
+
+        <button type="submit" disabled={status === 'loading'} className="button-main w-full disabled:opacity-60">
+          {status === 'loading' ? 'Resetting…' : 'Reset password'}
+        </button>
+      </form>
+    </section>
   );
 }
-

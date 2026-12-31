@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { adminToken, api, clientIpHeader, createLink, createUser, signIn, type TestUser } from './support/api';
+import { addressField } from './support/dashboard';
 
 /**
  * Organizations as the product shows them.
@@ -48,24 +49,27 @@ async function addMember(
 type AdminTab = 'Users' | 'Links' | 'Organizations';
 
 async function switchAdminTab(page: Page, tab: AdminTab): Promise<void> {
-    await page.getByRole('button', { name: tab, exact: true }).click();
+    await page.getByRole('tab', { name: tab, exact: true }).click();
 }
 
 /** Open the admin panel as the suite's admin (see global-setup) on `tab`. */
 async function openAdminTab(page: Page, tab: AdminTab): Promise<void> {
     await signIn(page, { token: adminToken(), isAdmin: true });
     await page.goto('/admin');
-    await expect(page.getByRole('heading', { name: 'Admin Dashboard' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'Admin dashboard' })).toBeVisible({ timeout: 15_000 });
     await switchAdminTab(page, tab);
 }
 
-/** The cell of `row` under the column headed `column` (headers are shown upper-cased by CSS). */
-async function cell(page: Page, row: Locator, column: string): Promise<Locator> {
-    await expect(row).toHaveCount(1);
-    const headers = await page.getByRole('columnheader').allTextContents();
-    const index = headers.findIndex((h) => h.trim().toLowerCase() === column.toLowerCase());
-    expect(index, `column "${column}" in ${JSON.stringify(headers)}`).toBeGreaterThanOrEqual(0);
-    return row.getByRole('cell').nth(index);
+/** The entry of the open admin list that holds `text`. */
+function entry(page: Page, text: string): Locator {
+    return page.getByRole('tabpanel').getByRole('listitem').filter({ hasText: text });
+}
+
+/** Ask for the deletion from the row's menu and agree in the dialog. */
+async function deleteUser(page: Page, user: TestUser): Promise<void> {
+    await entry(page, user.email).getByRole('button', { name: `More for ${user.email}` }).click();
+    await page.getByRole('menuitem', { name: `Delete user ${user.email}` }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete user' }).click();
 }
 
 test.describe('Organizations in the admin panel', () => {
@@ -88,25 +92,21 @@ test.describe('Organizations in the admin panel', () => {
         expect(orgLink.org_id).toBe(org.id);
 
         await openAdminTab(page, 'Organizations');
-        await page.getByPlaceholder('Search name or slug…').fill(org.slug);
-        const row = page.getByRole('row').filter({ hasText: org.slug });
-        await expect(row).toHaveCount(1);
+        await page.getByRole('searchbox', { name: 'Search organizations' }).fill(org.slug);
         await expect(page.getByText('1 organization', { exact: true })).toBeVisible();
-        const name = await cell(page, row, 'Name');
-        await expect(name.getByText(org.name, { exact: true })).toBeVisible();
-        await expect(name.getByText(org.slug, { exact: true })).toBeVisible();
-        await expect(await cell(page, row, 'Owner')).toHaveText(owner.email);
-        await expect(await cell(page, row, 'Members')).toHaveText('4');
-        await expect(await cell(page, row, 'Links')).toHaveText('1');
+        const row = entry(page, org.slug);
+        await expect(row).toHaveCount(1);
+        await expect(row.getByText(org.name, { exact: true })).toBeVisible();
+        await expect(row.getByText(owner.email, { exact: true })).toBeVisible();
+        await expect(row).toContainText('4 members · 1 link');
 
         // In the Links tab the link is listed under its creator and marked as an organization link.
         await switchAdminTab(page, 'Links');
-        await page.getByPlaceholder('Search code, URL, title, or owner email…').fill(orgLink.code);
-        const linkRow = page.getByRole('row').filter({ hasText: `/${orgLink.code}` });
+        await page.getByRole('searchbox', { name: 'Search links' }).fill(orgLink.code);
+        const linkRow = entry(page, `/${orgLink.code}`);
         await expect(linkRow).toHaveCount(1);
-        const linkOwner = await cell(page, linkRow, 'Owner');
-        await expect(linkOwner).toContainText(editor.email);
-        await expect(linkOwner.getByText('org', { exact: true })).toBeVisible();
+        await expect(linkRow.getByText(editor.email, { exact: true })).toBeVisible();
+        await expect(linkRow.getByText('organization link', { exact: true })).toBeVisible();
 
         const deleted = await api(request, 'delete', `/orgs/${org.id}`, owner.token);
         expect(deleted.status()).toBe(204);
@@ -114,9 +114,9 @@ test.describe('Organizations in the admin panel', () => {
         // two page loads inside one second can pass the 20-per-second burst limit.
         await page.setExtraHTTPHeaders(clientIpHeader());
         await page.reload();
-        await expect(page.getByRole('heading', { name: 'Admin Dashboard' })).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByRole('heading', { name: 'Admin dashboard' })).toBeVisible({ timeout: 15_000 });
         await switchAdminTab(page, 'Organizations');
-        await page.getByPlaceholder('Search name or slug…').fill(org.slug);
+        await page.getByRole('searchbox', { name: 'Search organizations' }).fill(org.slug);
         await expect(page.getByText('No organizations found.')).toBeVisible();
         await expect(page.getByText('0 organizations', { exact: true })).toBeVisible();
     });
@@ -125,15 +125,14 @@ test.describe('Organizations in the admin panel', () => {
         const [owner, member] = await Promise.all([createUser(request), createUser(request)]);
         const org = await createOrg(request, owner);
         await addMember(request, org, owner, member, 'admin');
-        page.on('dialog', (dialog) => void dialog.accept()); // the panel confirms deletes
 
         await openAdminTab(page, 'Users');
-        await page.getByPlaceholder('Search email, name, or bio username…').fill(owner.email);
-        const ownerRow = page.getByRole('row').filter({ hasText: owner.email });
+        await page.getByRole('searchbox', { name: 'Search users' }).fill(owner.email);
+        const ownerRow = entry(page, owner.email);
         await expect(ownerRow).toHaveCount(1);
-        await expect(await cell(page, ownerRow, 'Orgs')).toHaveText('1');
+        await expect(ownerRow).toContainText('owns 1 organization');
 
-        await ownerRow.getByRole('button', { name: 'Delete', exact: true }).click();
+        await deleteUser(page, owner);
         await expect(
             page.getByText(
                 `User ${owner.userId} still owns organizations with other members: ${org.slug}. ` +
@@ -157,16 +156,17 @@ test.describe('Organizations in the admin panel', () => {
         );
 
         await switchAdminTab(page, 'Organizations');
-        await page.getByPlaceholder('Search name or slug…').fill(org.slug);
-        const orgRow = page.getByRole('row').filter({ hasText: org.slug });
-        await expect(await cell(page, orgRow, 'Owner')).toHaveText(member.email);
-        await expect(await cell(page, orgRow, 'Members')).toHaveText('2');
+        await page.getByRole('searchbox', { name: 'Search organizations' }).fill(org.slug);
+        const orgRow = entry(page, org.slug);
+        await expect(orgRow.getByText(member.email, { exact: true })).toBeVisible();
+        await expect(orgRow).toContainText('2 members');
 
         await switchAdminTab(page, 'Users');
+        await page.getByRole('searchbox', { name: 'Search users' }).fill(owner.email);
         await expect(ownerRow).toHaveCount(1);
-        await expect(await cell(page, ownerRow, 'Orgs')).toHaveText('0');
-        await ownerRow.getByRole('button', { name: 'Delete', exact: true }).click();
-        await expect(page.getByText(`User ${owner.userId} soft deleted`)).toBeVisible();
+        await expect(ownerRow).not.toContainText('owns');
+        await deleteUser(page, owner);
+        await expect(page.getByText('User deleted', { exact: true })).toBeVisible();
         await expect(ownerRow.getByText('Deleted', { exact: true })).toBeVisible();
     });
 });
@@ -191,8 +191,7 @@ test.describe('Teams page', () => {
         const [owner, member] = await Promise.all([createUser(request), createUser(request)]);
         await signIn(page, owner);
         await page.goto('/dashboard');
-        await expect(page.getByRole('heading', { name: 'Create new link' })).toBeVisible(LAZY_PAGE);
-        await page.getByRole('button', { name: 'Account menu' }).click();
+        await expect(addressField(page)).toBeVisible(LAZY_PAGE);
         await page.getByRole('link', { name: 'Teams' }).click();
         await expect(page).toHaveURL('/organizations');
         await expect(page.getByRole('heading', { level: 1, name: 'Teams' })).toBeVisible();
@@ -273,15 +272,16 @@ test.describe('Teams page', () => {
         await expect(page.getByText(link.title)).toBeVisible(LAZY_PAGE);
         await expect(page.getByText(`You can view the links in ${org.name}. Editors and admins can add and change them.`)).toBeVisible();
 
-        await expect(page.getByPlaceholder('https://example.com/long-url')).toHaveCount(0);
-        await expect(page.getByRole('button', { name: 'Bulk Import' })).toHaveCount(0);
+        await expect(addressField(page)).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Import' })).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Manage' })).toHaveCount(0);
         await expect(page.getByRole('checkbox', { name: `Select link ${link.code}` })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: `Edit link ${link.code}` })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: `Delete link ${link.code}` })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: `Pin link ${link.code}` })).toHaveCount(0);
+        await page.getByRole('button', { name: `More for ${link.code}` }).click();
+        await expect(page.getByRole('menuitem', { name: `Share link ${link.code}` })).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: /^(Edit|Delete|Pin|Clone) link/ })).toHaveCount(0);
+        await page.keyboard.press('Escape');
         // What a viewer may do is still there.
         await expect(page.getByRole('button', { name: `Copy short URL for ${link.code}` })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
     });
 });

@@ -273,6 +273,68 @@ async fn admin_suspicious_filter_finds_preexisting_malicious_links() {
     }
 }
 
+/// The filter and the count are SQL, the label on a row is Rust. A link the
+/// panel labels but does not count is one the admin is never told about.
+#[tokio::test]
+async fn admin_suspicious_filter_agrees_with_the_label_on_every_row() {
+    let (server, db) = spawn_real_app().await;
+    let admin_token = register_admin(&server, &db).await;
+    let (_, user_id) = register_verified(&server, &db).await;
+
+    let cases = [
+        ("https://example.com/a", true),
+        ("https://Shop.Example.ORG:8080/a?b=c", true),
+        ("https://user:pw@www.example.net", true),
+        ("https://catalogue.example/season/1", true),
+        ("http://something.test?x=1", true),
+        ("https://old.invalid./x", true),
+        ("https://good.iana.org/?next=https://example.com/", false),
+        ("https://notexample.com/a", false),
+        ("https://example.com.iana.org/a", false),
+        ("https://www.iana.org/example.test", false),
+        ("https://latest.iana.org/", false),
+        ("https://iana.org/tool.exe/", true),
+        ("https://iana.org/a%2Eexe", true),
+        ("https://iana.org/a.exe?download=1", true),
+        ("http://user@93.184.216.34/", true),
+        ("https://github.com/vercel/next.js/issues", false),
+        (
+            "https://web.archive.org/web/2020/https://iana.com/page",
+            false,
+        ),
+    ];
+    for (url, _) in cases {
+        insert_raw_link(&db, user_id, url).await;
+    }
+
+    let mut lists = Vec::new();
+    for only_suspicious in ["false", "true"] {
+        let res = server
+            .get("/admin/links")
+            .add_query_param("user_id", user_id.to_string())
+            .add_query_param("per_page", "100")
+            .add_query_param("suspicious", only_suspicious)
+            .authorization_bearer(&admin_token)
+            .await;
+        assert_eq!(res.status_code(), 200, "{}", res.text());
+        lists.push(res.json::<Value>()["links"].as_array().unwrap().clone());
+    }
+    let find = |list: &[Value], url: &str| {
+        list.iter()
+            .find(|link| link["original_url"] == url)
+            .cloned()
+    };
+    for (url, suspicious) in cases {
+        let row = find(&lists[0], url).expect("the link is in the full list");
+        assert_eq!(
+            row["suspicious"].as_bool(),
+            Some(suspicious),
+            "label: {url}"
+        );
+        assert_eq!(find(&lists[1], url).is_some(), suspicious, "filter: {url}");
+    }
+}
+
 #[tokio::test]
 async fn admin_bulk_delete_and_restore_links() {
     let (server, db) = spawn_real_app().await;

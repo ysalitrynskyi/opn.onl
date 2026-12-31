@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { WEB_URL, api, clientIpHeader, createLink, createUser, signIn, type TestUser } from './support/api';
+import { addressField, linkRows, moreOptions, shortenButton } from './support/dashboard';
 
 /**
  * Tags, notes and folders as the dashboard sees them.
@@ -23,12 +24,12 @@ const SHORT_HOST = new URL(WEB_URL).host;
 /** The dashboard row of the link with this short code. */
 function linkRow(page: Page, code: string): Locator {
     const shortLink = page.getByRole('link', { name: `${SHORT_HOST}/${code}`, exact: true });
-    return page.locator('div.group').filter({ has: shortLink });
+    return linkRows(page).filter({ has: shortLink });
 }
 
 /** One per rendered link row. */
 function rows(page: Page): Locator {
-    return page.getByRole('button', { name: 'Edit link' });
+    return linkRows(page);
 }
 
 function searchBox(page: Page): Locator {
@@ -38,7 +39,7 @@ function searchBox(page: Page): Locator {
 async function openDashboard(page: Page, user: TestUser): Promise<void> {
     await signIn(page, user);
     await page.goto('/dashboard');
-    await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: /^(\d+ links?|No links yet|Links)$/, level: 1 })).toBeVisible({ timeout: 15_000 });
 }
 
 async function createTag(
@@ -109,7 +110,7 @@ test.describe('Tags on the dashboard', () => {
 
         await searchBox(page).fill('no-such-tag');
         await expect(rows(page)).toHaveCount(0);
-        await expect(page.getByText('No links found matching "no-such-tag"')).toBeVisible();
+        await expect(page.getByText('No link matches “no-such-tag”.')).toBeVisible();
 
         await searchBox(page).fill('');
         await expect(rows(page)).toHaveCount(3);
@@ -196,18 +197,18 @@ test.describe('Folders and the dashboard', () => {
         await expect(page.getByRole('button', { name: 'launch', exact: true })).toBeVisible();
         await page.keyboard.press('Escape');
 
-        await page.getByRole('button', { name: 'Advanced options' }).click();
+        await addressField(page).fill('https://www.iana.org/domains');
+        await moreOptions(page).click();
         await page.getByLabel('Folder', { exact: true }).selectOption({ label: 'Campaigns' });
         await page.getByRole('checkbox', { name: 'launch', exact: true }).check();
-        await page.getByPlaceholder('https://example.com/long-url').fill('https://www.iana.org/domains');
-        await page.getByRole('button', { name: 'Create', exact: true }).click();
+        await shortenButton(page).click();
         await expect(rows(page)).toHaveCount(2, { timeout: 15_000 });
 
         await folderFilter.selectOption({ label: 'Campaigns' });
         await expect(rows(page)).toHaveCount(1);
         await expect(linkRow(page, other.code)).toHaveCount(0);
         // The folder chip on the remaining row (the filter's <option> has the same text).
-        await expect(page.locator('div.group').filter({ has: rows(page) }).getByText('Campaigns', { exact: true })).toBeVisible();
+        await expect(rows(page).getByText('Campaigns', { exact: true })).toBeVisible();
 
         await folderFilter.selectOption({ label: 'All folders' });
         await expect(rows(page)).toHaveCount(2);

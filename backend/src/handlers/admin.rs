@@ -53,25 +53,31 @@ fn sum_click_count_as_bigint() -> sea_orm::sea_query::SimpleExpr {
 }
 
 /// A `WHERE` fragment matching links whose destination is suspicious — a
-/// dangerous file extension at the end of the path, or a raw IPv4/bracketed
-/// IPv6 host. Built entirely from the static extension list (no user input), so
-/// embedding it as raw SQL is injection-safe. Kept in SQL so the "suspicious
+/// dangerous file extension at the end of the path, a raw IPv4/bracketed IPv6
+/// host, or a name reserved for tests and examples. The same three rules as
+/// `url_policy::suspicion_reason`, which labels the rows. Built entirely
+/// from the static extension list (no user input), so embedding it as raw SQL is injection-safe. Kept in SQL so the "suspicious
 /// only" filter and the suspicious count both stay correct under pagination
 /// instead of loading every row to test in Rust.
 fn suspicious_sql_condition() -> Condition {
     let alt = crate::utils::url_policy::dangerous_extensions().join("|");
-    // Case-insensitive: dangerous extension inside the PATH (after the host's
-    // first '/'), at a segment boundary. Anchoring to the path is essential —
-    // otherwise a plain `.com` / `.run` domain in the host would match.
+    // Case-insensitive: dangerous extension at the end of the PATH (after the
+    // host's first '/'), trailing slashes aside, its dot plain or encoded.
+    // Anchoring to the path is essential — otherwise a plain `.com` / `.run`
+    // domain in the host would match. Only the last segment counts: a
+    // repository called `next.js` is not a file.
     let ext_re = format!(
-        "links.original_url ~* '^https?://[^/?#]+/[^?#]*\\.({})($|[?#/])'",
+        "links.original_url ~* '^https?://[^/?#]+/[^?#]*(\\.|%2e)({})(/|%2f)*([?#]|$)'",
         alt
     );
     // Case-insensitive: host is a bare IPv4 or bracketed IPv6 literal.
-    let ip_re = "links.original_url ~* '^https?://(\\[[0-9a-f:]+\\]|[0-9]{1,3}(\\.[0-9]{1,3}){3})([:/?#]|$)'";
+    let ip_re = "links.original_url ~* '^https?://([^/?#@]*@)?(\\[[0-9a-f:]+\\]|[0-9]{1,3}(\\.[0-9]{1,3}){3})([:/?#]|$)'";
+    // The names of `url_policy::is_reserved_hostname`, after an optional user part.
+    let reserved_re = "links.original_url ~* '^https?://([^/?#@]*@)?(([^/?#:@]+\\.)?example\\.(com|net|org)|[^/?#:@]+\\.(example|test|invalid))\\.?(:[0-9]*)?([/?#]|$)'";
     Condition::any()
         .add(Expr::cust(ext_re))
         .add(Expr::cust(ip_re))
+        .add(Expr::cust(reserved_re))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1872,44 +1878,49 @@ pub async fn get_admin_stats(
         return e.into_response();
     }
 
+    match admin_stats(&state.db).await {
+        Ok(stats) => (StatusCode::OK, Json(stats)).into_response(),
+        Err(error) => {
+            // A zero here would tell the admin that nothing waits for them.
+            tracing::error!("Failed to load admin stats: {error}");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error")
+        }
+    }
+}
+
+async fn admin_stats(db: &DatabaseConnection) -> Result<AdminStatsResponse, DbErr> {
     let day_ago = (Utc::now() - Duration::hours(24)).naive_utc();
 
-    let total_users = users::Entity::find().count(&state.db).await.unwrap_or(0) as i64;
+    let total_users = users::Entity::find().count(db).await? as i64;
     let active_users = users::Entity::find()
         .filter(users::Column::DeletedAt.is_null())
         .filter(users::Column::DisabledAt.is_null())
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
+        .count(db)
+        .await? as i64;
     let verified_users = users::Entity::find()
         .filter(users::Column::DeletedAt.is_null())
         .filter(users::Column::EmailVerified.eq(true))
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
+        .count(db)
+        .await? as i64;
     let admin_users = users::Entity::find()
         .filter(users::Column::DeletedAt.is_null())
         .filter(users::Column::IsAdmin.eq(true))
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
+        .count(db)
+        .await? as i64;
     let users_today = users::Entity::find()
         .filter(users::Column::CreatedAt.gte(day_ago))
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
+        .count(db)
+        .await? as i64;
 
-    let total_links = links::Entity::find().count(&state.db).await.unwrap_or(0) as i64;
+    let total_links = links::Entity::find().count(db).await? as i64;
     let active_links = links::Entity::find()
         .filter(links::Column::DeletedAt.is_null())
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
+        .count(db)
+        .await? as i64;
     let links_today = links::Entity::find()
         .filter(links::Column::CreatedAt.gte(day_ago))
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
+        .count(db)
+        .await? as i64;
 
     // Aggregate in SQL — loading every link row to sum click counts does not
     // survive a table with millions of rows.
@@ -1917,85 +1928,58 @@ pub async fn get_admin_stats(
         .select_only()
         .column_as(sum_click_count_as_bigint(), "total")
         .into_tuple::<Option<i64>>()
-        .one(&state.db)
-        .await
-        .ok()
-        .flatten()
+        .one(db)
+        .await?
         .flatten()
         .unwrap_or(0);
 
     let clicks_today = click_events::Entity::find()
         .filter(click_events::Column::CreatedAt.gte(day_ago))
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
+        .count(db)
+        .await? as i64;
 
-    let total_orgs = organizations::Entity::find()
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
-    let blocked_links_count = blocked_links::Entity::find()
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
-    let blocked_domains_count = blocked_domains::Entity::find()
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
-    let blocked_email_domains_count = blocked_email_domains::Entity::find()
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
+    let total_orgs = organizations::Entity::find().count(db).await? as i64;
+    let blocked_links_count = blocked_links::Entity::find().count(db).await? as i64;
+    let blocked_domains_count = blocked_domains::Entity::find().count(db).await? as i64;
+    let blocked_email_domains_count = blocked_email_domains::Entity::find().count(db).await? as i64;
     let disabled_users_count = users::Entity::find()
         .filter(users::Column::DeletedAt.is_null())
         .filter(users::Column::DisabledAt.is_not_null())
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
+        .count(db)
+        .await? as i64;
 
     let suspicious_links_count = links::Entity::find()
         .filter(links::Column::DeletedAt.is_null())
         .filter(suspicious_sql_condition())
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
+        .count(db)
+        .await? as i64;
 
-    let email_case_collisions = count_email_case_collisions(&state.db)
-        .await
-        .unwrap_or_else(|e| {
-            tracing::error!("Failed to count email case collisions: {}", e);
-            0
-        });
+    let email_case_collisions = count_email_case_collisions(db).await?;
     let open_reports = abuse_reports::Entity::find()
         .filter(abuse_reports::Column::Status.eq("open"))
-        .count(&state.db)
-        .await
-        .unwrap_or(0) as i64;
+        .count(db)
+        .await? as i64;
 
-    (
-        StatusCode::OK,
-        Json(AdminStatsResponse {
-            total_users,
-            active_users,
-            verified_users,
-            admin_users,
-            total_links,
-            active_links,
-            total_clicks,
-            total_orgs,
-            users_today,
-            links_today,
-            clicks_today,
-            blocked_links_count,
-            blocked_domains_count,
-            blocked_email_domains_count,
-            disabled_users_count,
-            suspicious_links_count,
-            email_case_collisions,
-            open_reports,
-        }),
-    )
-        .into_response()
+    Ok(AdminStatsResponse {
+        total_users,
+        active_users,
+        verified_users,
+        admin_users,
+        total_links,
+        active_links,
+        total_clicks,
+        total_orgs,
+        users_today,
+        links_today,
+        clicks_today,
+        blocked_links_count,
+        blocked_domains_count,
+        blocked_email_domains_count,
+        disabled_users_count,
+        suspicious_links_count,
+        email_case_collisions,
+        open_reports,
+    })
 }
 
 enum BlockDestination {
@@ -2916,9 +2900,8 @@ pub struct AdminLinksQuery {
     pub sort: Option<String>,
     /// Sort order: desc (default) | asc
     pub order: Option<String>,
-    /// When true, return only links flagged suspicious (dangerous file type or
-    /// raw-IP host). Applied after the DB query since the heuristic is computed
-    /// in Rust.
+    /// When true, return only links flagged suspicious: a dangerous file type, a
+    /// raw IP host, or a name reserved for tests and examples.
     pub suspicious: Option<bool>,
 }
 
