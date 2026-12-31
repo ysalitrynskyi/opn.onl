@@ -36,6 +36,17 @@ input, textarea, select {
   background-color: white !important;
   color: oklch(0.217 0.050 270) !important;
 }
+/* Safari draws its own small list button and ignores the height, unless the
+   system look is off. The arrow is then ours to draw. */
+select:not([multiple]) {
+  appearance: none;
+  padding-right: 2.25rem !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23101735' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 0.65rem center;
+  background-repeat: no-repeat;
+  background-size: 1.15rem;
+  text-overflow: ellipsis;
+}
 /* Placeholders are text too: the faint token, which reaches 4.5:1 on the
    white field background above. */
 input::placeholder, textarea::placeholder {
