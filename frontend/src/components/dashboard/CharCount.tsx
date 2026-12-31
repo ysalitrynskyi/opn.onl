@@ -9,7 +9,7 @@ export default function CharCount({ length, max }: { length: number; max: number
     const count = Math.abs(remaining);
     const noun = pluralize(count, 'character');
     return (
-        <p className={`mt-1.5 text-xs ${remaining <= 100 ? 'text-danger' : 'text-faint'}`} aria-live="polite">
+        <p className={`mt-1.5 text-[0.95rem] ${remaining <= 100 ? 'text-danger' : 'text-muted'}`} aria-live="polite">
             {over ? `${count.toLocaleString()} ${noun} over the limit` : `${count.toLocaleString()} ${noun} left`}
         </p>
     );

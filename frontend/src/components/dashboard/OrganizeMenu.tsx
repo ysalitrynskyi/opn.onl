@@ -3,6 +3,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import { API_ENDPOINTS, authFetch, responseError } from '../../config/api';
 import { pluralize } from '../../utils/plural';
 import { swatchColor, type CatalogItem } from './linkScope';
+import { dangerButton, field, quietButton, textButton } from './controls';
 
 interface OrganizeMenuProps {
     orgId: number | null;
@@ -16,8 +17,7 @@ interface OrganizeMenuProps {
 const MAX_NAME = 100;
 const DEFAULT_COLOR = '#2563eb';
 
-const fieldClass = 'min-w-0 flex-1 rounded-lg border border-line2 bg-surface px-3 py-1.5 text-sm text-ink outline-none transition-colors focus:border-primary-500 placeholder:text-faint';
-const buttonClass = 'inline-flex items-center gap-1.5 rounded-lg border border-line2 bg-surface px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-ink/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 disabled:cursor-wait disabled:opacity-50';
+const swatch = 'h-11 w-11 shrink-0 cursor-pointer rounded-lg border border-faint bg-surface p-1.5';
 
 type Kind = 'folder' | 'tag';
 
@@ -66,9 +66,9 @@ export default function OrganizeMenu({
                 aria-expanded={open}
                 aria-controls="organize-panel"
                 onClick={() => setOpen(value => !value)}
-                className={buttonClass}
+                className={quietButton}
             >
-                <SlidersHorizontal className="h-4 w-4 text-muted" />
+                <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
                 Manage
             </button>
             {open && (
@@ -76,7 +76,7 @@ export default function OrganizeMenu({
                     id="organize-panel"
                     role="region"
                     aria-label="Manage folders and tags"
-                    className="absolute right-0 z-30 mt-2 w-[min(100vw-2rem,22rem)] rounded-xl border border-line2 bg-surface p-4 shadow-lift"
+                    className="absolute right-0 z-30 mt-2 max-h-[70vh] w-[min(90vw,26rem)] overflow-y-auto rounded-2xl border border-line2 bg-surface p-4 shadow-lift"
                 >
                     <ResourceSection
                         kind="folder"
@@ -206,24 +206,24 @@ function ResourceSection({
     };
 
     return (
-        <section className="mb-4 last:mb-0">
-            <h3 className="font-mono text-xs uppercase tracking-[0.14em] text-faint mb-2">{Noun}s</h3>
-            {items.length === 0 && <p className="mb-2 text-sm text-muted">No {noun}s yet</p>}
-            <ul className="mb-2 space-y-1.5">
+        <section className="mb-6 last:mb-0">
+            <h3 className="mb-1 text-lg">{Noun}s</h3>
+            {items.length === 0 && <p className="mb-2 text-muted">No {noun}s yet</p>}
+            <ul className="mb-3 divide-y divide-line2 border-y border-line2">
                 {items.map(item => (
-                    <li key={item.id} className="rounded-lg border border-line px-2 py-1.5">
+                    <li key={item.id} className="py-1">
                         {pendingDelete?.id === item.id ? (
-                            <div>
-                                <p className="text-sm text-ink">{confirmText(item)}</p>
+                            <div className="py-2">
+                                <p className="text-ink">{confirmText(item)}</p>
                                 <div className="mt-2 flex justify-end gap-2">
-                                    <button type="button" onClick={() => setPendingDelete(null)} disabled={busy} className={buttonClass}>
+                                    <button type="button" onClick={() => setPendingDelete(null)} disabled={busy} className={quietButton}>
                                         Cancel
                                     </button>
                                     <button
                                         type="button"
                                         onClick={() => { void remove(item); }}
                                         disabled={busy}
-                                        className="inline-flex items-center rounded-lg bg-danger px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-danger/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger disabled:cursor-wait disabled:opacity-50"
+                                        className={dangerButton}
                                     >
                                         Delete {noun}
                                     </button>
@@ -244,7 +244,7 @@ function ResourceSection({
                                     value={editColor}
                                     onChange={(event) => setEditColor(event.target.value)}
                                     aria-label={`${Noun} color`}
-                                    className="h-8 w-8 cursor-pointer rounded border border-line2 bg-surface p-0.5"
+                                    className={swatch}
                                 />
                                 <label className="sr-only" htmlFor={`${kind}-name-${item.id}`}>{Noun} name</label>
                                 <input
@@ -253,10 +253,10 @@ function ResourceSection({
                                     onChange={(event) => setEditName(event.target.value)}
                                     maxLength={MAX_NAME}
                                     aria-label={`${Noun} name`}
-                                    className={fieldClass}
+                                    className={`${field} !w-auto flex-1 basis-32`}
                                 />
-                                <button type="submit" disabled={busy || !editName.trim()} className={buttonClass}>Save {noun}</button>
-                                <button type="button" onClick={() => setEditingId(null)} disabled={busy} className={buttonClass}>Cancel</button>
+                                <button type="submit" disabled={busy || !editName.trim()} className={quietButton}>Save {noun}</button>
+                                <button type="button" onClick={() => setEditingId(null)} disabled={busy} className={quietButton}>Cancel</button>
                             </form>
                         ) : (
                             <div className="flex items-center gap-2">
@@ -265,7 +265,7 @@ function ResourceSection({
                                     style={{ backgroundColor: swatchColor(item.color) }}
                                     aria-hidden="true"
                                 />
-                                <span className="min-w-0 flex-1 truncate text-sm text-ink">{item.name}</span>
+                                <span className="min-w-0 flex-1 truncate text-ink">{item.name}</span>
                                 <button
                                     type="button"
                                     aria-label={`Rename ${noun} ${item.name}`}
@@ -276,7 +276,7 @@ function ResourceSection({
                                         setEditColor(swatchColor(item.color) ?? DEFAULT_COLOR);
                                     }}
                                     disabled={busy}
-                                    className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 disabled:opacity-50"
+                                    className={`${textButton} px-1.5`}
                                 >
                                     Rename
                                 </button>
@@ -288,7 +288,7 @@ function ResourceSection({
                                         setPendingDelete(item);
                                     }}
                                     disabled={busy}
-                                    className="text-sm text-danger underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger disabled:opacity-50"
+                                    className={`${textButton} px-1.5 !text-danger`}
                                 >
                                     Delete
                                 </button>
@@ -305,7 +305,7 @@ function ResourceSection({
                     value={color}
                     onChange={(event) => setColor(event.target.value)}
                     aria-label={`New ${noun} color`}
-                    className="h-8 w-8 cursor-pointer rounded border border-line2 bg-surface p-0.5"
+                    className={swatch}
                 />
                 <label className="sr-only" htmlFor={`new-${kind}-name`}>New {noun} name</label>
                 <input
@@ -315,11 +315,11 @@ function ResourceSection({
                     maxLength={MAX_NAME}
                     placeholder={`${Noun} name`}
                     aria-label={`New ${noun} name`}
-                    className={fieldClass}
+                    className={`${field} !w-auto flex-1 basis-32`}
                 />
-                <button type="submit" disabled={busy || !name.trim()} className={buttonClass}>Add {noun}</button>
+                <button type="submit" disabled={busy || !name.trim()} className={quietButton}>Add {noun}</button>
             </form>
-            {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
+            {error && <p role="alert" className="mt-2 font-medium text-danger">{error}</p>}
         </section>
     );
 }

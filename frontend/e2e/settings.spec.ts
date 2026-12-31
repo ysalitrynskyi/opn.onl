@@ -45,11 +45,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 /** Open /settings signed in as `user` and wait until the account has loaded. */
-async function openSettings(page: Page, user: TestUser): Promise<void> {
+async function openSettings(page: Page, user: TestUser, part?: string): Promise<void> {
     await signIn(page, user);
     await page.goto('/settings');
     // The page is lazy-loaded and makes four API calls before it renders.
     await expect(page.getByText(user.email, { exact: true })).toBeVisible({ timeout: 30_000 });
+    if (part) await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: part }).click();
 }
 
 function login(request: Parameters<typeof api>[0], email: string, password: string) {
@@ -69,8 +70,8 @@ test.describe('Settings page', () => {
 
         await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
         await expect(page.getByText('Verified', { exact: true })).toBeVisible();
-        await expect(page.getByText('Total Links', { exact: true }).locator('..')).toHaveText(/^Total Links\s*1$/);
-        await expect(page.getByText('Total Clicks', { exact: true }).locator('..')).toHaveText(/^Total Clicks\s*0$/);
+        await expect(page.getByText('Total links', { exact: true }).locator('..')).toHaveText(/^Total links\s*1$/);
+        await expect(page.getByText('Total clicks', { exact: true }).locator('..')).toHaveText(/^Total clicks\s*0$/);
     });
 
     test('marks an unverified account and offers to resend the email', async ({ page, request }) => {
@@ -83,30 +84,30 @@ test.describe('Settings page', () => {
     });
 
     test('shows an account without passkeys and offers to add one', async ({ page, account }) => {
-        await openSettings(page, account);
+        await openSettings(page, account, 'Sign-in');
 
-        await expect(page.getByRole('heading', { level: 2, name: 'Passkeys' })).toBeVisible();
-        await expect(page.getByText('Passwordless authentication')).toBeVisible();
+        await expect(page.getByRole('heading', { level: 3, name: 'Passkeys' })).toBeVisible();
+        await expect(page.getByText('Sign in with your fingerprint, face or device PIN instead of a password.')).toBeVisible();
         await expect(page.getByText('No passkeys registered')).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Add Passkey' })).toBeEnabled();
+        await expect(page.getByRole('button', { name: 'Add passkey' })).toBeEnabled();
     });
 
     test('changes the password', async ({ page, request }) => {
         const user = await createUser(request);
-        await openSettings(page, user);
+        await openSettings(page, user, 'Sign-in');
         const newPassword = `Changed-${randomUUID().slice(0, 8)}!`;
 
-        await expect(page.getByRole('heading', { level: 2, name: 'Security' })).toBeVisible();
-        await page.getByRole('button', { name: 'Change Password' }).click();
+        await expect(page.getByRole('heading', { level: 2, name: 'Sign-in and security' })).toBeVisible();
+        await page.getByRole('button', { name: 'Change password' }).click();
         await page.getByLabel('Current password').fill(user.password);
         await page.getByLabel('New password', { exact: true }).fill(newPassword);
         await page.getByLabel('Confirm new password').fill(newPassword);
         const changed = page.waitForResponse((r) => r.url() === `${API_URL}/auth/change-password`);
-        await page.getByRole('button', { name: 'Update Password' }).click();
+        await page.getByRole('button', { name: 'Update password' }).click();
         expect((await changed).status()).toBe(200);
 
         await expect(page.getByText('Password changed successfully')).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Change Password' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Change password' })).toBeVisible();
 
         expect((await login(request, user.email, newPassword)).status()).toBe(200);
         expect((await login(request, user.email, user.password)).status()).toBe(401);
@@ -119,33 +120,33 @@ test.describe('Settings page', () => {
     });
 
     test('keeps the password when the current one is wrong', async ({ page, request, account }) => {
-        await openSettings(page, account);
+        await openSettings(page, account, 'Sign-in');
 
-        await page.getByRole('button', { name: 'Change Password' }).click();
+        await page.getByRole('button', { name: 'Change password' }).click();
         await page.getByLabel('Current password').fill('not-my-password');
         await page.getByLabel('New password', { exact: true }).fill('Another-Password-789!');
         await page.getByLabel('Confirm new password').fill('Another-Password-789!');
         const changed = page.waitForResponse((r) => r.url() === `${API_URL}/auth/change-password`);
-        await page.getByRole('button', { name: 'Update Password' }).click();
+        await page.getByRole('button', { name: 'Update password' }).click();
         expect((await changed).status()).toBe(400);
 
         await expect(page.getByRole('alert')).toContainText('Current password is incorrect');
-        await expect(page).toHaveURL('/settings');
+        await expect(page).toHaveURL('/settings?part=security');
         expect((await login(request, account.email, account.password)).status()).toBe(200);
     });
 
     test('checks that the new passwords match before sending them', async ({ page, account }) => {
-        await openSettings(page, account);
+        await openSettings(page, account, 'Sign-in');
         const sent: string[] = [];
         page.on('request', (r) => {
             if (r.url() === `${API_URL}/auth/change-password`) sent.push(r.url());
         });
 
-        await page.getByRole('button', { name: 'Change Password' }).click();
+        await page.getByRole('button', { name: 'Change password' }).click();
         await page.getByLabel('Current password').fill(account.password);
         await page.getByLabel('New password', { exact: true }).fill('First-Choice-123!');
         await page.getByLabel('Confirm new password').fill('Second-Choice-123!');
-        await page.getByRole('button', { name: 'Update Password' }).click();
+        await page.getByRole('button', { name: 'Update password' }).click();
 
         await expect(page.getByRole('alert')).toContainText('Passwords do not match');
         expect(sent).toEqual([]);
@@ -156,11 +157,11 @@ test.describe('Settings page', () => {
         const link = await createLink(request, user.token, {
             original_url: `https://www.iana.org/help/example-domains?export=${randomUUID()}`,
         });
-        await openSettings(page, user);
+        await openSettings(page, user, 'Your data');
 
-        await expect(page.getByRole('heading', { level: 2, name: 'Data' })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 2, name: 'Your data' })).toBeVisible();
         const download = page.waitForEvent('download');
-        await page.getByRole('button', { name: 'Export All Links (CSV)' }).click();
+        await page.getByRole('button', { name: 'Export all links (CSV)' }).click();
         const file = await download;
 
         expect(file.suggestedFilename()).toBe('opn_onl_links.csv');
@@ -175,10 +176,10 @@ test.describe('Settings page', () => {
 
     test('creates an API key, shows it once, and revokes it', async ({ page, request }) => {
         const user = await createUser(request);
-        await openSettings(page, user);
+        await openSettings(page, user, 'API keys');
 
-        await expect(page.getByRole('heading', { level: 2, name: 'API Keys' })).toBeVisible();
-        await page.getByPlaceholder('Key name (e.g. MCP on my laptop)').fill('e2e laptop');
+        await expect(page.getByRole('heading', { level: 2, name: 'API keys and MCP' })).toBeVisible();
+        await page.getByLabel('Key name').fill('e2e laptop');
         const created = page.waitForResponse(
             (r) => r.url() === `${API_URL}/auth/api-keys` && r.request().method() === 'POST',
         );
@@ -224,11 +225,11 @@ test.describe('Settings page', () => {
             'the e2e backend runs without ENABLE_ACCOUNT_DELETION',
         ).toBe(false);
 
-        await openSettings(page, account);
+        await openSettings(page, account, 'Your data');
 
-        // Rendered from the same /auth/settings response as the danger zone.
-        await expect(page.getByRole('heading', { level: 2, name: 'API Keys' })).toBeVisible();
-        await expect(page.getByRole('heading', { name: 'Danger Zone' })).toHaveCount(0);
+        // Rendered from the same /auth/settings response as the deletion part.
+        await expect(page.getByRole('heading', { level: 2, name: 'Your data' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Delete account' })).toHaveCount(0);
         await expect(page.getByRole('button', { name: /delete account/i })).toHaveCount(0);
     });
 
@@ -244,7 +245,7 @@ test.describe('Settings page', () => {
             await page.waitForTimeout(1_100);
             await page.reload();
             await expect(page.getByText(account.email, { exact: true })).toBeVisible();
-            await expect(page.getByRole('heading', { level: 2, name: 'Passkeys' })).toBeVisible();
+            await expect(page.getByRole('heading', { level: 2, name: 'Account' })).toBeVisible();
         }
     });
 
@@ -253,7 +254,7 @@ test.describe('Settings page', () => {
         const link = await createLink(request, user.token, { title: 'Original title' });
         expect((await api(request, 'put', `/links/${link.id}`, user.token, { bio_visible: true })).status()).toBe(200);
 
-        await openSettings(page, user);
+        await openSettings(page, user, 'Profile page');
         const username = `e2e${randomUUID().replace(/-/g, '').slice(0, 8)}`;
         await page.getByLabel('Username').fill(username);
         await page.getByRole('checkbox', { name: 'Make my bio page public' }).check();

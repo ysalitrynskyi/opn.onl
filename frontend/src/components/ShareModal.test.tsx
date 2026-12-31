@@ -18,7 +18,7 @@ describe('ShareModal Component', () => {
     describe('Rendering', () => {
         it('renders modal with correct title', () => {
             render(<ShareModal {...defaultProps} />);
-            expect(screen.getByText('Share Link')).toBeInTheDocument();
+            expect(screen.getByRole('dialog', { name: 'Share link' })).toBeInTheDocument();
         });
 
         it('displays the URL to share', () => {

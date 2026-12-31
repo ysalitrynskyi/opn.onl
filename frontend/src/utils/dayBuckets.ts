@@ -54,7 +54,7 @@ export function zeroFillUtcDays(clicks: DayCount[]): DayCount[] {
     return filled;
 }
 
-/** Inclusive window of UTC calendar days ending at `now`. Compares the
+/** The last `days` UTC calendar days, today included. Compares the
  *  `YYYY-MM-DD` strings directly so time-of-day and local TZ cannot drop
  *  the first day of the window. */
 export function sumClicksInUtcWindow(
@@ -63,7 +63,7 @@ export function sumClicksInUtcWindow(
     now: Date = new Date(),
 ): number {
     const start = new Date(now.getTime());
-    start.setUTCDate(start.getUTCDate() - days);
+    start.setUTCDate(start.getUTCDate() - (days - 1));
     const from = start.toISOString().slice(0, 10);
     return clicks.filter(d => d.date >= from).reduce((sum, d) => sum + d.count, 0);
 }

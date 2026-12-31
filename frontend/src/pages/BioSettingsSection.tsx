@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
-import { ArrowDown, ArrowUp, Loader2, User } from 'lucide-react';
+import { ArrowDown, ArrowUp, ExternalLink, Loader2 } from 'lucide-react';
 import { API_ENDPOINTS, authFetch, responseError, shortLinkHost, totalCount } from '../config/api';
 import { MAX_BIO_ORDER, bioOrderFits } from './bioOrder';
 import { isSafeHttpUrl } from '../utils';
 import { pluralize } from '../utils/plural';
+import { checkRow, checkbox, field, hint, iconButton, label as labelClass, mainButton, quietButton, textButton } from '../components/dashboard/controls';
 import { BIO_THEMES, bioThemeId, type BioThemeId } from './bioThemes';
 
 const MAX_AVATAR_URL_CHARS = 2048;
@@ -38,8 +38,6 @@ interface BioSettingsSectionProps<T extends BioCarrier> {
     onProfile: (next: T) => void;
     onError: (message: string) => void;
     onSuccess: (message: string) => void;
-    inputClass: string;
-    labelClass: string;
 }
 
 function isBioLink(value: unknown): value is BioLinkRow {
@@ -86,8 +84,6 @@ export default function BioSettingsSection<T extends BioCarrier>({
     onProfile,
     onError,
     onSuccess,
-    inputClass,
-    labelClass,
 }: BioSettingsSectionProps<T>) {
     const [bioUsername, setBioUsername] = useState(profile.bio_username ?? '');
     const [bioEnabled, setBioEnabled] = useState(Boolean(profile.bio_enabled));
@@ -318,67 +314,48 @@ export default function BioSettingsSection<T extends BioCarrier>({
     const initial = (bioUsername || profile.bio_username || '?').replace('@', '').charAt(0).toUpperCase() || '?';
 
     return (
-        <motion.section
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.18 }}
-            className="rounded-2xl border border-line2 bg-surface shadow-subtle overflow-hidden"
-        >
-            <div className="p-6 border-b border-line">
-                <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-paper">
-                        <User className="h-5 w-5 text-muted" />
-                    </div>
-                    <div>
-                        <h2 className="font-display text-lg font-bold text-ink tracking-tight">Public profile</h2>
-                        <p className="text-sm text-muted">A link-in-bio page for your links — off until you turn it on</p>
-                    </div>
-                </div>
-            </div>
-            <form onSubmit={handleSaveBio} className="p-6 space-y-4">
+        <>
+            <h2 className="text-3xl">Profile page</h2>
+            <p className="mt-2 max-w-prose text-muted">One public page with the links you choose. It is off until you turn it on.</p>
+            <form onSubmit={handleSaveBio} className="mt-6 space-y-5">
                 <div>
-                    <label htmlFor="bio-username" className="block text-sm font-medium text-ink mb-1.5">Username</label>
-                    <div className="flex items-center gap-2">
-                        <span className="text-sm text-faint">{shortLinkHost()}/@</span>
-                        <input
-                            id="bio-username"
-                            type="text"
-                            value={bioUsername}
-                            onChange={(e) => setBioUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''))}
-                            placeholder="yourname"
-                            maxLength={30}
-                            className={inputClass}
-                        />
-                    </div>
-                </div>
-                <label className="flex items-center gap-2.5 text-sm text-ink cursor-pointer">
+                    <label htmlFor="bio-username" className={labelClass}>Username</label>
                     <input
-                        type="checkbox"
-                        checked={bioEnabled}
-                        onChange={(e) => setBioEnabled(e.target.checked)}
-                        className="h-4 w-4 rounded border-line2 text-primary-600 focus:ring-primary-500"
+                        id="bio-username"
+                        type="text"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        aria-describedby="bio-address"
+                        value={bioUsername}
+                        onChange={(e) => setBioUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''))}
+                        placeholder="yourname"
+                        maxLength={30}
+                        className={field}
                     />
+                    <p id="bio-address" className={`${hint} [overflow-wrap:anywhere]`}>
+                        Your page: {shortLinkHost()}/@{bioUsername || 'yourname'}
+                    </p>
+                </div>
+                <label className={checkRow}>
+                    <input type="checkbox" checked={bioEnabled} onChange={(e) => setBioEnabled(e.target.checked)} className={checkbox} />
                     Make my bio page public
                 </label>
                 <fieldset>
                     <legend className={labelClass}>Theme</legend>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-x-6">
                         {BIO_THEMES.map((theme) => (
-                            <label
-                                key={theme.id || 'light'}
-                                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer ${bioTheme === theme.id ? 'border-primary-500 bg-primary-50 text-ink' : 'border-line2 text-ink'}`}
-                            >
+                            <label key={theme.id || 'light'} className={checkRow}>
                                 <input
                                     type="radio"
                                     name="bio-theme"
                                     value={theme.id}
                                     checked={bioTheme === theme.id}
                                     onChange={() => setBioTheme(theme.id)}
-                                    className="h-4 w-4 border-line2 text-primary-600 focus:ring-primary-500"
+                                    className={checkbox}
                                 />
                                 <span
                                     aria-hidden="true"
-                                    className={`h-3.5 w-3.5 rounded-full border border-line2 ${theme.id === 'ink' ? 'bg-ink' : theme.id === 'cobalt' ? 'bg-primary-700' : 'bg-surface'}`}
+                                    className={`h-5 w-5 rounded-full border border-faint ${theme.id === 'ink' ? 'bg-ink' : theme.id === 'cobalt' ? 'bg-primary-700' : 'bg-surface'}`}
                                 />
                                 {theme.name}
                             </label>
@@ -392,11 +369,11 @@ export default function BioSettingsSection<T extends BioCarrier>({
                             <img
                                 src={API_ENDPOINTS.bioAvatar(savedAvatar)}
                                 alt="Avatar preview"
-                                className="h-12 w-12 rounded-full object-cover border border-line2"
+                                className="h-12 w-12 shrink-0 rounded-full border border-line2 object-cover"
                                 onError={() => setAvatarFailed(true)}
                             />
                         ) : (
-                            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-line bg-primary-100 text-sm font-bold text-primary-700">
+                            <div aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary-100 text-lg font-bold text-primary-700">
                                 {initial}
                             </div>
                         )}
@@ -407,112 +384,103 @@ export default function BioSettingsSection<T extends BioCarrier>({
                             onChange={(e) => setAvatarUrl(e.target.value)}
                             placeholder="https://example.com/avatar.png"
                             maxLength={MAX_AVATAR_URL_CHARS}
-                            className={inputClass}
+                            aria-describedby="bio-avatar-hint"
+                            className={field}
                         />
                     </div>
-                    <p className="text-xs text-faint mt-1">An http or https image. Leave blank to remove it. The preview uses your public page.</p>
+                    <p id="bio-avatar-hint" className={hint}>An http or https image. Leave blank to remove it. The preview uses your public page.</p>
                 </div>
-                <div className="flex items-center gap-3">
-                    <button
-                        type="submit"
-                        disabled={savingBio}
-                        className="rounded-lg bg-primary-600 px-4 py-2 font-semibold text-white transition-colors hover:bg-primary-700 disabled:opacity-50"
-                    >
-                        {savingBio ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save'}
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <button type="submit" disabled={savingBio} className={mainButton}>
+                        {savingBio && <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />}
+                        Save
                     </button>
-                    {bioEnabled && bioUsername && (
-                        <a href={`/@${bioUsername}`} target="_blank" rel="noreferrer" className="text-sm font-medium text-primary-600 hover:text-primary-700">
-                            View page →
+                    {profile.bio_enabled && profile.bio_username && (
+                        <a href={`/@${profile.bio_username}`} target="_blank" rel="noreferrer" className={textButton}>
+                            View page
+                            <ExternalLink className="h-5 w-5" aria-hidden="true" />
                         </a>
                     )}
                 </div>
             </form>
-            <div className="px-6 pb-6 space-y-3">
-                <div>
-                    <h3 className="font-display text-sm font-bold text-ink">Links on your page</h3>
-                    {!wantsLinks && (
-                        <button
-                            type="button"
-                            onClick={() => setLinksAsked(true)}
-                            className="mt-2 text-sm font-medium text-primary-600 hover:text-primary-700"
-                        >
-                            Show links on your page
-                        </button>
-                    )}
-                    {linksError && (
-                        <p role="alert" className="text-sm text-danger mt-1">{linksError}</p>
-                    )}
-                    {!linksError && !linksLoading && linksReady && (
-                        <p className="text-xs text-faint mt-1">
-                            {bioLinks.length === 0
-                                ? 'No links on your bio page yet. Turn on “Show this link on my bio page” in a link’s edit dialog.'
-                                : `${bioLinks.length} ${pluralize(bioLinks.length, 'link')} on your page. Leave a label blank to use the link’s title.`}
-                            {orgLinkCount > 0 && ` ${orgLinkCount} ${pluralize(orgLinkCount, 'organization link')} ${pluralize(orgLinkCount, 'stays', 'stay')} at the end of the page and ${pluralize(orgLinkCount, 'is', 'are')} not part of this order.`}
-                            {!bioOrderFits(bioLinks.length) && ` Reordering is available for up to ${MAX_BIO_ORDER} links. Hide one to rearrange them.`}
-                        </p>
-                    )}
-                </div>
+            <section className="mt-10">
+                <h3 className="text-xl">Links on your page</h3>
+                {!wantsLinks && (
+                    <button type="button" onClick={() => setLinksAsked(true)} className={`${quietButton} mt-3`}>
+                        Show links on your page
+                    </button>
+                )}
+                {linksError && (
+                    <p role="alert" className="mt-1 font-medium text-danger">{linksError}</p>
+                )}
+                {!linksError && !linksLoading && linksReady && (
+                    <p className="mt-1 text-muted">
+                        {bioLinks.length === 0
+                            ? 'No links on your bio page yet. Turn on “Show this link on my bio page” in a link’s edit dialog.'
+                            : `${bioLinks.length} ${pluralize(bioLinks.length, 'link')} on your page. Leave a label blank to use the link’s title.`}
+                        {orgLinkCount > 0 && ` ${orgLinkCount} ${pluralize(orgLinkCount, 'organization link')} ${pluralize(orgLinkCount, 'stays', 'stay')} at the end of the page and ${pluralize(orgLinkCount, 'is', 'are')} not part of this order.`}
+                        {!bioOrderFits(bioLinks.length) && ` Reordering is available for up to ${MAX_BIO_ORDER} links. Hide one to rearrange them.`}
+                    </p>
+                )}
                 {linksLoading ? (
-                    <p className="text-sm text-faint">Loading your bio links…</p>
+                    <p className="mt-1 text-muted">Loading your bio links…</p>
                 ) : bioLinks.length > 0 && (
-                    <ul className="space-y-2" aria-busy={savingOrder}>
+                    <ul className="mt-3 divide-y divide-line2 border-y border-line2" aria-busy={savingOrder}>
                         {bioLinks.map((link, index) => {
                             const name = linkName(link);
                             return (
-                                <li key={link.id} className="rounded-lg border border-line p-3 space-y-2">
+                                <li key={link.id} className="py-3">
                                     <div className="flex items-center justify-between gap-3">
                                         <div className="min-w-0">
-                                            <p className="font-medium text-ink truncate">{name}</p>
-                                            <p className="font-mono text-xs text-faint truncate">{link.code}</p>
+                                            <p className="truncate font-semibold text-ink">{name}</p>
+                                            <p className="truncate font-mono text-[0.95rem] text-muted">{link.code}</p>
                                         </div>
-                                        <span className="inline-flex items-center gap-1">
+                                        <span className="flex">
                                             <button
                                                 type="button"
                                                 aria-label={`Move ${name} up`}
                                                 disabled={index === 0 || savingOrder || reorderLocked}
                                                 onClick={() => moveLink(index, -1)}
-                                                className="rounded p-1 text-faint transition-colors hover:text-ink disabled:opacity-40 disabled:hover:text-faint"
+                                                className={iconButton}
                                             >
-                                                <ArrowUp className="h-3.5 w-3.5" />
+                                                <ArrowUp className="h-5 w-5" aria-hidden="true" />
                                             </button>
                                             <button
                                                 type="button"
                                                 aria-label={`Move ${name} down`}
                                                 disabled={index === bioLinks.length - 1 || savingOrder || reorderLocked}
                                                 onClick={() => moveLink(index, 1)}
-                                                className="rounded p-1 text-faint transition-colors hover:text-ink disabled:opacity-40 disabled:hover:text-faint"
+                                                className={iconButton}
                                             >
-                                                <ArrowDown className="h-3.5 w-3.5" />
+                                                <ArrowDown className="h-5 w-5" aria-hidden="true" />
                                             </button>
                                         </span>
                                     </div>
-                                    <div>
-                                        <label htmlFor={`bio-label-${link.id}`} className="block text-xs text-muted mb-1">
-                                            Label <span className="sr-only">for {name}</span>
-                                        </label>
-                                        <input
-                                            id={`bio-label-${link.id}`}
-                                            type="text"
-                                            value={labelDrafts[link.id] ?? ''}
-                                            maxLength={MAX_BIO_LABEL_CHARS}
-                                            placeholder="Shown instead of the title"
-                                            onChange={(e) => replaceDrafts({ ...labelDraftsRef.current, [link.id]: e.target.value })}
-                                            onBlur={() => saveLabel(link)}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter') {
-                                                    e.preventDefault();
-                                                    e.currentTarget.blur();
-                                                }
-                                            }}
-                                            className={inputClass}
-                                        />
-                                    </div>
+                                    <label htmlFor={`bio-label-${link.id}`} className={`${labelClass} mt-1`}>
+                                        Label <span className="sr-only">for {name}</span>
+                                    </label>
+                                    <input
+                                        id={`bio-label-${link.id}`}
+                                        type="text"
+                                        value={labelDrafts[link.id] ?? ''}
+                                        maxLength={MAX_BIO_LABEL_CHARS}
+                                        placeholder="Shown instead of the title"
+                                        onChange={(e) => replaceDrafts({ ...labelDraftsRef.current, [link.id]: e.target.value })}
+                                        onBlur={() => saveLabel(link)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                e.currentTarget.blur();
+                                            }
+                                        }}
+                                        className={field}
+                                    />
                                 </li>
                             );
                         })}
                     </ul>
                 )}
-            </div>
-        </motion.section>
+            </section>
+        </>
     );
 }

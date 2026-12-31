@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, Check, Loader2, Plus, Users, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { API_ENDPOINTS, authFetch, failureMessage, responseError, SessionExpiredError } from '../config/api';
 import SEO from '../components/SEO';
-import { useFocusTrap } from '../hooks/useFocusTrap';
+import { dangerButton, field, label, mainButton, quietButton, textButton } from '../components/dashboard/controls';
+import DialogFrame from '../components/dashboard/DialogFrame';
+import Notice from '../components/dashboard/Notice';
 import { pluralize } from '../utils/plural';
 import { safeLocalStorage } from '../utils/storage';
 import logger from '../utils/logger';
@@ -129,41 +130,13 @@ function auditDetail(details: unknown): string | null {
     return parts.length > 0 ? parts.join(' · ') : null;
 }
 
-const inputClass = 'w-full rounded-lg border border-line2 bg-surface px-4 py-2 text-sm text-ink outline-none transition-colors focus:border-primary-500 placeholder:text-faint';
-const labelClass = 'block font-mono text-xs uppercase tracking-[0.14em] text-faint mb-1.5';
-const primaryBtn = 'inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-700 disabled:opacity-50';
-const quietBtn = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-line2 px-4 py-2 text-sm font-medium text-muted transition-colors hover:border-ink/30 hover:text-ink disabled:opacity-50';
-const dangerBtn = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger/20 disabled:opacity-50';
-
-function ConfirmDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-    const dialogRef = useRef<HTMLDivElement>(null);
-    useFocusTrap(dialogRef);
-
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') onClose();
-        };
-        document.addEventListener('keydown', onKey);
-        return () => document.removeEventListener('keydown', onKey);
-    }, [onClose]);
-
-    return createPortal(
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-ink/40 p-4 sm:items-center" onClick={onClose}>
-            <div
-                ref={dialogRef}
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="org-dialog-title"
-                className="w-full max-w-md rounded-2xl border border-line2 bg-surface p-6 shadow-lift"
-                onClick={(event) => event.stopPropagation()}
-            >
-                <h2 id="org-dialog-title" className="font-display text-lg font-bold text-ink tracking-tight">{title}</h2>
-                <div className="mt-4">{children}</div>
-            </div>
-        </div>,
-        document.body,
-    );
-}
+/** What each role may do with the team and its links (`handlers/link_access.rs`). */
+const ROLES: [name: string, can: string][] = [
+    ['Owner', 'everything, and is the only one who can hand over or delete the team'],
+    ['Admin', 'manages members and all links'],
+    ['Editor', 'adds and changes links, deletes only their own'],
+    ['Viewer', 'sees links and their clicks'],
+];
 
 function ActivityLog({ orgId }: { orgId: number }) {
     const [offset, setOffset] = useState(0);
@@ -217,67 +190,49 @@ function ActivityLog({ orgId }: { orgId: number }) {
     }
 
     return (
-        <section className="rounded-2xl border border-line2 bg-surface shadow-subtle overflow-hidden">
-            <div className="border-b border-line p-6">
-                <h2 className="font-display text-lg font-bold text-ink tracking-tight">Activity</h2>
-                <p className="text-sm text-muted">Changes to this team, newest first</p>
-            </div>
-            <div className="p-6">
-                {error && (
-                    <div role="alert" className="mb-4 flex flex-col gap-3 text-sm text-danger sm:flex-row sm:items-center">
-                        <span className="break-words">{error}</span>
-                        <button type="button" className={quietBtn} onClick={() => showPage(pending)}>
-                            Try again
+        <section>
+            <h3 className="text-2xl">Activity</h3>
+            <p className="text-muted">Changes to this team, newest first</p>
+            {error && (
+                <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 font-medium text-danger">
+                    <span className="min-w-0 break-words">{error}</span>
+                    <button type="button" className={quietButton} onClick={() => showPage(pending)}>Try again</button>
+                </div>
+            )}
+            {loading && entries === null ? (
+                <Loader2 className="mt-3 h-6 w-6 animate-spin text-primary-600" aria-label="Loading activity" />
+            ) : entries && entries.length > 0 ? (
+                <ul aria-label="Activity" className="mt-3 divide-y divide-line2 border-y border-line2">
+                    {entries.map((entry) => {
+                        const detail = auditDetail(entry.details);
+                        return (
+                            <li key={entry.id} className="py-3">
+                                <p className="text-ink [overflow-wrap:anywhere]">{auditSummary(entry)}</p>
+                                <p className="text-[0.95rem] text-muted [overflow-wrap:anywhere]">
+                                    {formatWhen(entry.created_at)}
+                                    {detail ? ` · ${detail}` : ''}
+                                </p>
+                            </li>
+                        );
+                    })}
+                </ul>
+            ) : error ? null : (
+                <p className="mt-3 text-ink">{offset > 0 ? 'No older activity.' : 'No activity yet.'}</p>
+            )}
+            {(offset > 0 || hasMore) && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                    {offset > 0 && (
+                        <button type="button" className={quietButton} disabled={loading} onClick={() => showPage(Math.max(0, offset - AUDIT_PAGE))}>
+                            Newer
                         </button>
-                    </div>
-                )}
-                {loading && entries === null ? (
-                    <Loader2 className="h-5 w-5 animate-spin text-primary-600" aria-label="Loading activity" />
-                ) : entries && entries.length > 0 ? (
-                    <ul aria-label="Activity" className="divide-y divide-line rounded-lg border border-line">
-                        {entries.map((entry) => {
-                            const detail = auditDetail(entry.details);
-                            return (
-                                <li key={entry.id} className="px-4 py-3">
-                                    <p className="text-sm text-ink">{auditSummary(entry)}</p>
-                                    <p className="mt-0.5 font-mono text-xs text-faint break-all">
-                                        {formatWhen(entry.created_at)}
-                                        {detail ? ` · ${detail}` : ''}
-                                    </p>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                ) : error ? null : (
-                    <p className="text-sm text-muted">
-                        {offset > 0 ? 'No older activity.' : 'No activity yet.'}
-                    </p>
-                )}
-                {(offset > 0 || hasMore) && (
-                    <div className="mt-4 flex flex-wrap gap-2">
-                        {offset > 0 && (
-                            <button
-                                type="button"
-                                className={quietBtn}
-                                disabled={loading}
-                                onClick={() => showPage(Math.max(0, offset - AUDIT_PAGE))}
-                            >
-                                Newer
-                            </button>
-                        )}
-                        {hasMore && (
-                            <button
-                                type="button"
-                                className={quietBtn}
-                                disabled={loading}
-                                onClick={() => showPage(offset + AUDIT_PAGE)}
-                            >
-                                Older
-                            </button>
-                        )}
-                    </div>
-                )}
-            </div>
+                    )}
+                    {hasMore && (
+                        <button type="button" className={quietButton} disabled={loading} onClick={() => showPage(offset + AUDIT_PAGE)}>
+                            Older
+                        </button>
+                    )}
+                </div>
+            )}
         </section>
     );
 }
@@ -299,6 +254,18 @@ async function membersFailure(response: Response): Promise<string> {
     }
     return body?.error || body?.message || 'Could not load members';
 }
+
+const DIALOG_TITLES: Record<Dialog['kind'], string> = {
+    leave: 'Leave team',
+    remove: 'Remove member',
+    transfer: 'Transfer ownership',
+    delete: 'Delete team',
+};
+
+// Said beside each button and again in its dialog.
+const LEAVE_EFFECT = "You will lose access to this team's links. Links you created stay with the team.";
+const TRANSFER_EFFECT = 'They become the owner. You stay on the team as an admin.';
+const DELETE_EFFECT = 'This permanently deletes the team and every link in it. The short links stop working for everyone.';
 
 function listedRole(org: Org): string | null {
     return typeof org.role === 'string' && org.role.length > 0 ? org.role : null;
@@ -339,6 +306,16 @@ export default function Organizations() {
     // `disabled` lands on the next paint. A second click in this turn would
     // send the request again, and its refusal would replace the success notice.
     const inFlight = useRef(false);
+
+    const listHeading = useRef<HTMLHeadingElement>(null);
+    const teamHeading = useRef<HTMLHeadingElement>(null);
+    // On a phone the list and the open team take turns, so focus goes along.
+    const moveFocus = useRef(false);
+    useEffect(() => {
+        if (!moveFocus.current) return;
+        moveFocus.current = false;
+        (selectedId === null ? listHeading : teamHeading).current?.focus();
+    }, [selectedId]);
 
     const selected = orgs.find((org) => org.id === selectedId) ?? null;
 
@@ -489,6 +466,7 @@ export default function Organizations() {
     }, [selected?.id, selected?.name, selected?.slug]);
 
     function selectOrg(id: number) {
+        moveFocus.current = id !== selectedId;
         setSelectedId(id);
         setDialog(null);
         setDialogError('');
@@ -760,450 +738,396 @@ export default function Organizations() {
     const canLeave = selected?.myRole != null && selected.myRole !== 'owner';
     const otherMembers = selected?.members?.filter((member) => member.user_id !== me?.id) ?? [];
 
+    const counts = (org: OrgRow) => (
+        <>
+            <span>{roleLabel(org.myRole)}</span>
+            {' · '}
+            <span>{org.member_count} {pluralize(org.member_count, 'member')}</span>
+            {' · '}
+            <span>{org.link_count} {pluralize(org.link_count, 'link')}</span>
+        </>
+    );
+
     return (
-        <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+        <div className="page-frame py-6 lg:py-10">
             <SEO title="Teams" description="Create a team and manage its members" noIndex />
-            <h1 className="font-display text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Teams</h1>
-            <p className="mt-2 mb-8 max-w-2xl text-sm text-muted">
-                Share links with other people. Your role decides what you can change.
-            </p>
+            <h1 className="text-3xl leading-tight lg:text-[2.75rem]">Teams</h1>
+            <p className="mb-6 mt-2 max-w-prose text-muted">Share links with other people. Your role decides what you can change.</p>
 
             {loadError && (
-                <div role="alert" className="mb-6 flex flex-col gap-3 rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger sm:flex-row sm:items-center">
-                    <div className="flex min-w-0 items-center gap-2">
-                        <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-                        <span className="break-words">{loadError}</span>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => { void loadTeams(); }}
-                        className="shrink-0 rounded-lg border border-danger/30 bg-surface px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-ink/30 sm:ml-auto"
-                    >
-                        Try again
-                    </button>
+                <div role="alert" className="mb-6 flex flex-wrap items-center gap-3 font-semibold text-danger">
+                    <span className="min-w-0 break-words">{loadError}</span>
+                    <button type="button" onClick={() => { void loadTeams(); }} className={quietButton}>Try again</button>
                 </div>
             )}
-
-            {notice && (
-                <div
-                    role={notice.tone === 'error' ? 'alert' : 'status'}
-                    className={`mb-6 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm ${
-                        notice.tone === 'error'
-                            ? 'border-danger/30 bg-danger/5 text-danger'
-                            : 'border-success/30 bg-success/5 text-success'
-                    }`}
-                >
-                    {notice.tone === 'error'
-                        ? <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-                        : <Check className="h-4 w-4 flex-shrink-0" />}
-                    <span className="min-w-0 break-words">{notice.text}</span>
-                    <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss" className="ml-auto">
-                        <X className="h-4 w-4" />
-                    </button>
-                </div>
-            )}
+            {notice && <Notice tone={notice.tone} text={notice.text} onDismiss={() => setNotice(null)} />}
 
             {loading && orgs.length === 0 ? (
                 <div className="flex min-h-[40vh] items-center justify-center">
                     <Loader2 className="h-8 w-8 animate-spin text-primary-600" aria-label="Loading teams" />
                 </div>
             ) : me && (
-                <div className="space-y-6">
-                    <section className="rounded-2xl border border-line2 bg-surface shadow-subtle overflow-hidden">
-                        <div className="border-b border-line p-6">
-                            <h2 className="font-display text-lg font-bold tracking-tight text-ink">New team</h2>
-                            <p className="text-sm text-muted">You become the owner</p>
+                <div className="grid items-start gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+                    <div className={selected ? 'hidden lg:block' : undefined}>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <h2 ref={listHeading} tabIndex={-1} className="text-2xl outline-none">Your teams</h2>
+                            <p className="text-muted">{orgs.length} {pluralize(orgs.length, 'team')}</p>
                         </div>
-                        <form onSubmit={handleCreate} className="grid grid-cols-1 gap-4 p-6 sm:grid-cols-2">
-                            <div className="sm:col-span-1">
-                                <label htmlFor="new-team-name" className={labelClass}>Team name</label>
-                                <input
-                                    id="new-team-name"
-                                    value={teamName}
-                                    onChange={(event) => {
-                                        const next = event.target.value;
-                                        setTeamName(next);
-                                        if (!slugEdited) setTeamSlug(suggestSlug(next));
-                                    }}
-                                    maxLength={100}
-                                    required
-                                    className={inputClass}
-                                    placeholder="Acme"
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor="new-team-slug" className={labelClass}>Team slug</label>
-                                <input
-                                    id="new-team-slug"
-                                    value={teamSlug}
-                                    onChange={(event) => {
-                                        setSlugEdited(true);
-                                        setTeamSlug(event.target.value.toLowerCase());
-                                    }}
-                                    maxLength={64}
-                                    required
-                                    spellCheck={false}
-                                    autoCapitalize="none"
-                                    autoCorrect="off"
-                                    className={inputClass}
-                                    placeholder="acme"
-                                />
-                            </div>
-                            <div className="sm:col-span-2">
-                                <button type="submit" className={primaryBtn} disabled={creating}>
-                                    {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                        {orgs.length === 0 ? (
+                            <p className="mt-2 text-ink">You are not on a team yet.</p>
+                        ) : (
+                            <ul className="mt-2 divide-y divide-line2 border-y border-line2 border-t-ink">
+                                {orgs.map((org) => (
+                                    <li key={org.id}>
+                                        <button
+                                            type="button"
+                                            onClick={() => selectOrg(org.id)}
+                                            aria-current={org.id === selectedId ? 'true' : undefined}
+                                            className="flex w-full items-center gap-2 py-3 text-left hover:bg-primary-50 aria-[current]:bg-primary-50"
+                                        >
+                                            <span className="min-w-0 flex-1 px-1">
+                                                <span className="block text-lg font-semibold text-ink [overflow-wrap:anywhere]">{org.name}</span>
+                                                <span className="block text-[0.95rem] text-muted">{counts(org)}</span>
+                                            </span>
+                                            <ChevronRight className="h-5 w-5 shrink-0 text-ink" aria-hidden="true" />
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+
+                        <details open={orgs.length === 0} className="mt-4">
+                            <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-ink underline underline-offset-4">New team</summary>
+                            <form onSubmit={handleCreate} className="mt-2 space-y-4">
+                                <p className="text-muted">You become the owner.</p>
+                                <div>
+                                    <label htmlFor="new-team-name" className={label}>Team name</label>
+                                    <input
+                                        id="new-team-name"
+                                        value={teamName}
+                                        onChange={(event) => {
+                                            const next = event.target.value;
+                                            setTeamName(next);
+                                            if (!slugEdited) setTeamSlug(suggestSlug(next));
+                                        }}
+                                        maxLength={100}
+                                        required
+                                        className={field}
+                                        placeholder="Acme"
+                                    />
+                                </div>
+                                <div>
+                                    <label htmlFor="new-team-slug" className={label}>Team slug</label>
+                                    <input
+                                        id="new-team-slug"
+                                        value={teamSlug}
+                                        onChange={(event) => {
+                                            setSlugEdited(true);
+                                            setTeamSlug(event.target.value.toLowerCase());
+                                        }}
+                                        maxLength={64}
+                                        required
+                                        spellCheck={false}
+                                        autoCapitalize="none"
+                                        autoCorrect="off"
+                                        aria-describedby="new-team-slug-hint"
+                                        className={field}
+                                        placeholder="acme"
+                                    />
+                                    <p id="new-team-slug-hint" className="mt-1.5 text-[0.95rem] text-muted">A short name no other team has: small letters, numbers and hyphens.</p>
+                                </div>
+                                <button type="submit" className={selected ? quietButton : mainButton} disabled={creating}>
+                                    {creating && <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />}
                                     Create team
                                 </button>
-                            </div>
-                        </form>
-                    </section>
-
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <h2 className="font-mono text-xs uppercase tracking-[0.14em] text-faint">Your teams</h2>
-                        <p className="text-sm text-muted">{orgs.length} {pluralize(orgs.length, 'team')}</p>
+                            </form>
+                        </details>
                     </div>
 
-                    {orgs.length === 0 ? (
-                        <p className="text-sm text-muted">You are not on a team yet.</p>
+                    {!selected ? orgs.length > 0 && (
+                        <p className="hidden text-muted lg:block">Select a team to see its members.</p>
                     ) : (
-                        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
-                            <ul className="min-w-0 space-y-2">
-                                {orgs.map((org) => {
-                                    const active = org.id === selectedId;
-                                    return (
-                                        <li key={org.id}>
-                                            <button
-                                                type="button"
-                                                onClick={() => selectOrg(org.id)}
-                                                aria-current={active ? 'true' : undefined}
-                                                className={`w-full min-w-0 rounded-xl border px-4 py-3 text-left transition-colors ${
-                                                    active
-                                                        ? 'border-primary-300 bg-primary-50/60'
-                                                        : 'border-line2 bg-surface hover:border-ink/30'
-                                                }`}
-                                            >
-                                                <span className="block truncate font-medium text-ink">{org.name}</span>
-                                                <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
-                                                    <span>{roleLabel(org.myRole)}</span>
-                                                    <span>{org.member_count} {pluralize(org.member_count, 'member')}</span>
-                                                    <span>{org.link_count} {pluralize(org.link_count, 'link')}</span>
-                                                </span>
-                                            </button>
-                                        </li>
-                                    );
-                                })}
-                            </ul>
+                        <div className="min-w-0 space-y-10">
+                            <div>
+                                <button
+                                    type="button"
+                                    onClick={() => { moveFocus.current = true; setSelectedId(null); }}
+                                    className={`${textButton} lg:hidden`}
+                                >
+                                    <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+                                    All teams
+                                </button>
+                                <h2 ref={teamHeading} tabIndex={-1} className="text-3xl outline-none [overflow-wrap:anywhere]">{selected.name}</h2>
+                                <p className="mt-1 text-muted">{counts(selected)}</p>
+                                <Link to={`/dashboard?org=${selected.id}`} className={`${quietButton} mt-4`}>View links</Link>
+                            </div>
 
-                            <div className="min-w-0">
-                                {!selected ? (
-                                    <p className="text-sm text-muted">Select a team to see its members.</p>
-                                ) : (
-                                    <div className="space-y-6">
-                                        <section className="rounded-2xl border border-line2 bg-surface p-6 shadow-subtle">
-                                            <div className="flex flex-wrap items-start justify-between gap-3">
-                                                <div className="min-w-0">
-                                                    <div className="flex items-center gap-2">
-                                                        <Users className="h-5 w-5 flex-shrink-0 text-muted" />
-                                                        <h2 className="truncate font-display text-lg font-bold tracking-tight text-ink">{selected.name}</h2>
+                            <section>
+                                <h3 className="text-2xl">Members</h3>
+                                {selected.membersError && (
+                                    <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 font-medium text-danger">
+                                        <span className="min-w-0 break-words">{selected.membersError}</span>
+                                        <button type="button" className={quietButton} onClick={() => { void refreshMembers(selected.id); }}>
+                                            Try again
+                                        </button>
+                                    </div>
+                                )}
+                                {selected.members == null && !selected.membersError && (
+                                    <Loader2 className="mt-3 h-6 w-6 animate-spin text-primary-600" aria-label="Loading members" />
+                                )}
+                                {selected.members && selected.myRole == null && (
+                                    <p className="mt-3 text-muted">You are not listed as a member of this team.</p>
+                                )}
+                                {selected.members && selected.members.length === 0 && (
+                                    <p className="mt-3 text-muted">No members yet.</p>
+                                )}
+                                {selected.members && selected.members.length > 0 && (
+                                    <ul aria-label="Members" className="mt-3 divide-y divide-line2 border-y border-line2 border-t-ink">
+                                        {selected.members.map((member) => {
+                                            const isMe = member.user_id === me.id;
+                                            const canChange = canManage && member.role !== 'owner';
+                                            return (
+                                                <li key={member.id} className="flex flex-col gap-x-4 gap-y-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+                                                    <div className="min-w-0">
+                                                        <p className="font-semibold text-ink [overflow-wrap:anywhere]">
+                                                            {member.email}{isMe ? ' (you)' : ''}
+                                                        </p>
+                                                        <p className="text-[0.95rem] text-muted">Joined {formatWhen(member.joined_at)}</p>
                                                     </div>
-                                                    <p className="mt-1 break-all font-mono text-xs text-faint">{selected.slug}</p>
-                                                    <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
-                                                        {roleLabel(selected.myRole)}
-                                                        {' · '}
-                                                        {selected.member_count} {pluralize(selected.member_count, 'member')}
-                                                        {' · '}
-                                                        {selected.link_count} {pluralize(selected.link_count, 'link')}
-                                                    </p>
-                                                </div>
-                                                <div className="flex flex-wrap gap-2">
-                                                    <Link to={`/dashboard?org=${selected.id}`} className={quietBtn}>View links</Link>
-                                                    {canLeave && (
-                                                        <button type="button" className={quietBtn} onClick={() => openDialog({ kind: 'leave' })}>
-                                                            Leave team
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        </section>
-
-                                        {canManage && (
-                                            <section className="rounded-2xl border border-line2 bg-surface shadow-subtle overflow-hidden">
-                                                <div className="border-b border-line p-6">
-                                                    <h2 className="font-display text-lg font-bold tracking-tight text-ink">Details</h2>
-                                                </div>
-                                                <form onSubmit={handleRename} className="grid grid-cols-1 gap-4 p-6 sm:grid-cols-2">
-                                                    <div>
-                                                        <label htmlFor="rename-team-name" className={labelClass}>Name</label>
-                                                        <input
-                                                            id="rename-team-name"
-                                                            value={renameName}
-                                                            onChange={(event) => setRenameName(event.target.value)}
-                                                            maxLength={100}
-                                                            required
-                                                            className={inputClass}
-                                                        />
-                                                    </div>
-                                                    <div>
-                                                        <label htmlFor="rename-team-slug" className={labelClass}>Slug</label>
-                                                        <input
-                                                            id="rename-team-slug"
-                                                            value={renameSlug}
-                                                            onChange={(event) => setRenameSlug(event.target.value.toLowerCase())}
-                                                            maxLength={64}
-                                                            required
-                                                            spellCheck={false}
-                                                            autoCapitalize="none"
-                                                            className={inputClass}
-                                                        />
-                                                    </div>
-                                                    <div className="sm:col-span-2">
-                                                        <button type="submit" className={primaryBtn} disabled={savingRename}>
-                                                            {savingRename ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save'}
-                                                        </button>
-                                                    </div>
-                                                </form>
-                                            </section>
-                                        )}
-
-                                        <section className="rounded-2xl border border-line2 bg-surface shadow-subtle overflow-hidden">
-                                            <div className="border-b border-line p-6">
-                                                <h2 className="font-display text-lg font-bold tracking-tight text-ink">Members</h2>
-                                            </div>
-                                            <div className="p-6">
-                                                {selected.membersError && (
-                                                    <div role="alert" className="mb-4 flex flex-col gap-3 text-sm text-danger sm:flex-row sm:items-center">
-                                                        <span className="break-words">{selected.membersError}</span>
-                                                        <button type="button" className={quietBtn} onClick={() => { void refreshMembers(selected.id); }}>
-                                                            Try again
-                                                        </button>
-                                                    </div>
-                                                )}
-                                                {selected.members == null && !selected.membersError && (
-                                                    <Loader2 className="mb-4 h-5 w-5 animate-spin text-primary-600" aria-label="Loading members" />
-                                                )}
-                                                {selected.members && selected.myRole == null && (
-                                                    <p className="mb-4 text-sm text-muted">You are not listed as a member of this team.</p>
-                                                )}
-                                                {selected.members && selected.members.length === 0 && (
-                                                    <p className="text-sm text-muted">No members yet.</p>
-                                                )}
-                                                {selected.members && selected.members.length > 0 && (
-                                                    <ul aria-label="Members" className="divide-y divide-line rounded-lg border border-line">
-                                                        {selected.members.map((member) => {
-                                                            const isMe = member.user_id === me.id;
-                                                            const canChange = canManage && member.role !== 'owner';
-                                                            const canRemove = canManage && member.role !== 'owner' && !isMe;
-                                                            return (
-                                                                <li key={member.id} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                                                                    <div className="min-w-0">
-                                                                        <p className="break-all text-sm font-medium text-ink">
-                                                                            {member.email}{isMe ? ' (you)' : ''}
-                                                                        </p>
-                                                                        <p className="font-mono text-xs text-faint">Joined {formatWhen(member.joined_at)}</p>
-                                                                    </div>
-                                                                    <div className="flex flex-wrap items-center gap-2">
-                                                                        {canChange ? (
-                                                                            <select
-                                                                                aria-label={`Role for ${member.email}`}
-                                                                                value={ASSIGNABLE_ROLES.includes(member.role as typeof ASSIGNABLE_ROLES[number]) ? member.role : 'viewer'}
-                                                                                disabled={pendingMemberId === member.id}
-                                                                                onChange={(event) => { void handleRoleChange(member, event.target.value); }}
-                                                                                className="max-w-full rounded-lg border border-line2 bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary-500"
-                                                                            >
-                                                                                {ASSIGNABLE_ROLES.map((role) => (
-                                                                                    <option key={role} value={role}>{roleLabel(role)}</option>
-                                                                                ))}
-                                                                            </select>
-                                                                        ) : (
-                                                                            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
-                                                                                {roleLabel(member.role)}
-                                                                            </span>
-                                                                        )}
-                                                                        {canRemove && (
-                                                                            <button
-                                                                                type="button"
-                                                                                className="text-sm text-danger hover:underline"
-                                                                                aria-label={`Remove ${member.email}`}
-                                                                                onClick={() => openDialog({ kind: 'remove', member })}
-                                                                            >
-                                                                                Remove
-                                                                            </button>
-                                                                        )}
-                                                                    </div>
-                                                                </li>
-                                                            );
-                                                        })}
-                                                    </ul>
-                                                )}
-
-                                                {canManage && (
-                                                    <form onSubmit={handleInvite} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-end">
-                                                        <div className="min-w-0">
-                                                            <label htmlFor="member-email" className={labelClass}>Member email</label>
-                                                            <input
-                                                                id="member-email"
-                                                                type="email"
-                                                                value={inviteEmail}
-                                                                onChange={(event) => setInviteEmail(event.target.value)}
-                                                                required
-                                                                autoComplete="email"
-                                                                className={inputClass}
-                                                                placeholder="name@example.com"
-                                                            />
-                                                        </div>
-                                                        <div>
-                                                            <label htmlFor="member-role" className={labelClass}>Member role</label>
+                                                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                                        {canChange ? (
                                                             <select
-                                                                id="member-role"
-                                                                value={inviteRole}
-                                                                onChange={(event) => setInviteRole(event.target.value as typeof inviteRole)}
-                                                                className="w-full rounded-lg border border-line2 bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary-500"
+                                                                aria-label={`Role for ${member.email}`}
+                                                                value={ASSIGNABLE_ROLES.includes(member.role as typeof ASSIGNABLE_ROLES[number]) ? member.role : 'viewer'}
+                                                                disabled={pendingMemberId === member.id}
+                                                                onChange={(event) => { void handleRoleChange(member, event.target.value); }}
+                                                                className={`${field} !w-auto`}
                                                             >
                                                                 {ASSIGNABLE_ROLES.map((role) => (
                                                                     <option key={role} value={role}>{roleLabel(role)}</option>
                                                                 ))}
                                                             </select>
-                                                        </div>
-                                                        <button type="submit" className={primaryBtn} disabled={inviting}>
-                                                            {inviting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Add member'}
-                                                        </button>
-                                                    </form>
-                                                )}
-                                            </div>
-                                        </section>
-
-                                        {canManage && (
-                                            <ActivityLog key={`${selected.id}:${auditGeneration}`} orgId={selected.id} />
-                                        )}
-
-                                        {isOwner && (
-                                            <section className="rounded-2xl border border-danger/30 bg-surface shadow-subtle overflow-hidden">
-                                                <div className="border-b border-danger/20 bg-danger/5 p-6">
-                                                    <h2 className="font-display text-lg font-bold tracking-tight text-danger">Danger zone</h2>
-                                                    <p className="text-sm text-danger">Irreversible actions</p>
-                                                </div>
-                                                <div className="flex flex-col gap-3 p-6 sm:flex-row sm:flex-wrap">
-                                                    <button
-                                                        type="button"
-                                                        className={quietBtn}
-                                                        onClick={() => {
-                                                            setTransferUserId(otherMembers[0] ? String(otherMembers[0].user_id) : '');
-                                                            openDialog({ kind: 'transfer' });
-                                                        }}
-                                                    >
-                                                        Transfer ownership
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className={dangerBtn}
-                                                        onClick={() => {
-                                                            setConfirmName('');
-                                                            openDialog({ kind: 'delete' });
-                                                        }}
-                                                    >
-                                                        Delete team
-                                                    </button>
-                                                </div>
-                                            </section>
-                                        )}
-                                    </div>
+                                                        ) : (
+                                                            <span className="text-ink">{roleLabel(member.role)}</span>
+                                                        )}
+                                                        {canChange && !isMe && (
+                                                            <button
+                                                                type="button"
+                                                                className={`${textButton} px-2 !text-danger`}
+                                                                aria-label={`Remove ${member.email}`}
+                                                                onClick={() => openDialog({ kind: 'remove', member })}
+                                                            >
+                                                                Remove
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
                                 )}
-                            </div>
+
+                                <details className="mt-2">
+                                    <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-ink underline underline-offset-4">What each role can do</summary>
+                                    <dl className="space-y-1.5 text-ink">
+                                        {ROLES.map(([name, can]) => (
+                                            <div key={name}>
+                                                <dt className="inline font-semibold">{name}:</dt> <dd className="inline">{can}.</dd>
+                                            </div>
+                                        ))}
+                                    </dl>
+                                </details>
+
+                                {canManage && (
+                                    <form onSubmit={handleInvite} className="mt-6 grid gap-4 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-end">
+                                        <div className="min-w-0">
+                                            <label htmlFor="member-email" className={label}>Member email</label>
+                                            <input
+                                                id="member-email"
+                                                type="email"
+                                                value={inviteEmail}
+                                                onChange={(event) => setInviteEmail(event.target.value)}
+                                                required
+                                                autoComplete="off"
+                                                className={field}
+                                                placeholder="name@example.com"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label htmlFor="member-role" className={label}>Member role</label>
+                                            <select
+                                                id="member-role"
+                                                value={inviteRole}
+                                                onChange={(event) => setInviteRole(event.target.value as typeof inviteRole)}
+                                                className={field}
+                                            >
+                                                {ASSIGNABLE_ROLES.map((role) => (
+                                                    <option key={role} value={role}>{roleLabel(role)}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <button type="submit" className={mainButton} disabled={inviting}>
+                                            {inviting && <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />}
+                                            Add member
+                                        </button>
+                                    </form>
+                                )}
+                            </section>
+
+                            {canManage && (
+                                <section>
+                                    <h3 className="text-2xl">Team name</h3>
+                                    <form onSubmit={handleRename} className="mt-3 grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+                                        <div>
+                                            <label htmlFor="rename-team-name" className={label}>Name</label>
+                                            <input
+                                                id="rename-team-name"
+                                                value={renameName}
+                                                onChange={(event) => setRenameName(event.target.value)}
+                                                maxLength={100}
+                                                required
+                                                className={field}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label htmlFor="rename-team-slug" className={label}>Slug</label>
+                                            <input
+                                                id="rename-team-slug"
+                                                value={renameSlug}
+                                                onChange={(event) => setRenameSlug(event.target.value.toLowerCase())}
+                                                maxLength={64}
+                                                required
+                                                spellCheck={false}
+                                                autoCapitalize="none"
+                                                className={field}
+                                            />
+                                        </div>
+                                        <button type="submit" className={quietButton} disabled={savingRename}>
+                                            {savingRename && <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />}
+                                            Save
+                                        </button>
+                                    </form>
+                                </section>
+                            )}
+
+                            {canManage && (
+                                <ActivityLog key={`${selected.id}:${auditGeneration}`} orgId={selected.id} />
+                            )}
+
+                            {canLeave && (
+                                <section>
+                                    <h3 className="text-2xl">Leave</h3>
+                                    <p className="mt-1 max-w-prose text-ink">{LEAVE_EFFECT}</p>
+                                    <button type="button" className={`${quietButton} mt-3 !text-danger`} onClick={() => openDialog({ kind: 'leave' })}>
+                                        Leave team
+                                    </button>
+                                </section>
+                            )}
+
+                            {isOwner && (
+                                <section>
+                                    <h3 className="text-2xl">Hand over or delete</h3>
+                                    <p className="mt-1 max-w-prose text-ink">
+                                        Hand the team to another member: {TRANSFER_EFFECT.charAt(0).toLowerCase() + TRANSFER_EFFECT.slice(1)}
+                                    </p>
+                                    <button
+                                        type="button"
+                                        className={`${quietButton} mt-3`}
+                                        onClick={() => {
+                                            setTransferUserId(otherMembers[0] ? String(otherMembers[0].user_id) : '');
+                                            openDialog({ kind: 'transfer' });
+                                        }}
+                                    >
+                                        Transfer ownership
+                                    </button>
+                                    <p className="mt-6 max-w-prose text-ink">{DELETE_EFFECT}</p>
+                                    <button
+                                        type="button"
+                                        className={`${quietButton} mt-3 !text-danger`}
+                                        onClick={() => {
+                                            setConfirmName('');
+                                            openDialog({ kind: 'delete' });
+                                        }}
+                                    >
+                                        Delete team
+                                    </button>
+                                </section>
+                            )}
                         </div>
                     )}
                 </div>
             )}
 
             {dialog && selected && (
-                <ConfirmDialog title={
-                    dialog.kind === 'leave' ? 'Leave team'
-                        : dialog.kind === 'remove' ? 'Remove member'
-                            : dialog.kind === 'transfer' ? 'Transfer ownership'
-                                : 'Delete team'
-                } onClose={closeDialog}>
-                    {dialogError && (
-                        <div role="alert" className="mb-4 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger break-words">
-                            {dialogError}
-                        </div>
-                    )}
-                    {dialog.kind === 'leave' && (
-                        <form onSubmit={(event) => { event.preventDefault(); void handleLeave(); }} className="space-y-4">
-                            <p className="text-sm text-muted">
-                                You will lose access to this team's links. Links you created stay with the team.
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                                <button type="button" className={quietBtn} onClick={closeDialog}>Cancel</button>
-                                <button type="submit" className={dangerBtn} disabled={dialogBusy}>Leave team</button>
-                            </div>
-                        </form>
-                    )}
-                    {dialog.kind === 'remove' && (
-                        <form onSubmit={(event) => { event.preventDefault(); void handleRemove(dialog.member); }} className="space-y-4">
-                            <p className="break-all text-sm text-muted">
+                <DialogFrame title={DIALOG_TITLES[dialog.kind]} onClose={closeDialog} busy={dialogBusy}>
+                    <form
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            if (dialog.kind === 'leave') void handleLeave();
+                            else if (dialog.kind === 'remove') void handleRemove(dialog.member);
+                            else if (dialog.kind === 'transfer') void handleTransfer();
+                            else void handleDelete();
+                        }}
+                        className="space-y-4"
+                    >
+                        {dialogError && <p role="alert" className="break-words font-medium text-danger">{dialogError}</p>}
+                        {dialog.kind === 'leave' && <p className="text-ink">{LEAVE_EFFECT}</p>}
+                        {dialog.kind === 'remove' && (
+                            <p className="text-ink [overflow-wrap:anywhere]">
                                 Remove {dialog.member.email} from {selected.name}? They lose access. Links they created stay with the team.
                             </p>
-                            <div className="flex flex-wrap gap-2">
-                                <button type="button" className={quietBtn} onClick={closeDialog}>Cancel</button>
-                                <button type="submit" className={dangerBtn} disabled={dialogBusy}>Remove member</button>
-                            </div>
-                        </form>
-                    )}
-                    {dialog.kind === 'transfer' && (
-                        <form onSubmit={(event) => { event.preventDefault(); void handleTransfer(); }} className="space-y-4">
-                            {otherMembers.length === 0 ? (
-                                <p className="text-sm text-muted">Add a member before transferring ownership.</p>
-                            ) : (
-                                <>
-                                    <p className="text-sm text-muted">They become the owner. You stay on the team as an admin.</p>
-                                    <div>
-                                        <label htmlFor="new-owner" className={labelClass}>New owner</label>
-                                        <select
-                                            id="new-owner"
-                                            value={transferUserId}
-                                            onChange={(event) => setTransferUserId(event.target.value)}
-                                            className="w-full rounded-lg border border-line2 bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary-500"
-                                        >
-                                            {otherMembers.map((member) => (
-                                                <option key={member.user_id} value={member.user_id}>{member.email}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                </>
-                            )}
-                            <div className="flex flex-wrap gap-2">
-                                <button type="button" className={quietBtn} onClick={closeDialog}>Cancel</button>
-                                {otherMembers.length > 0 && (
-                                    <button type="submit" className={dangerBtn} disabled={dialogBusy || transferUserId === ''}>
-                                        Transfer ownership
-                                    </button>
-                                )}
-                            </div>
-                        </form>
-                    )}
-                    {dialog.kind === 'delete' && (
-                        <form onSubmit={(event) => { event.preventDefault(); void handleDelete(); }} className="space-y-4">
-                            <p className="text-sm text-danger">
-                                This permanently deletes the team and every link in it. Type {selected.name} to confirm.
-                            </p>
-                            <div>
-                                <label htmlFor="confirm-team-name" className={labelClass}>Type the team name</label>
-                                <input
-                                    id="confirm-team-name"
-                                    value={confirmName}
-                                    onChange={(event) => setConfirmName(event.target.value)}
-                                    className={inputClass}
-                                    autoComplete="off"
-                                />
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                                <button type="button" className={quietBtn} onClick={closeDialog}>Cancel</button>
-                                <button type="submit" className={dangerBtn} disabled={dialogBusy || confirmName !== selected.name}>
-                                    Delete team
+                        )}
+                        {dialog.kind === 'transfer' && (otherMembers.length === 0 ? (
+                            <p className="text-ink">Add a member before transferring ownership.</p>
+                        ) : (
+                            <>
+                                <p className="text-ink">{TRANSFER_EFFECT}</p>
+                                <div>
+                                    <label htmlFor="new-owner" className={label}>New owner</label>
+                                    <select
+                                        id="new-owner"
+                                        value={transferUserId}
+                                        onChange={(event) => setTransferUserId(event.target.value)}
+                                        className={field}
+                                    >
+                                        {otherMembers.map((member) => (
+                                            <option key={member.user_id} value={member.user_id}>{member.email}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </>
+                        ))}
+                        {dialog.kind === 'delete' && (
+                            <>
+                                <p className="text-ink [overflow-wrap:anywhere]">{DELETE_EFFECT} Type {selected.name} to confirm.</p>
+                                <div>
+                                    <label htmlFor="confirm-team-name" className={label}>Type the team name</label>
+                                    <input
+                                        id="confirm-team-name"
+                                        value={confirmName}
+                                        onChange={(event) => setConfirmName(event.target.value)}
+                                        className={field}
+                                        autoComplete="off"
+                                    />
+                                </div>
+                            </>
+                        )}
+                        <div className="flex flex-wrap justify-end gap-2">
+                            <button type="button" className={quietButton} onClick={closeDialog}>Cancel</button>
+                            {(dialog.kind !== 'transfer' || otherMembers.length > 0) && (
+                                <button
+                                    type="submit"
+                                    className={dangerButton}
+                                    disabled={dialogBusy
+                                        || (dialog.kind === 'transfer' && transferUserId === '')
+                                        || (dialog.kind === 'delete' && confirmName !== selected.name)}
+                                >
+                                    {DIALOG_TITLES[dialog.kind]}
                                 </button>
-                            </div>
-                        </form>
-                    )}
-                </ConfirmDialog>
+                            )}
+                        </div>
+                    </form>
+                </DialogFrame>
             )}
         </div>
     );

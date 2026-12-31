@@ -40,31 +40,30 @@ describe('Overview page', () => {
         window.history.pushState({}, '', '/');
     });
 
-    function card(title: string): HTMLElement {
-        const found = screen.getByText(title).closest('.bg-surface');
-        expect(found).not.toBeNull();
-        return found as HTMLElement;
+    /** The row of the facts list with this name. */
+    function fact(name: string): HTMLElement {
+        return screen.getByText(name, { selector: 'dt' }).parentElement as HTMLElement;
     }
 
     it('renders totals from GET /analytics/dashboard', async () => {
         render(<Overview />);
 
         expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
-        expect(within(card('Total Links')).getByText('12')).toBeInTheDocument();
-        expect(within(card('Active Links')).getByText('9')).toBeInTheDocument();
-        expect(within(card('Total Clicks')).getByText('3,400')).toBeInTheDocument();
-        expect(within(card('Today')).getByText('4')).toBeInTheDocument();
-        expect(within(card('Today')).getByText('UTC day')).toBeInTheDocument();
-        expect(within(card('Last 7 Days')).getByText('28')).toBeInTheDocument();
-        expect(within(card('Last 30 Days')).getByText('300')).toBeInTheDocument();
+        expect(within(fact('Total links')).getByText('12')).toBeInTheDocument();
+        expect(within(fact('Active links')).getByText('9')).toBeInTheDocument();
+        expect(within(fact('Total clicks')).getByText('3,400')).toBeInTheDocument();
+        expect(within(fact('Today')).getByText('4')).toBeInTheDocument();
+        expect(within(fact('Today')).getByText('UTC day')).toBeInTheDocument();
+        expect(within(screen.getByText('clicks in the last 7 days').parentElement as HTMLElement).getByText('28')).toBeInTheDocument();
+        expect(within(fact('Clicks in 30 days')).getByText('300')).toBeInTheDocument();
 
         const topLink = screen.getByRole('link', { name: /abc123/ });
         expect(topLink).toHaveAttribute('href', '/analytics/7');
         expect(topLink).toHaveAccessibleName('abc123 https://example.com/docs 80 clicks');
         expect(screen.getByText('https://example.com/docs')).toBeInTheDocument();
         expect(screen.getByRole('heading', { name: 'Clicks over time' }).parentElement).toHaveTextContent('Last 30 days');
-        expect(screen.getByRole('heading', { name: 'Top Links' }).parentElement).toHaveTextContent('All-time');
-        expect(screen.getByRole('heading', { name: 'Top Countries' }).parentElement).toHaveTextContent('Last 30 days');
+        expect(screen.getByRole('heading', { name: 'Top links' }).parentElement).toHaveTextContent('All-time');
+        expect(screen.getByRole('heading', { name: 'Top countries' }).parentElement).toHaveTextContent('Last 30 days');
         expect(screen.getByRole('heading', { name: 'Browsers' }).parentElement).toHaveTextContent('Last 30 days');
         expect(screen.getAllByText('Last 30 days')).toHaveLength(3);
         expect(screen.getByText('United States')).toBeInTheDocument();
@@ -124,6 +123,30 @@ describe('Overview page', () => {
         expect(cell('Oct 17')).toHaveTextContent('1');
     });
 
+    it('compares the week with the 7 whole days before it and names them', async () => {
+        // Oct 1 to Oct 16. The last 7 × 24 hours can reach into Oct 9, so the week before is Oct 2 to Oct 8.
+        const days = Array.from({ length: 16 }, (_, i) => ({
+            date: `2026-10-${String(i + 1).padStart(2, '0')}`,
+            count: i === 0 ? 1000 : i === 8 ? 500 : i < 8 ? 5 : 4,
+        }));
+        global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve({ ...stats, clicks_by_day: days }) });
+        render(<Overview />);
+
+        expect(await screen.findByText('Fewer than in the week of Oct 2 to Oct 8: 35 clicks')).toBeInTheDocument();
+    });
+
+    it('says how many links do not open, and nothing when all do', async () => {
+        const { unmount } = render(<Overview />);
+        expect(await screen.findByText(/^3 of your 12 links do not open right now/)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'See your links' })).toHaveAttribute('href', '/dashboard');
+        unmount();
+
+        global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve({ ...stats, active_links: 12 }) });
+        render(<Overview />);
+        await screen.findByText('Active links');
+        expect(screen.queryByText(/not open right now/)).not.toBeInTheDocument();
+    });
+
     it('shows an empty state for an account with no links', async () => {
         global.fetch = vi.fn().mockResolvedValue({
             ok: true,
@@ -148,9 +171,9 @@ describe('Overview page', () => {
         expect(await screen.findByRole('heading', { name: 'No links yet' })).toBeInTheDocument();
         expect(screen.getByText('Create a short link and its clicks will show up here.')).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Go to Dashboard' })).toHaveAttribute('href', '/dashboard');
-        expect(within(card('Total Links')).getByText('0')).toBeInTheDocument();
+        expect(screen.queryByText(/do not open right now/)).not.toBeInTheDocument();
         expect(screen.queryByRole('heading', { name: 'Clicks over time' })).not.toBeInTheDocument();
-        expect(screen.queryByRole('heading', { name: 'Top Links' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Top links' })).not.toBeInTheDocument();
         expect(screen.queryByText('All-time')).not.toBeInTheDocument();
         expect(screen.queryByText('Last 30 days')).not.toBeInTheDocument();
         expect(screen.queryByRole('table', { name: 'Clicks by day' })).not.toBeInTheDocument();
@@ -167,7 +190,7 @@ describe('Overview page', () => {
 
         expect(await screen.findByText('Failed to load overview.')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-        expect(screen.queryByText('Total Clicks')).not.toBeInTheDocument();
+        expect(screen.queryByText('Total clicks')).not.toBeInTheDocument();
         expect(screen.queryByText('Database error')).not.toBeInTheDocument();
     });
 
