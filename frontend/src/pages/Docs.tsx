@@ -176,7 +176,7 @@ export default function Docs() {
             <div className="page-frame grid gap-x-[7%] gap-y-10 py-12 lg:grid-cols-[4fr_8fr] lg:py-24">
                 <nav aria-label="Contents" className="self-start lg:sticky lg:top-28 low:static">
                     <p className="font-display text-2xl font-extrabold tracking-tight [font-stretch:88%]">Contents</p>
-                    <ul className="mt-2 grid grid-cols-2 gap-x-6 lg:block">
+                    <ul className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 leading-snug lg:block lg:leading-normal">
                         {SECTIONS.map(([id, title]) => (
                             <li key={id}>
                                 <a href={`#${id}`} className="inline-flex min-h-11 items-center text-lg text-primary-600 underline underline-offset-4">{title}</a>
