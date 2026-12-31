@@ -1,16 +1,20 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import {
-    Area, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer,
-    Tooltip as ChartTooltip, XAxis, YAxis,
-} from 'recharts';
+import { formatDayBucketLabel } from '../../utils/dayBuckets';
 import { pluralize } from '../../utils/plural';
+import DayChart from '../analytics/DayChart';
 import { mainButton, wordLink } from './lib';
 import type { ActivityDay, AdminStats, BackupSchedule, BackupState } from './types';
 
 // How many backups are listed before the rest are summed up.
 const BACKUPS_SHOWN = 10;
 const HOUR = 3_600_000;
+
+const ACTIVITY = [
+    { key: 'clicks', noun: 'click' },
+    { key: 'new_links', noun: 'new link' },
+    { key: 'new_users', noun: 'new account' },
+] as const;
 
 function describeSchedule(schedule: BackupSchedule | null) {
     if (!schedule) return 'Automatic backups are off';
@@ -63,7 +67,7 @@ export default function OverviewTab({ stats, activity, backupState, onCreateBack
     const warning = backupWarning(backupState, now);
     const collisions = stats.email_case_collisions;
     const quiet = stats.open_reports === 0 && stats.suspicious_links_count === 0 && collisions === 0 && !warning;
-    const sum = (key: 'clicks' | 'new_links' | 'new_users') => activity.reduce((total, day) => total + day[key], 0);
+    const sum = (key: (typeof ACTIVITY)[number]['key']) => activity.reduce((total, day) => total + day[key], 0);
 
     const createBackup = async () => {
         setCreating(true);
@@ -133,26 +137,18 @@ export default function OverviewTab({ stats, activity, backupState, onCreateBack
             <section aria-labelledby="activity-title">
                 <h2 id="activity-title" className="text-2xl lg:text-3xl">Last 30 days</h2>
                 {activity.length > 0 ? (
-                    <>
-                        <p className="mt-1 text-muted">
-                            {sum('clicks').toLocaleString()} {pluralize(sum('clicks'), 'click')}, {sum('new_links').toLocaleString()} new {pluralize(sum('new_links'), 'link')}, {sum('new_users').toLocaleString()} new {pluralize(sum('new_users'), 'account')}.
-                        </p>
-                        <div className="mt-3 h-64" role="img" aria-label="Clicks, new links and new accounts per day">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <ComposedChart data={activity} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
-                                    <CartesianGrid vertical={false} stroke="#e3e5ee" />
-                                    <XAxis dataKey="date" tick={{ fontSize: 12, fill: '#4f5672' }} tickFormatter={(v: string) => v.slice(5)} minTickGap={24} />
-                                    <YAxis yAxisId="clicks" width={44} tick={{ fontSize: 12, fill: '#4f5672' }} allowDecimals={false} />
-                                    <YAxis yAxisId="counts" width={32} orientation="right" tick={{ fontSize: 12, fill: '#4f5672' }} allowDecimals={false} />
-                                    <ChartTooltip />
-                                    <Legend />
-                                    <Area yAxisId="clicks" type="linear" dataKey="clicks" name="Clicks (left scale)" stroke="#2f37d8" strokeWidth={2} fill="#2f37d8" fillOpacity={0.1} />
-                                    <Line yAxisId="counts" type="linear" dataKey="new_links" name="New links (right scale)" stroke="#161a33" strokeWidth={2} dot={false} />
-                                    <Line yAxisId="counts" type="linear" dataKey="new_users" name="New accounts (right scale)" stroke="#161a33" strokeWidth={2} strokeDasharray="4 4" dot={false} />
-                                </ComposedChart>
-                            </ResponsiveContainer>
-                        </div>
-                    </>
+                    <div className="mt-4 grid gap-x-10 gap-y-8 lg:grid-cols-3">
+                        {ACTIVITY.map(({ key, noun }) => (
+                            <div key={key}>
+                                <h3 className="text-xl">{sum(key).toLocaleString()} {pluralize(sum(key), noun)}</h3>
+                                <DayChart
+                                    days={activity.map((day) => ({ label: formatDayBucketLabel(day.date), count: day[key] }))}
+                                    noun={noun}
+                                    height="h-32"
+                                />
+                            </div>
+                        ))}
+                    </div>
                 ) : (
                     <p className="mt-1 text-muted">No activity yet.</p>
                 )}

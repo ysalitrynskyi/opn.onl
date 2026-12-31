@@ -51,7 +51,7 @@ class ResizeObserverMock {
 }
 Object.defineProperty(window, 'ResizeObserver', { value: ResizeObserverMock });
 
-// Mock IntersectionObserver (required by framer-motion)
+// Mock IntersectionObserver
 class IntersectionObserverMock implements IntersectionObserver {
   readonly root: Element | null = null;
   readonly rootMargin: string = '';

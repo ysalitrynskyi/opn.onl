@@ -168,15 +168,8 @@ export default defineConfig(({ mode }) => {
     build: {
       rollupOptions: {
         output: {
-          // Vendor chunks - split large libraries. Rolldown turns every group
-          // into a chunk that also takes the group's dependencies, and a module
-          // goes to the highest-priority group that wants it. Under the old
-          // manualChunks function (one priority for all names) recharts got
-          // React first: React landed in vendor-charts, so every page,
-          // including the prerendered marketing pages, preloaded ~340 KB of
-          // charting code. vendor-react now claims React before anything else,
-          // and vendor-charts is only reached from the pages that draw charts
-          // (Analytics, Admin).
+          // React is the one library every page needs, so it gets a chunk of its
+          // own that stays cached when the site changes. Icons likewise.
           codeSplitting: {
             groups: [
               {
@@ -185,19 +178,9 @@ export default defineConfig(({ mode }) => {
                 priority: 40,
               },
               {
-                name: 'vendor-motion',
-                test: /[\\/]node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/,
-                priority: 30,
-              },
-              {
                 name: 'vendor-icons',
                 test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
                 priority: 20,
-              },
-              {
-                name: 'vendor-charts',
-                test: /[\\/]node_modules[\\/]recharts[\\/]/,
-                priority: 10,
               },
             ],
           },

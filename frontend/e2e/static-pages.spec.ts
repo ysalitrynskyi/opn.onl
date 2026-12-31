@@ -133,7 +133,7 @@ test.describe('Static pages', () => {
         });
 
         test('offers email and GitHub as contact options', async ({ page }) => {
-            await expect(page.getByRole('link', { name: /Email Support/ })).toHaveAttribute(
+            await expect(page.getByRole('link', { name: 'Email support' })).toHaveAttribute(
                 'href',
                 'mailto:support@opn.onl',
             );

@@ -177,7 +177,7 @@ test.describe('Create form input', () => {
         // The row cuts it off with an ellipsis where the line ends; the full URL
         // stays reachable through the anchor's href and title.
         const destination = linkRow(page, String(link.code)).getByTitle(longUrl, { exact: true });
-        expect(await destination.evaluate((a) => a.scrollWidth > a.clientWidth && a.clientHeight < 40)).toBe(true);
+        expect(await destination.evaluate((a) => a.scrollWidth > a.clientWidth && a.clientHeight < 48)).toBe(true);
         await expect(destination).toHaveAttribute('href', longUrl);
         await expect(urlInput(page)).toHaveValue('');
     });

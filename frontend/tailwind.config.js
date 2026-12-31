@@ -80,9 +80,6 @@ export default {
         'card': 'none',
         'lift': '0 10px 30px oklch(0.217 0.050 270 / 0.18), 0 2px 6px oklch(0.217 0.050 270 / 0.10)',
       },
-      animation: {
-        'fade-in-up': 'fade-in-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards',
-      },
     },
   },
   plugins: [

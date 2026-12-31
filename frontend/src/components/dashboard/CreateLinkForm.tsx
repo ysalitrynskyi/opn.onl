@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Check, ChevronDown, Copy, Lock, Calendar, Flame, ShieldCheck, MousePointer } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { API_ENDPOINTS, SessionExpiredError, authFetch, responseError, shortLinkBase, shortLinkHost, type CheckCodeResponse } from '../../config/api';
 import logger from '../../utils/logger';
 import { savePendingUrl } from '../../utils/pendingUrl';
@@ -397,222 +396,215 @@ export default function CreateLinkForm({
                             </div>
                         )}
 
-                <AnimatePresence>
-                    {showAdvanced && (
-                        <motion.div
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={{ height: 'auto', opacity: 1 }}
-                            exit={{ height: 0, opacity: 0 }}
-                            className="overflow-hidden"
-                        >
-                            <div className="space-y-4 mt-4 pt-4 border-t border-line">
-                                {/* Title - full width */}
+                {showAdvanced && (
+                    <div className="animate-fade-in">
+                        <div className="space-y-4 mt-4 pt-4 border-t border-line">
+                            {/* Title - full width */}
+                            <div>
+                                <label htmlFor="create-title" className={labelClass}>
+                                    Title (private unless the link is on your bio page)
+                                </label>
+                                <input
+                                    id="create-title"
+                                    type="text"
+                                    placeholder="e.g. Marketing campaign Q1"
+                                    className={fieldClass}
+                                    value={title}
+                                    onChange={(e) => setTitle(e.target.value)}
+                                    maxLength={100}
+                                />
+                            </div>
+
+                            <div>
+                                <label htmlFor="create-notes" className={labelClass}>Notes</label>
+                                <textarea
+                                    id="create-notes"
+                                    rows={3}
+                                    maxLength={MAX_NOTES_CHARS}
+                                    placeholder="Private notes about this link"
+                                    className={`${fieldClass} py-2.5 resize-y`}
+                                    value={notes}
+                                    onChange={(e) => setNotes(e.target.value.slice(0, MAX_NOTES_CHARS))}
+                                />
+                                <CharCount length={notes.length} max={MAX_NOTES_CHARS} />
+                            </div>
+
+                            <div className="grid sm:grid-cols-2 gap-4">
                                 <div>
-                                    <label htmlFor="create-title" className={labelClass}>
-                                        Title (private unless the link is on your bio page)
+                                    <label htmlFor="create-folder" className={labelClass}>Folder</label>
+                                    <select
+                                        id="create-folder"
+                                        value={folderId}
+                                        onChange={(event) => setFolderId(event.target.value)}
+                                        className={fieldClass}
+                                    >
+                                        <option value="">No folder</option>
+                                        {folders.map(folder => (
+                                            <option key={folder.id} value={folder.id}>{folder.name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <fieldset>
+                                    <legend className={labelClass}>Tags</legend>
+                                    {tags.length === 0 ? (
+                                        <p className="text-sm text-muted">No tags yet</p>
+                                    ) : (
+                                        <div className="flex flex-wrap gap-2">
+                                            {tags.map(tag => {
+                                                const color = swatchColor(tag.color);
+                                                return (
+                                                    <label key={tag.id} className="inline-flex items-center gap-1.5 text-sm text-muted">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={tagIds.includes(tag.id)}
+                                                            onChange={() => {
+                                                                setTagIds(current => (
+                                                                    current.includes(tag.id)
+                                                                        ? current.filter(id => id !== tag.id)
+                                                                        : [...current, tag.id]
+                                                                ));
+                                                            }}
+                                                            className="h-4 w-4 rounded border-line2 text-primary-600 focus:ring-primary-500"
+                                                        />
+                                                        {color && (
+                                                            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
+                                                        )}
+                                                        {tag.name}
+                                                    </label>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </fieldset>
+                            </div>
+
+                            <div className="grid sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label htmlFor="create-password" className={iconLabelClass}>
+                                        <Lock className="h-3.5 w-3.5" />
+                                        Password Protection
                                     </label>
                                     <input
-                                        id="create-title"
-                                        type="text"
-                                        placeholder="e.g. Marketing campaign Q1"
+                                        id="create-password"
+                                        type="password"
+                                        placeholder="Leave empty for no password"
                                         className={fieldClass}
-                                        value={title}
-                                        onChange={(e) => setTitle(e.target.value)}
-                                        maxLength={100}
+                                        value={password}
+                                        onChange={(e) => setPassword(e.target.value)}
                                     />
                                 </div>
-
                                 <div>
-                                    <label htmlFor="create-notes" className={labelClass}>Notes</label>
-                                    <textarea
-                                        id="create-notes"
-                                        rows={3}
-                                        maxLength={MAX_NOTES_CHARS}
-                                        placeholder="Private notes about this link"
-                                        className={`${fieldClass} py-2.5 resize-y`}
-                                        value={notes}
-                                        onChange={(e) => setNotes(e.target.value.slice(0, MAX_NOTES_CHARS))}
-                                    />
-                                    <CharCount length={notes.length} max={MAX_NOTES_CHARS} />
-                                </div>
-
-                                <div className="grid sm:grid-cols-2 gap-4">
-                                    <div>
-                                        <label htmlFor="create-folder" className={labelClass}>Folder</label>
-                                        <select
-                                            id="create-folder"
-                                            value={folderId}
-                                            onChange={(event) => setFolderId(event.target.value)}
-                                            className={fieldClass}
-                                        >
-                                            <option value="">No folder</option>
-                                            {folders.map(folder => (
-                                                <option key={folder.id} value={folder.id}>{folder.name}</option>
-                                            ))}
-                                        </select>
+                                    <label htmlFor="create-expires" className={iconLabelClass}>
+                                        <Calendar className="h-3.5 w-3.5" />
+                                        Expiration
+                                    </label>
+                                    <div className="flex gap-2">
+                                        <input
+                                            id="create-expires"
+                                            type="date"
+                                            className="flex-1 min-h-11 min-w-0 rounded-lg border border-faint bg-surface px-3 text-ink"
+                                            value={expiresAt}
+                                            onChange={(e) => setExpiresAt(e.target.value)}
+                                            min={localIsoDate()}
+                                        />
+                                        <input
+                                            type="time"
+                                            aria-label="Expiration time"
+                                            className="min-h-11 w-32 rounded-lg border border-faint bg-surface px-3 text-ink"
+                                            value={expiresTime}
+                                            onChange={(e) => setExpiresTime(e.target.value)}
+                                        />
                                     </div>
-                                    <fieldset>
-                                        <legend className={labelClass}>Tags</legend>
-                                        {tags.length === 0 ? (
-                                            <p className="text-sm text-muted">No tags yet</p>
-                                        ) : (
-                                            <div className="flex flex-wrap gap-2">
-                                                {tags.map(tag => {
-                                                    const color = swatchColor(tag.color);
-                                                    return (
-                                                        <label key={tag.id} className="inline-flex items-center gap-1.5 text-sm text-muted">
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={tagIds.includes(tag.id)}
-                                                                onChange={() => {
-                                                                    setTagIds(current => (
-                                                                        current.includes(tag.id)
-                                                                            ? current.filter(id => id !== tag.id)
-                                                                            : [...current, tag.id]
-                                                                    ));
-                                                                }}
-                                                                className="h-4 w-4 rounded border-line2 text-primary-600 focus:ring-primary-500"
-                                                            />
-                                                            {color && (
-                                                                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
-                                                            )}
-                                                            {tag.name}
-                                                        </label>
-                                                    );
-                                                })}
-                                            </div>
+                                    <p className="text-sm text-muted mt-1.5">
+                                        Your timezone: {Intl.DateTimeFormat().resolvedOptions().timeZone}
+                                        {expiresAt && expiresTime && (
+                                            <span className="ml-2">
+                                                → Expires: {new Date(`${expiresAt}T${expiresTime}`).toLocaleString()}
+                                            </span>
                                         )}
-                                    </fieldset>
+                                    </p>
                                 </div>
-
-                                <div className="grid sm:grid-cols-2 gap-4">
-                                    <div>
-                                        <label htmlFor="create-password" className={iconLabelClass}>
-                                            <Lock className="h-3.5 w-3.5" />
-                                            Password Protection
-                                        </label>
-                                        <input
-                                            id="create-password"
-                                            type="password"
-                                            placeholder="Leave empty for no password"
-                                            className={fieldClass}
-                                            value={password}
-                                            onChange={(e) => setPassword(e.target.value)}
-                                        />
-                                    </div>
-                                    <div>
-                                        <label htmlFor="create-expires" className={iconLabelClass}>
-                                            <Calendar className="h-3.5 w-3.5" />
-                                            Expiration
-                                        </label>
-                                        <div className="flex gap-2">
-                                            <input
-                                                id="create-expires"
-                                                type="date"
-                                                className="flex-1 min-h-11 min-w-0 rounded-lg border border-faint bg-surface px-3 text-ink"
-                                                value={expiresAt}
-                                                onChange={(e) => setExpiresAt(e.target.value)}
-                                                min={localIsoDate()}
-                                            />
-                                            <input
-                                                type="time"
-                                                aria-label="Expiration time"
-                                                className="min-h-11 w-32 rounded-lg border border-faint bg-surface px-3 text-ink"
-                                                value={expiresTime}
-                                                onChange={(e) => setExpiresTime(e.target.value)}
-                                            />
-                                        </div>
-                                        <p className="text-sm text-muted mt-1.5">
-                                            Your timezone: {Intl.DateTimeFormat().resolvedOptions().timeZone}
-                                            {expiresAt && expiresTime && (
-                                                <span className="ml-2">
-                                                    → Expires: {new Date(`${expiresAt}T${expiresTime}`).toLocaleString()}
-                                                </span>
-                                            )}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <div className="grid sm:grid-cols-2 gap-4">
-                                    <div>
-                                        <label htmlFor="create-starts" className={iconLabelClass}>
-                                            <Calendar className="h-3.5 w-3.5" />
-                                            Start date
-                                        </label>
-                                        <input
-                                            id="create-starts"
-                                            type="datetime-local"
-                                            step={60}
-                                            className={fieldClass}
-                                            value={startsAt}
-                                            onChange={(e) => setStartsAt(e.target.value)}
-                                        />
-                                        <p className="text-sm text-muted mt-1.5">
-                                            Your timezone: {Intl.DateTimeFormat().resolvedOptions().timeZone}
-                                            {startsAt && !Number.isNaN(new Date(startsAt).getTime()) && (
-                                                <span className="ml-2">
-                                                    → Starts: {new Date(startsAt).toLocaleString()}
-                                                </span>
-                                            )}
-                                        </p>
-                                    </div>
-                                    <div>
-                                        <label htmlFor="create-max-clicks" className={iconLabelClass}>
-                                            <MousePointer className="h-3.5 w-3.5" />
-                                            Click limit
-                                        </label>
-                                        <input
-                                            id="create-max-clicks"
-                                            type="number"
-                                            inputMode="numeric"
-                                            disabled={burnAfterReading}
-                                            aria-describedby="create-max-clicks-hint"
-                                            placeholder="No limit"
-                                            className={`${fieldClass} disabled:opacity-70`}
-                                            value={burnAfterReading ? '1' : maxClicks}
-                                            onChange={(e) => setMaxClicks(e.target.value)}
-                                        />
-                                        <p id="create-max-clicks-hint" className="text-sm text-muted mt-1.5">
-                                            {limitHint}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <UtmBuilder url={newUrl} onApply={applyUtm} />
-
-                                {appSettings.burn_after_reading_enabled && (
-                                    <label className="flex items-center gap-2.5 text-sm text-muted cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={burnAfterReading}
-                                            onChange={(e) => setBurnAfterReading(e.target.checked)}
-                                            className="h-4 w-4 rounded border-line2 text-primary-600 focus:ring-primary-500"
-                                        />
-                                        <span className="inline-flex items-center gap-1.5">
-                                            <Flame className="h-3.5 w-3.5 text-primary-600" />
-                                            Burn after reading — opens once, then self-destructs
-                                        </span>
-                                    </label>
-                                )}
-
-                                {appSettings.safe_link_interstitial_enabled && (
-                                    <label className="flex items-center gap-2.5 text-sm text-muted cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={safeLinkInterstitial}
-                                            onChange={(e) => setSafeLinkInterstitial(e.target.checked)}
-                                            className="h-4 w-4 rounded border-line2 text-primary-600 focus:ring-primary-500"
-                                        />
-                                        <span className="inline-flex items-center gap-1.5">
-                                            <ShieldCheck className="h-3.5 w-3.5 text-primary-600" />
-                                            Show a safety interstitial before redirecting
-                                        </span>
-                                    </label>
-                                )}
                             </div>
-                        </motion.div>
-                    )}
-                </AnimatePresence>
+
+                            <div className="grid sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label htmlFor="create-starts" className={iconLabelClass}>
+                                        <Calendar className="h-3.5 w-3.5" />
+                                        Start date
+                                    </label>
+                                    <input
+                                        id="create-starts"
+                                        type="datetime-local"
+                                        step={60}
+                                        className={fieldClass}
+                                        value={startsAt}
+                                        onChange={(e) => setStartsAt(e.target.value)}
+                                    />
+                                    <p className="text-sm text-muted mt-1.5">
+                                        Your timezone: {Intl.DateTimeFormat().resolvedOptions().timeZone}
+                                        {startsAt && !Number.isNaN(new Date(startsAt).getTime()) && (
+                                            <span className="ml-2">
+                                                → Starts: {new Date(startsAt).toLocaleString()}
+                                            </span>
+                                        )}
+                                    </p>
+                                </div>
+                                <div>
+                                    <label htmlFor="create-max-clicks" className={iconLabelClass}>
+                                        <MousePointer className="h-3.5 w-3.5" />
+                                        Click limit
+                                    </label>
+                                    <input
+                                        id="create-max-clicks"
+                                        type="number"
+                                        inputMode="numeric"
+                                        disabled={burnAfterReading}
+                                        aria-describedby="create-max-clicks-hint"
+                                        placeholder="No limit"
+                                        className={`${fieldClass} disabled:opacity-70`}
+                                        value={burnAfterReading ? '1' : maxClicks}
+                                        onChange={(e) => setMaxClicks(e.target.value)}
+                                    />
+                                    <p id="create-max-clicks-hint" className="text-sm text-muted mt-1.5">
+                                        {limitHint}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <UtmBuilder url={newUrl} onApply={applyUtm} />
+
+                            {appSettings.burn_after_reading_enabled && (
+                                <label className="flex items-center gap-2.5 text-sm text-muted cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={burnAfterReading}
+                                        onChange={(e) => setBurnAfterReading(e.target.checked)}
+                                        className="h-4 w-4 rounded border-line2 text-primary-600 focus:ring-primary-500"
+                                    />
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <Flame className="h-3.5 w-3.5 text-primary-600" />
+                                        Burn after reading — opens once, then self-destructs
+                                    </span>
+                                </label>
+                            )}
+
+                            {appSettings.safe_link_interstitial_enabled && (
+                                <label className="flex items-center gap-2.5 text-sm text-muted cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={safeLinkInterstitial}
+                                        onChange={(e) => setSafeLinkInterstitial(e.target.checked)}
+                                        className="h-4 w-4 rounded border-line2 text-primary-600 focus:ring-primary-500"
+                                    />
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <ShieldCheck className="h-3.5 w-3.5 text-primary-600" />
+                                        Show a safety interstitial before redirecting
+                                    </span>
+                                </label>
+                            )}
+                        </div>
+                    </div>
+                )}
                     </div>
                 )}
             </form>

@@ -21,10 +21,16 @@ function byWeek(days: DayRow[]): DayRow[] {
     return weeks;
 }
 
-const clicks = (count: number) => `${count.toLocaleString()} ${pluralize(count, 'click')}`;
-
-/** Clicks per day (UTC) as bars, with the same numbers in a table underneath. */
-export default function DayChart({ days, height = 'h-56' }: { days: DayRow[]; height?: string }) {
+/** Counts per day (UTC) as bars, with the same numbers in a table underneath. */
+export default function DayChart({ days, noun = 'click', height = 'h-56' }: {
+    days: DayRow[];
+    /** What is counted, in the singular. */
+    noun?: string;
+    height?: string;
+}) {
+    const say = (count: number) => `${count.toLocaleString()} ${pluralize(count, noun)}`;
+    const many = pluralize(2, noun);
+    const Many = many[0].toUpperCase() + many.slice(1);
     if (days.length === 0) return null;
     const weekly = days.length > MAX_BARS;
     const rows = weekly ? byWeek(days) : days;
@@ -32,15 +38,15 @@ export default function DayChart({ days, height = 'h-56' }: { days: DayRow[]; he
     const scale = Math.max(top.count, 1);
     const unit = weekly ? 'week' : 'day';
     const summary = top.count > 0
-        ? `Busiest ${unit}: ${top.label}, ${clicks(top.count)}.`
-        : 'No clicks in this time.';
+        ? `Busiest ${unit}: ${top.label}, ${say(top.count)}.`
+        : `No ${many} in this time.`;
 
     return (
         <figure>
             <p className="text-ink">{summary}{weekly && ' Each bar is a week.'}</p>
             <svg
                 role="img"
-                aria-label={`Clicks per ${unit}. ${summary}`}
+                aria-label={`${Many} per ${unit}. ${summary}`}
                 viewBox={`0 0 ${rows.length} 100`}
                 preserveAspectRatio="none"
                 className={`mt-3 block w-full border-b border-ink ${height}`}
@@ -50,7 +56,7 @@ export default function DayChart({ days, height = 'h-56' }: { days: DayRow[]; he
                     return (
                         // The full-height rectangle makes a quiet day as easy to point at as a busy one.
                         <g key={index} className="fill-primary-600 hover:fill-ink">
-                            <title>{`${row.label}: ${clicks(row.count)}`}</title>
+                            <title>{`${row.label}: ${say(row.count)}`}</title>
                             <rect x={index} y={0} width={1} height={100} fill="transparent" />
                             <rect x={index + 0.12} y={100 - size} width={0.76} height={size} />
                         </g>
@@ -65,13 +71,13 @@ export default function DayChart({ days, height = 'h-56' }: { days: DayRow[]; he
                 <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-ink underline underline-offset-4">
                     Show the numbers
                 </summary>
-                <div className="max-h-96 overflow-y-auto" tabIndex={0} role="group" aria-label={`Clicks by ${unit}`}>
+                <div className="max-h-96 overflow-y-auto" tabIndex={0} role="group" aria-label={`${Many} by ${unit}`}>
                     <table className="w-full max-w-md tabular-nums">
-                        <caption className="sr-only">Clicks by {unit}</caption>
+                        <caption className="sr-only">{Many} by {unit}</caption>
                         <thead>
                             <tr className="border-b border-ink text-left">
                                 <th scope="col" className="py-2 font-semibold">{weekly ? 'Week' : 'Day'} (UTC)</th>
-                                <th scope="col" className="py-2 text-right font-semibold">Clicks</th>
+                                <th scope="col" className="py-2 text-right font-semibold">{Many}</th>
                             </tr>
                         </thead>
                         <tbody>

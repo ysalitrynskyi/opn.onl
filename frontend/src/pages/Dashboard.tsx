@@ -1,7 +1,6 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Download, Upload, X } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { API_ENDPOINTS, SessionExpiredError, authFetch, errorText, failureMessage, responseError, shortLinkBase, totalCount } from '../config/api';
 import SEO from '../components/SEO';
 import logger from '../utils/logger';
@@ -999,65 +998,59 @@ export default function Dashboard() {
         <div className="page-frame py-6 lg:py-10">
             <SEO title="Dashboard" noIndex />
 
-            <AnimatePresence>
-                {editingLink && (
-                    <EditModal
-                        link={editingLink}
-                        onClose={() => setEditingLink(null)}
-                        onSave={handleUpdate}
-                        burnEnabled={appSettings.burn_after_reading_enabled}
-                        interstitialEnabled={appSettings.safe_link_interstitial_enabled}
-                        routingEnabled={appSettings.conditional_routing_enabled}
-                        bioEnabled={appSettings.link_in_bio_enabled}
-                        folders={folders}
-                        tags={tags}
-                    />
-                )}
-                {qrLink && (
-                    <QRModal link={qrLink} onClose={() => setQrLink(null)} brandingEnabled={appSettings.qr_branding_enabled} />
-                )}
-                {shareLink && (
-                    <ShareModal
-                        url={`${shortLinkBase()}/${shareLink.code}`}
-                        title={shareLink.title || `Check out this link`}
-                        onClose={() => setShareLink(null)}
-                    />
-                )}
-                {previewLink && (
-                    <PreviewModal
-                        link={previewLink}
-                        sparkline={sparklineData[previewLink.id]}
-                        onClose={() => setPreviewLink(null)}
-                    />
-                )}
-            </AnimatePresence>
+            {editingLink && (
+                <EditModal
+                    link={editingLink}
+                    onClose={() => setEditingLink(null)}
+                    onSave={handleUpdate}
+                    burnEnabled={appSettings.burn_after_reading_enabled}
+                    interstitialEnabled={appSettings.safe_link_interstitial_enabled}
+                    routingEnabled={appSettings.conditional_routing_enabled}
+                    bioEnabled={appSettings.link_in_bio_enabled}
+                    folders={folders}
+                    tags={tags}
+                />
+            )}
+            {qrLink && (
+                <QRModal link={qrLink} onClose={() => setQrLink(null)} brandingEnabled={appSettings.qr_branding_enabled} />
+            )}
+            {shareLink && (
+                <ShareModal
+                    url={`${shortLinkBase()}/${shareLink.code}`}
+                    title={shareLink.title || `Check out this link`}
+                    onClose={() => setShareLink(null)}
+                />
+            )}
+            {previewLink && (
+                <PreviewModal
+                    link={previewLink}
+                    sparkline={sparklineData[previewLink.id]}
+                    onClose={() => setPreviewLink(null)}
+                />
+            )}
 
             {/* Bulk Import Modal */}
-            <AnimatePresence>
-                {showBulkImport && (
-                    <BulkImportModal
-                        urls={bulkUrls}
-                        onUrlsChange={setBulkUrls}
-                        importing={bulkImporting}
-                        report={bulkReport}
-                        onImport={handleBulkImport}
-                        onClose={() => setShowBulkImport(false)}
-                    />
-                )}
-            </AnimatePresence>
+            {showBulkImport && (
+                <BulkImportModal
+                    urls={bulkUrls}
+                    onUrlsChange={setBulkUrls}
+                    importing={bulkImporting}
+                    report={bulkReport}
+                    onImport={handleBulkImport}
+                    onClose={() => setShowBulkImport(false)}
+                />
+            )}
 
             {error && (
-                <motion.div
-                    initial={{ opacity: 0, y: -10 }}
-                    animate={{ opacity: 1, y: 0 }}
+                <div
                     role="alert"
-                    className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-danger bg-surface py-1 pl-4 pr-1 font-medium text-danger"
+                    className="animate-fade-in mb-4 flex items-center justify-between gap-3 rounded-lg border border-danger bg-surface py-1 pl-4 pr-1 font-medium text-danger"
                 >
                     {error}
                     <button onClick={() => setError('')} aria-label="Dismiss error" className="inline-flex h-11 w-11 shrink-0 items-center justify-center">
                         <X className="h-5 w-5" />
                     </button>
-                </motion.div>
+                </div>
             )}
 
             {/* Create Link Form */}
@@ -1195,34 +1188,32 @@ export default function Dashboard() {
                     />
                 )}
                 <div className={paginatedLinks.length > 0 ? 'divide-y divide-line2 border-y border-faint' : undefined}>
-                    <AnimatePresence mode="popLayout">
-                        {paginatedLinks.map(link => {
-                            return (
-                                <LinkRow
-                                    key={link.id}
-                                    link={link}
-                                    sparkline={sparklineData[link.id]}
-                                    copied={copiedId === link.id}
-                                    sourceCopied={copiedSourceId === link.id}
-                                    cloning={cloningIds.has(link.id)}
-                                    selected={selectedIds.has(link.id)}
-                                    clickFlash={live.flashNonce(link.id)}
-                                    onToggleSelect={toggleSelected}
-                                    onCopy={handleCopy}
-                                    onCopySource={handleCopySource}
-                                    onPreview={setPreviewLink}
-                                    onPin={handlePin}
-                                    onClone={handleClone}
-                                    onShare={handleShare}
-                                    onQr={setQrLink}
-                                    onEdit={setEditingLink}
-                                    onDelete={handleDelete}
-                                    folder={link.folder_id != null ? folderById.get(link.folder_id) ?? null : null}
-                                    readOnly={readOnly}
-                                />
-                            );
-                        })}
-                    </AnimatePresence>
+                    {paginatedLinks.map(link => {
+                        return (
+                            <LinkRow
+                                key={link.id}
+                                link={link}
+                                sparkline={sparklineData[link.id]}
+                                copied={copiedId === link.id}
+                                sourceCopied={copiedSourceId === link.id}
+                                cloning={cloningIds.has(link.id)}
+                                selected={selectedIds.has(link.id)}
+                                clickFlash={live.flashNonce(link.id)}
+                                onToggleSelect={toggleSelected}
+                                onCopy={handleCopy}
+                                onCopySource={handleCopySource}
+                                onPreview={setPreviewLink}
+                                onPin={handlePin}
+                                onClone={handleClone}
+                                onShare={handleShare}
+                                onQr={setQrLink}
+                                onEdit={setEditingLink}
+                                onDelete={handleDelete}
+                                folder={link.folder_id != null ? folderById.get(link.folder_id) ?? null : null}
+                                readOnly={readOnly}
+                            />
+                        );
+                    })}
                 </div>
 
                 {/* Pagination */}
@@ -1287,10 +1278,8 @@ export default function Dashboard() {
                 )}
 
                 {links.length === 0 && accountTotal === 0 && !scopeFiltered && !searchQuery && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        className="py-12"
+                    <div
+                        className="animate-fade-in py-12"
                     >
                         {firstRun ? <h1 className="text-2xl">No links yet</h1> : <h2 className="text-2xl">No links yet</h2>}
                         <p className="mt-2 max-w-[34em] text-lg text-muted">
@@ -1313,7 +1302,7 @@ export default function Dashboard() {
                                 </button>
                             )}
                         </p>
-                    </motion.div>
+                    </div>
                 )}
             </div>
         </div>

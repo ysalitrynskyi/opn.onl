@@ -1,10 +1,9 @@
-import type { ReactNode, Ref } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
     ArrowDownRight, ArrowUpRight, Ban, CalendarDays, Check, Clock, Copy, CopyPlus, Edit2, Eye,
     Link2, Lock, MousePointerClick, Pin, QrCode, Share2, Trash2,
 } from 'lucide-react';
-import { motion } from 'framer-motion';
 import { shortLinkBase } from '../../config/api';
 import RowMenu, { type RowMenuItem } from './RowMenu';
 import { pluralize } from '../../utils/plural';
@@ -35,8 +34,6 @@ interface LinkRowProps {
     folder?: { name: string; color?: string | null } | null;
     /** A team viewer's row: no selection, pin, clone, edit or delete, which the API refuses them. */
     readOnly?: boolean;
-    // AnimatePresence mode="popLayout" measures the row by cloning it with a ref.
-    ref?: Ref<HTMLDivElement>;
 }
 
 export default function LinkRow({
@@ -59,7 +56,6 @@ export default function LinkRow({
     onDelete,
     folder = null,
     readOnly = false,
-    ref,
 }: LinkRowProps) {
     const mainUrl = `${shortLinkBase()}/${link.code}`;
     // Read at every render, so a reload of the list moves the states on.
@@ -86,13 +82,8 @@ export default function LinkRow({
     ];
 
     return (
-        <motion.div
-            ref={ref}
-            layout="position"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className={`link-row pb-2 pt-4 lg:py-5 ${selected ? 'bg-primary-50' : ''}`}
+        <div
+            className={`link-row animate-fade-in pb-2 pt-4 lg:py-5 ${selected ? 'bg-primary-50' : ''}`}
         >
             {!readOnly && (
                 <label className="flex h-11 w-7 cursor-pointer items-center [grid-area:pick]">
@@ -200,7 +191,7 @@ export default function LinkRow({
                 </button>
                 <RowMenu label={`More for ${name}`} items={actions} />
             </div>
-        </motion.div>
+        </div>
     );
 }
 

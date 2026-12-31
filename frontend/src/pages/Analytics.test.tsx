@@ -142,12 +142,8 @@ describe('Analytics Page', () => {
     describe('Charts', () => {
         it('renders clicks over time chart', async () => {
             render(<Analytics />);
-            
-            await waitFor(() => {
-                // Check for chart container or recharts elements
-                const chart = document.querySelector('.recharts-wrapper') || 
-                             document.querySelector('[class*="chart"]');
-            });
+
+            expect(await screen.findByRole('img', { name: /^Clicks per day/ })).toBeInTheDocument();
         });
 
         it('labels a UTC date-only bucket as that calendar day, not the previous local date', () => {

@@ -1,36 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import type { JSX, ReactNode } from 'react';
 import { fireEvent, render, screen } from '../test/test-utils';
 import { act } from '@testing-library/react';
 import { ToastContainer, toast } from './Toast';
-
-// framer-motion's <AnimatePresence> keeps exiting elements mounted until their
-// exit animation (driven by requestAnimationFrame) completes, which never happens
-// under fake timers. Stub it out so removal from state immediately unmounts the
-// node — this lets us assert the auto-dismiss logic deterministically.
-vi.mock('framer-motion', () => {
-    // Cache motion.* so rerenders keep the same component type; a new function
-    // each time remounts the toast and restarts its dismiss timer.
-    const cache: Record<string, (props: { children?: ReactNode } & Record<string, unknown>) => JSX.Element> = {};
-    return {
-        AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
-        motion: new Proxy({} as Record<string, unknown>, {
-            get: (_t, tag: string) => {
-                if (!cache[tag]) {
-                    cache[tag] = ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-                        const Tag = tag as keyof JSX.IntrinsicElements;
-                        // Drop framer-only props that aren't valid DOM attributes.
-                        const { initial, animate, exit, transition, whileInView, whileHover, whileTap, viewport, variants, ...rest } = props;
-                        void initial; void animate; void exit; void transition; void whileInView;
-                        void whileHover; void whileTap; void viewport; void variants;
-                        return <Tag {...rest}>{children}</Tag>;
-                    };
-                }
-                return cache[tag];
-            },
-        }),
-    };
-});
 
 // NOTE: testing-library's `waitFor` polls with real timers, so it deadlocks when
 // global fake timers are installed. `toast()` updates state synchronously, so we

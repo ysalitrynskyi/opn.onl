@@ -81,40 +81,19 @@ input:-webkit-autofill:focus {
 }
 
 /* ===== Motion (transform/opacity only) ===== */
-@keyframes fade-in-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes fade-in-down { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes slide-in-right { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: translateX(0); } }
-@keyframes slide-in-left { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
-@keyframes scale-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
-@keyframes menu-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 @keyframes live-click { from { opacity: 0.45; } to { opacity: 1; } }
 
-.animate-fade-in-up { animation: fade-in-up 0.55s cubic-bezier(0.16,1,0.3,1) forwards; }
-.animate-fade-in-down { animation: fade-in-down 0.5s cubic-bezier(0.16,1,0.3,1) forwards; }
-.animate-fade-in { animation: fade-in 0.4s ease-out forwards; }
-.animate-slide-in-right { animation: slide-in-right 0.5s cubic-bezier(0.16,1,0.3,1) forwards; }
-.animate-slide-in-left { animation: slide-in-left 0.5s cubic-bezier(0.16,1,0.3,1) forwards; }
-.animate-scale-in { animation: scale-in 0.35s cubic-bezier(0.16,1,0.3,1) forwards; }
-.animate-menu-in { animation: menu-in 0.18s cubic-bezier(0.16,1,0.3,1) forwards; }
+/* No `forwards`: a finished fade must not keep a stacking context, or the menu
+   of one row opens underneath the next. */
+.animate-fade-in { animation: fade-in 0.25s ease-out; }
 .animate-live-click { animation: live-click 0.7s cubic-bezier(0.16,1,0.3,1); }
 
-.animation-delay-100 { animation-delay: 100ms; }
-.animation-delay-200 { animation-delay: 200ms; }
-.animation-delay-300 { animation-delay: 300ms; }
-.animation-delay-400 { animation-delay: 400ms; }
-.animation-delay-500 { animation-delay: 500ms; }
-.animation-delay-600 { animation-delay: 600ms; }
-.animation-delay-700 { animation-delay: 700ms; }
-.animation-delay-800 { animation-delay: 800ms; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
 }
 
-.hover-lift { transition: transform 0.2s cubic-bezier(0.16,1,0.3,1), box-shadow 0.2s ease; }
-.hover-lift:hover { transform: translateY(-2px); box-shadow: 0 8px 24px oklch(0.217 0.050 270 / 0.10); }
 
 .font-mono { font-family: 'JetBrains Mono Variable', ui-monospace, monospace; }
 

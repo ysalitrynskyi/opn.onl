@@ -183,9 +183,7 @@ test('a visitor signs up, is verified, signs in, shortens a link and sees its cl
         expect((await statsLoaded).status()).toBe(200);
         await expect(page).toHaveURL(new RegExp(`/analytics/${link.id}$`));
         await expect(page.getByRole('heading', { level: 1 })).toContainText(link.code);
-        // StatCard: title span inside a header row, value in the card below it.
-        const totalClicks = page.getByText('Total Clicks', { exact: true }).locator('xpath=../..');
-        await expect(totalClicks).toHaveText(/^Total Clicks\s*1$/);
+        await expect(page.getByText('click in the last 30 days', { exact: true }).locator('..')).toHaveText('1click in the last 30 days');
     });
 
     await test.step('deleting the link retires the short URL', async () => {

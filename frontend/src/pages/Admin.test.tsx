@@ -394,11 +394,18 @@ describe('Admin Page', () => {
         it('displays organizations count and blocked counts', async () => {
             render(<Admin />);
 
-            await waitFor(() => {
-                expect(screen.getByText('12')).toBeInTheDocument();
-                expect(screen.getByText('25')).toBeInTheDocument();
-                expect(screen.getByText('10')).toBeInTheDocument();
-            });
+            const numbers = within(await screen.findByRole('region', { name: 'Numbers' }));
+            expect(numbers.getByText('12')).toBeInTheDocument();
+            expect(numbers.getByText('25')).toBeInTheDocument();
+            expect(numbers.getByText('10')).toBeInTheDocument();
+        });
+
+        it('draws clicks, new links and new accounts each on a scale of its own', async () => {
+            render(<Admin />);
+
+            expect(await screen.findByRole('img', { name: /^Clicks per day/ })).toBeInTheDocument();
+            expect(screen.getByRole('img', { name: /^New links per day/ })).toBeInTheDocument();
+            expect(screen.getByRole('img', { name: /^New accounts per day/ })).toBeInTheDocument();
         });
 
         it('fetches the activity timeseries', async () => {
