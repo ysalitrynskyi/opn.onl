@@ -24,9 +24,9 @@ describe('ResetPassword', () => {
         expect(window.location.search).toBe('');
         expect(window.location.href).not.toContain('SECRET-reset-456');
 
-        await user.type(screen.getByLabelText('New Password'), 'correct horse battery');
-        await user.type(screen.getByLabelText('Confirm Password'), 'correct horse battery');
-        await user.click(screen.getByRole('button', { name: 'Reset Password' }));
+        await user.type(screen.getByLabelText('New password'), 'correct horse battery');
+        await user.type(screen.getByLabelText('Confirm password'), 'correct horse battery');
+        await user.click(screen.getByRole('button', { name: 'Reset password' }));
 
         await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
         const [url, init] = vi.mocked(global.fetch).mock.calls[0];

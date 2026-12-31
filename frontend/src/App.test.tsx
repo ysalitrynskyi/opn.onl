@@ -27,7 +27,7 @@ describe('App with site storage blocked by the browser', () => {
     afterEach(() => unblock());
 
     it.each([
-        ['/', /short links that\s+answer to you/i],
+        ['/', /make a long address short/i],
         ['/login', /sign in to opn\.onl/i],
         ['/register', /create your account/i],
     ])('renders the public page %s', async (path, heading) => {
@@ -54,7 +54,7 @@ describe('App with site storage blocked by the browser', () => {
         const user = userEvent.setup();
         renderAt('/');
 
-        await user.type(await screen.findByPlaceholderText(/your-very-long-link/i), 'https://example.com/long');
+        await user.type(await screen.findByRole('textbox', { name: 'URL to shorten' }), 'https://example.com/long');
         await user.click(screen.getByRole('button', { name: /shorten/i }));
 
         expect(await screen.findByRole('heading', { level: 1, name: /create your account/i })).toBeInTheDocument();

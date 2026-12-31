@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { AlertCircle, X } from 'lucide-react';
 import { API_ENDPOINTS } from '../config/api';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 
@@ -89,7 +89,7 @@ export default function ReportLinkDialog({ code, onClose }: ReportLinkDialogProp
 
     return (
         <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            className="fixed inset-0 z-50 flex overflow-y-auto bg-ink/60 p-4"
             onClick={onClose}
         >
             <div
@@ -97,42 +97,30 @@ export default function ReportLinkDialog({ code, onClose }: ReportLinkDialogProp
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="report-link-title"
-                className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+                className="m-auto w-full max-w-lg rounded-2xl bg-white p-5 shadow-lift sm:p-7"
                 onClick={(event) => event.stopPropagation()}
                 onKeyDown={(event) => {
                     if (event.key === 'Escape') onClose();
                 }}
             >
                 <div className="mb-4 flex items-start justify-between gap-3">
-                    <h2 id="report-link-title" className="text-lg font-semibold text-slate-900">
-                        Report this link
-                    </h2>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        aria-label="Close"
-                        className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    >
-                        <X className="h-4 w-4" />
+                    <h2 id="report-link-title" className="pt-1.5 text-3xl leading-none">Report this link</h2>
+                    <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-primary-50">
+                        <X className="h-6 w-6" aria-hidden="true" />
                     </button>
                 </div>
 
                 {done ? (
-                    <p
-                        ref={doneRef}
-                        role="status"
-                        tabIndex={0}
-                        className="rounded text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    >
+                    <p ref={doneRef} role="status" tabIndex={0} className="text-lg">
                         Thanks, an administrator will review this link
                     </p>
                 ) : (
-                    <form onSubmit={submit} className="space-y-4">
+                    <form onSubmit={submit} className="space-y-5">
                         <fieldset>
-                            <legend className="mb-2 text-sm font-medium text-slate-700">Reason</legend>
-                            <div className="space-y-2">
+                            <legend className="text-lg font-semibold">Reason</legend>
+                            <div className="mt-1 flex flex-wrap gap-x-6">
                                 {REASONS.map(([value, label]) => (
-                                    <label key={value} className="flex items-center gap-2 text-sm text-slate-700">
+                                    <label key={value} className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-lg">
                                         <input
                                             type="radio"
                                             name="reason"
@@ -140,7 +128,7 @@ export default function ReportLinkDialog({ code, onClose }: ReportLinkDialogProp
                                             checked={reason === value}
                                             onChange={() => setReason(value)}
                                             required
-                                            className="text-primary-600 focus:ring-primary-500"
+                                            className="h-5 w-5 accent-primary-600"
                                         />
                                         {label}
                                     </label>
@@ -149,27 +137,23 @@ export default function ReportLinkDialog({ code, onClose }: ReportLinkDialogProp
                         </fieldset>
 
                         <div>
-                            <label htmlFor="report-details" className="mb-1 block text-sm font-medium text-slate-700">
-                                Details
-                            </label>
+                            <label htmlFor="report-details" className="mb-1.5 block text-lg font-semibold">Details</label>
                             <textarea
                                 id="report-details"
                                 value={details}
                                 onChange={(event) => setDetails(event.target.value)}
                                 maxLength={MAX_DETAILS}
-                                rows={4}
+                                rows={3}
                                 aria-describedby="report-details-count"
-                                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                                className="block w-full rounded-lg border border-faint px-4 py-3 text-lg"
                             />
-                            <p id="report-details-count" className="mt-1 text-right text-xs text-slate-500">
+                            <p id="report-details-count" className="mt-1 text-right text-muted">
                                 {details.length}/{MAX_DETAILS}
                             </p>
                         </div>
 
                         <div>
-                            <label htmlFor="report-email" className="mb-1 block text-sm font-medium text-slate-700">
-                                Email (optional)
-                            </label>
+                            <label htmlFor="report-email" className="mb-1.5 block text-lg font-semibold">Email (optional)</label>
                             <input
                                 id="report-email"
                                 type="email"
@@ -177,21 +161,18 @@ export default function ReportLinkDialog({ code, onClose }: ReportLinkDialogProp
                                 onChange={(event) => setEmail(event.target.value)}
                                 maxLength={254}
                                 autoComplete="email"
-                                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
+                                className="block min-h-[3.25rem] w-full rounded-lg border border-faint px-4 text-lg"
                             />
                         </div>
 
                         {error && (
-                            <p role="alert" className="text-sm text-red-700">
-                                {error}
+                            <p role="alert" className="flex items-start gap-2 text-lg font-semibold text-danger">
+                                <AlertCircle className="mt-1 h-5 w-5 shrink-0" aria-hidden="true" />
+                                <span>{error}</span>
                             </p>
                         )}
 
-                        <button
-                            type="submit"
-                            disabled={sending || !reason}
-                            className="w-full rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:cursor-not-allowed disabled:bg-slate-300"
-                        >
+                        <button type="submit" disabled={sending || !reason} className="button-main w-full disabled:opacity-60">
                             {sending ? 'Sending…' : 'Submit report'}
                         </button>
                     </form>

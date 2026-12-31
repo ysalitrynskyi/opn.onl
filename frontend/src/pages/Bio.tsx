@@ -1,66 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link as RouterLink } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { MapPin, Globe, AlertTriangle, ArrowUpRight } from 'lucide-react';
+import { MapPin, ArrowUpRight } from 'lucide-react';
 import { API_ENDPOINTS } from '../config/api';
 import SEO from '../components/SEO';
 import { isSafeHttpUrl } from '../utils';
 import { bioThemeId, type BioThemeId } from './bioThemes';
 
-/** Colour classes for one bio theme. `''` is the page as it shipped: do not
- *  restyle it when adding a theme. */
-const BIO_LOOK: Record<BioThemeId, {
-    panel: string;
-    title: string;
-    bio: string;
-    meta: string;
-    website: string;
-    link: string;
-    icon: string;
-    fallback: string;
-    avatar: string;
-    empty: string;
-    footer: string;
-}> = {
-    '': {
-        panel: '',
-        title: 'text-2xl font-bold text-slate-900',
-        bio: 'mt-2 text-slate-600',
-        meta: 'mt-3 flex items-center justify-center gap-4 text-sm text-slate-500',
-        website: 'inline-flex items-center gap-1 text-primary-600 hover:text-primary-700',
-        link: 'group flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 font-medium text-slate-900 shadow-sm transition-all hover:border-primary-300 hover:shadow-md',
-        icon: 'h-4 w-4 flex-shrink-0 text-slate-400 transition-colors group-hover:text-primary-600',
-        fallback: 'h-24 w-24 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center mx-auto mb-4 text-3xl font-bold',
-        avatar: 'h-24 w-24 rounded-full object-cover mx-auto mb-4 border border-slate-200',
-        empty: 'text-center text-slate-500 text-sm',
-        footer: 'text-xs text-slate-500 hover:text-slate-700',
-    },
-    ink: {
-        panel: 'rounded-3xl bg-ink px-6 py-10',
-        title: 'text-2xl font-bold text-paper',
-        bio: 'mt-2 text-primary-100',
-        meta: 'mt-3 flex items-center justify-center gap-4 text-sm text-primary-200',
-        website: 'inline-flex items-center gap-1 text-primary-200 hover:text-paper',
-        link: 'group flex items-center justify-between gap-3 rounded-xl border border-white/15 bg-white/10 px-5 py-4 font-medium text-paper shadow-sm transition-all hover:border-primary-300 hover:bg-white/15',
-        icon: 'h-4 w-4 flex-shrink-0 text-primary-200 transition-colors group-hover:text-paper',
-        fallback: 'h-24 w-24 rounded-full bg-primary-800 text-paper flex items-center justify-center mx-auto mb-4 text-3xl font-bold',
-        avatar: 'h-24 w-24 rounded-full object-cover mx-auto mb-4 border border-white/20',
-        empty: 'text-center text-primary-200 text-sm',
-        footer: 'text-xs text-primary-200 hover:text-paper',
-    },
-    cobalt: {
-        panel: 'rounded-3xl bg-primary-950 px-6 py-10',
-        title: 'text-2xl font-bold text-primary-50',
-        bio: 'mt-2 text-primary-100',
-        meta: 'mt-3 flex items-center justify-center gap-4 text-sm text-primary-200',
-        website: 'inline-flex items-center gap-1 text-primary-200 hover:text-primary-50',
-        link: 'group flex items-center justify-between gap-3 rounded-xl border border-primary-700 bg-primary-900 px-5 py-4 font-medium text-primary-50 shadow-sm transition-all hover:border-primary-300',
-        icon: 'h-4 w-4 flex-shrink-0 text-primary-300 transition-colors group-hover:text-primary-50',
-        fallback: 'h-24 w-24 rounded-full bg-primary-800 text-primary-50 flex items-center justify-center mx-auto mb-4 text-3xl font-bold',
-        avatar: 'h-24 w-24 rounded-full object-cover mx-auto mb-4 border border-primary-700',
-        empty: 'text-center text-primary-200 text-sm',
-        footer: 'text-xs text-primary-200 hover:text-primary-50',
-    },
+/** Colour classes for one bio theme: the page, its quiet text and its lines. */
+const BIO_LOOK: Record<BioThemeId, { page: string; quiet: string; line: string }> = {
+    '': { page: '', quiet: 'text-muted', line: 'border-line2' },
+    // The line below keeps the page apart from the footer, which is ink too.
+    ink: { page: 'on-dark border-b border-white/40 bg-ink text-white', quiet: 'text-white/80', line: 'border-white/40' },
+    cobalt: { page: 'on-dark bg-primary-700 text-white', quiet: 'text-white/90', line: 'border-white/40' },
 };
 
 interface BioLink {
@@ -110,29 +61,17 @@ export default function Bio() {
     }, [username]);
 
     if (loading) {
-        return (
-            <div className="min-h-[60vh] flex items-center justify-center">
-                <div className="h-8 w-8 border-4 border-primary-200 border-t-primary-600 rounded-full animate-spin" />
-            </div>
-        );
+        return <p role="status" className="page-frame min-h-[60vh] py-12 text-lg text-muted lg:py-24">Loading the page…</p>;
     }
 
     if (error || !profile) {
         return (
-            <div className="min-h-[60vh] flex items-center justify-center px-4">
+            <section className="page-frame min-h-[60vh] py-12 lg:py-24">
                 <SEO title="Profile not found" description="This profile could not be found." noIndex={true} />
-                <div className="text-center">
-                    <AlertTriangle className="h-16 w-16 text-amber-500 mx-auto mb-4" />
-                    <h1 className="text-2xl font-bold text-slate-900 mb-2">Profile not found</h1>
-                    <p className="text-slate-600 mb-6">This profile doesn't exist or isn't public.</p>
-                    <RouterLink
-                        to="/"
-                        className="inline-flex items-center gap-2 bg-primary-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-primary-700"
-                    >
-                        Go Home
-                    </RouterLink>
-                </div>
-            </div>
+                <h1 className="section-title">Profile not found</h1>
+                <p className="mt-4 text-lg lg:text-xl">This profile doesn't exist or isn't public.</p>
+                <RouterLink to="/" className="button-main mt-8">Go to homepage</RouterLink>
+            </section>
         );
     }
 
@@ -142,7 +81,7 @@ export default function Bio() {
     const look = BIO_LOOK[theme];
 
     return (
-        <div className="min-h-[60vh] px-4 py-12">
+        <div data-bio-theme={theme || 'light'} className={`min-h-[70vh] ${look.page}`}>
             {/* Bio pages are not indexed by default — they're public only to those
                 who have the link. */}
             <SEO
@@ -151,74 +90,57 @@ export default function Bio() {
                 url={`/@${profile.username}`}
                 noIndex={true}
             />
-
-            <motion.div
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                data-bio-theme={theme || 'light'}
-                className={`max-w-md mx-auto ${look.panel}`}
-            >
-                {/* Header */}
-                <div className="text-center mb-8">
-                    {isSafeHttpUrl(profile.avatar_url) && !avatarFailed ? (
-                        <img
-                            src={API_ENDPOINTS.bioAvatar(profile.avatar_url!)}
-                            alt={name}
-                            className={look.avatar}
-                            onError={() => setAvatarFailed(true)}
-                        />
-                    ) : (
-                        <div className={look.fallback}>
-                            {initial}
-                        </div>
-                    )}
-                    <h1 className={look.title}>{name}</h1>
-                    {profile.bio && <p className={look.bio}>{profile.bio}</p>}
-                    <div className={look.meta}>
-                        {profile.location && (
-                            <span className="inline-flex items-center gap-1">
-                                <MapPin className="h-4 w-4" /> {profile.location}
-                            </span>
-                        )}
-                        {isSafeHttpUrl(profile.website) && (
-                            <a
-                                href={profile.website!}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className={look.website}
-                            >
-                                <Globe className="h-4 w-4" /> Website
-                            </a>
-                        )}
+            <div className="mx-auto w-[min(90%,40rem)] py-10 lg:py-16">
+                {isSafeHttpUrl(profile.avatar_url) && !avatarFailed ? (
+                    <img
+                        src={API_ENDPOINTS.bioAvatar(profile.avatar_url!)}
+                        alt={name}
+                        className="h-24 w-24 rounded-full object-cover"
+                        onError={() => setAvatarFailed(true)}
+                    />
+                ) : (
+                    <div aria-hidden="true" className="flex h-24 w-24 items-center justify-center rounded-full bg-sand font-display text-4xl font-extrabold text-ink">
+                        {initial}
                     </div>
-                </div>
-
-                {/* Links */}
-                <div className="space-y-3">
-                    {profile.links.length === 0 ? (
-                        <p className={look.empty}>No links yet.</p>
-                    ) : (
-                        profile.links.map((l) => (
-                            <a
-                                key={l.code}
-                                href={l.short_url}
-                                rel="noopener"
-                                className={look.link}
-                            >
-                                <span className="truncate">{l.label}</span>
-                                <ArrowUpRight className={look.icon} />
-                            </a>
-                        ))
+                )}
+                <h1 className="section-title mt-5 [overflow-wrap:anywhere]">{name}</h1>
+                {profile.bio && <p className="mt-3 text-lg leading-snug [overflow-wrap:anywhere] lg:text-xl">{profile.bio}</p>}
+                <div className={`mt-2 flex flex-wrap items-center gap-x-6 text-lg ${look.quiet}`}>
+                    {profile.location && (
+                        <span className="inline-flex min-h-11 items-center gap-1.5">
+                            <MapPin className="h-5 w-5 shrink-0" aria-hidden="true" /> {profile.location}
+                        </span>
+                    )}
+                    {isSafeHttpUrl(profile.website) && (
+                        <a href={profile.website!} target="_blank" rel="noopener noreferrer" className="text-link">
+                            Website
+                        </a>
                     )}
                 </div>
 
-                {/* Footer */}
-                <div className="mt-10 text-center">
-                    <RouterLink to="/" className={look.footer}>
-                        Powered by opn.onl
-                    </RouterLink>
-                </div>
-            </motion.div>
+                {profile.links.length === 0 ? (
+                    <p className="mt-8 text-lg">No links yet.</p>
+                ) : (
+                    <ul className="mt-8 border-t-2 border-current">
+                        {profile.links.map((l) => (
+                            <li key={l.code} className={`border-b ${look.line}`}>
+                                <a
+                                    href={l.short_url}
+                                    rel="noopener"
+                                    className="flex min-h-16 items-center justify-between gap-4 py-3 text-xl font-bold leading-snug underline-offset-4 hover:underline"
+                                >
+                                    <span className="min-w-0 [overflow-wrap:anywhere]">{l.label}</span>
+                                    <ArrowUpRight className="h-6 w-6 shrink-0" aria-hidden="true" />
+                                </a>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+
+                <RouterLink to="/" className={`mt-10 inline-flex min-h-11 items-center underline-offset-4 hover:underline ${look.quiet}`}>
+                    Powered by opn.onl
+                </RouterLink>
+            </div>
         </div>
     );
 }

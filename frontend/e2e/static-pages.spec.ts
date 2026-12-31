@@ -188,7 +188,7 @@ test.describe('Static pages', () => {
         });
 
         test('groups the questions by category', async ({ page }) => {
-            for (const category of ['Getting Started', 'Features', 'Security & Privacy', 'Technical']) {
+            for (const category of ['Getting started', 'Features', 'Security and privacy', 'Technical']) {
                 await expect(page.getByRole('heading', { level: 2, name: category, exact: true })).toBeVisible();
             }
         });

@@ -228,7 +228,7 @@ describe('Register Page', () => {
 
     const home = render(<Home />);
     await home.user.type(
-      screen.getByPlaceholderText(/your-very-long-link/i),
+      screen.getByLabelText(/url to shorten/i),
       'https://example.com/long'
     );
     await home.user.click(screen.getByRole('button', { name: /shorten/i }));
@@ -265,7 +265,7 @@ describe('Register Page', () => {
     render(<Dashboard />);
 
     await waitFor(() => {
-      expect(screen.getByPlaceholderText(/example.com/i)).toHaveValue(
+      expect(screen.getByLabelText('Destination URL')).toHaveValue(
         'https://example.com/long'
       );
     });

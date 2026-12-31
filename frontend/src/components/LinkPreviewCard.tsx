@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ExternalLink, Globe, Image as ImageIcon } from 'lucide-react';
+import { ExternalLink, Globe } from 'lucide-react';
 import { API_ENDPOINTS, authFetch } from '../config/api';
 
 interface LinkPreviewData {
@@ -56,92 +56,47 @@ export const LinkPreviewCard = ({ url, className = '', compact = false }: LinkPr
         }
     };
 
+    // Remote preview pictures and favicons are never shown: loading them would
+    // give the viewer's IP address to the destination host.
     if (loading) {
-        return (
-            <div className={`animate-pulse bg-slate-100 rounded-lg ${compact ? 'h-16' : 'h-32'} ${className}`}>
-                <div className="flex items-center justify-center h-full text-slate-600 text-sm">
-                    Loading preview...
-                </div>
-            </div>
-        );
+        return <p role="status" className={`border-y border-line2 py-3 text-muted ${className}`}>Loading preview...</p>;
     }
 
     if (error || !preview) {
         return (
-            <div className={`bg-slate-50 border border-slate-200 rounded-lg p-3 ${className}`}>
-                <div className="flex items-center gap-2 text-slate-500">
-                    <Globe className="h-4 w-4" />
-                    <span className="text-sm truncate">{getDomain(url)}</span>
-                </div>
-            </div>
+            <p className={`flex items-center gap-2 border-y border-line2 py-3 ${className}`}>
+                <Globe className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 truncate">{getDomain(url)}</span>
+            </p>
         );
     }
 
+    const title = preview.title || getDomain(url);
     if (compact) {
         return (
-            <div className={`bg-white border border-slate-200 rounded-lg p-2 hover:border-slate-300 transition-colors ${className}`}>
-                <div className="flex items-center gap-2">
-                    <Globe className="w-4 h-4 text-slate-400" />
-                    <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-700 truncate">
-                            {preview.title || getDomain(url)}
-                        </p>
-                        {preview.description && (
-                            <p className="text-xs text-slate-500 truncate">
-                                {preview.description}
-                            </p>
-                        )}
-                    </div>
-                </div>
+            <div className={`border-y border-line2 py-2 ${className}`}>
+                <p className="truncate font-semibold">{title}</p>
+                {preview.description && <p className="truncate text-muted">{preview.description}</p>}
             </div>
         );
     }
 
     return (
-        <div className={`bg-white border border-slate-200 rounded-lg overflow-hidden hover:shadow-md transition-shadow ${className}`}>
-            {/* Do not render remote preview images/favicons directly: doing so
-                leaks the viewer's IP address to the destination host. */}
-            <div className="h-20 bg-gradient-to-br from-slate-100 to-slate-200 flex items-center justify-center">
-                <ImageIcon className="h-8 w-8 text-slate-300" />
-            </div>
-
-            {/* Content */}
-            <div className="p-3">
-                {/* Site info */}
-                <div className="flex items-center gap-2 mb-2">
-                    <Globe className="w-4 h-4 text-slate-400" />
-                    <span className="text-xs text-slate-500 truncate">
-                        {preview.site_name || getDomain(url)}
-                    </span>
-                </div>
-
-                {/* Title */}
-                <h3 className="text-sm font-semibold text-slate-800 line-clamp-2 mb-1">
-                    {preview.title || getDomain(url)}
-                </h3>
-
-                {/* Description */}
-                {preview.description && (
-                    <p className="text-xs text-slate-500 line-clamp-2">
-                        {preview.description}
-                    </p>
-                )}
-
-                {/* Link */}
-                <a
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 mt-2 text-xs text-primary-600 hover:text-primary-700"
-                >
-                    <ExternalLink className="h-3 w-3" />
-                    Open link
-                </a>
-            </div>
+        <div className={`border-y border-line2 py-3 ${className}`}>
+            <p className="truncate text-muted">{preview.site_name || getDomain(url)}</p>
+            <h3 className="mt-1 line-clamp-2 text-lg leading-snug">{title}</h3>
+            {preview.description && <p className="mt-1 line-clamp-2">{preview.description}</p>}
+            <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary-600 underline underline-offset-4"
+            >
+                Open link
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            </a>
         </div>
     );
 };
 
 export default LinkPreviewCard;
-
-

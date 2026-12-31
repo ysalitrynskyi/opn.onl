@@ -1,11 +1,17 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Loader2, Fingerprint, Mail, Send, CheckCircle } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { AlertCircle, CheckCircle, Fingerprint } from 'lucide-react';
 import { API_ENDPOINTS, authFetch, emailVerificationRequired, responseError } from '../config/api';
 import SEO from '../components/SEO';
 import logger from '../utils/logger';
 import { SIGN_IN_NEEDS_STORAGE, safeLocalStorage } from '../utils/storage';
+
+const label = 'mb-1.5 block text-lg font-semibold';
+const field = 'block min-h-[3.25rem] w-full rounded-lg border border-faint px-4 text-lg';
+const quietButton = 'text-link text-primary-600 disabled:opacity-60';
+
+/** The form is gone once this heading appears, so focus moves to it. */
+const focusOnShow = (heading: HTMLHeadingElement | null) => heading?.focus();
 
 export default function Login() {
     const [email, setEmail] = useState('');
@@ -108,10 +114,6 @@ export default function Login() {
         }
     };
 
-    const handleContinueUnverified = () => {
-        navigate('/dashboard');
-    };
-
     const handlePasskeyLogin = async () => {
         if (!email) {
             setError('Please enter your email address first');
@@ -198,154 +200,99 @@ export default function Login() {
     };
 
     // Check if WebAuthn is supported
-    const isPasskeySupported = typeof window !== 'undefined' && 
+    const isPasskeySupported = typeof window !== 'undefined' &&
         window.PublicKeyCredential !== undefined;
 
-    // Show verification needed screen
+    const seo = (
+        <SEO
+            title="Log in"
+            description="Log in to opn.onl to manage your short links, branded QR codes and click analytics."
+            url="/login"
+        />
+    );
+
     if (needsVerification) {
         return (
-            <div className="flex min-h-[80vh] items-center justify-center px-4 py-16">
-                <SEO
-                    title="Log in"
-                    description="Log in to opn.onl to manage your short links, branded QR codes and click analytics."
-                    url="/login"
-                />
-                <motion.div
-                    initial={{ opacity: 0, y: 16 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-                    className="w-full max-w-md"
-                >
-                    <div className="rounded-2xl border border-line bg-surface p-8 shadow-card text-center">
-                        <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-warning/10">
-                            <Mail className="h-7 w-7 text-warning" aria-hidden="true" />
-                        </div>
-                        <h1 className="font-display text-2xl font-bold text-ink">Verify your email</h1>
-                        <p className="mt-2 text-muted leading-relaxed">
-                            Check your inbox for a verification link to unlock every feature.
-                        </p>
-                        <div className="mt-6 space-y-3">
-                            <button
-                                onClick={handleResendVerification}
-                                disabled={resendLoading || resendSuccess}
-                                className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary-600 py-3 font-semibold text-white transition-colors hover:bg-primary-700 disabled:opacity-50"
-                            >
-                                {resendLoading ? <Loader2 className="h-4 w-4 animate-spin" />
-                                    : resendSuccess ? <><CheckCircle className="h-4 w-4" /> Email sent</>
-                                    : <><Send className="h-4 w-4" /> Resend verification email</>}
-                            </button>
-                            {resendError && (
-                                <p role="alert" className="text-sm text-danger">{resendError}</p>
-                            )}
-                            <button
-                                onClick={handleContinueUnverified}
-                                className="w-full rounded-xl border border-line2 bg-surface py-3 font-medium text-ink transition-colors hover:border-ink/30"
-                            >
-                                Continue to dashboard
-                            </button>
-                        </div>
-                        <p className="mt-4 text-xs text-faint">Some features stay limited until you verify.</p>
-                    </div>
-                </motion.div>
-            </div>
+            <section className="page-frame min-h-[60vh] py-12 lg:py-24">
+                {seo}
+                <h1 ref={focusOnShow} tabIndex={-1} className="section-title focus:outline-none focus-visible:shadow-none">Verify your email</h1>
+                <p className="mt-4 max-w-[34em] text-lg lg:text-xl">
+                    Open the link we sent to your inbox. Some features stay limited until you do.
+                </p>
+                <button type="button" onClick={() => navigate('/dashboard')} className="button-main mt-8">
+                    Continue to dashboard
+                </button>
+                <div className="mt-3">
+                    <button type="button" onClick={handleResendVerification} disabled={resendLoading || resendSuccess} className={quietButton}>
+                        {resendSuccess && <CheckCircle className="mr-2 h-5 w-5" aria-hidden="true" />}
+                        {resendLoading ? 'Sending…' : resendSuccess ? 'Email sent' : 'Resend verification email'}
+                    </button>
+                </div>
+                {resendError && <p role="alert" className="mt-2 text-lg font-semibold text-danger">{resendError}</p>}
+            </section>
         );
     }
 
     return (
-        <div className="flex min-h-[80vh] items-center justify-center px-4 py-16">
-            <SEO
-                title="Log in"
-                description="Log in to opn.onl to manage your short links, branded QR codes and click analytics."
-                url="/login"
-            />
-            <motion.div
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full max-w-md"
-            >
-                <div className="mb-8 text-center">
-                    <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary-600">Welcome back</p>
-                    <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-ink">Sign in to opn.onl</h1>
-                    <p className="mt-2 text-sm text-muted">
-                        New here?{' '}
-                        <Link to="/register" className="font-medium text-primary-600 underline decoration-primary-300 underline-offset-2 hover:decoration-primary-600 hover:text-primary-700">Create an account</Link>
+        <section className="page-frame grid gap-x-[7%] gap-y-8 py-10 lg:grid-cols-2 lg:py-24">
+            {seo}
+            <div>
+                <h1 className="section-title">Sign in to opn.onl</h1>
+                <p className="mt-3 text-lg">
+                    New here?{' '}
+                    <Link to="/register" className="text-link underline text-primary-600">Create an account</Link>
+                </p>
+            </div>
+
+            <form method="post" onSubmit={handleSubmit} className="max-w-xl space-y-6">
+                <div>
+                    <label htmlFor="email" className={label}>Email address</label>
+                    <input
+                        id="email" name="email" type="email" required autoComplete="email"
+                        className={field}
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                    />
+                </div>
+                <div>
+                    <label htmlFor="password" className={label}>Password</label>
+                    <input
+                        id="password" name="password" type="password" required autoComplete="current-password"
+                        className={field}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <Link to="/forgot-password" className="text-link mt-1 text-primary-600">Forgot?</Link>
+                </div>
+
+                {error && (
+                    <p role="alert" className="flex items-start gap-2 text-lg font-semibold text-danger">
+                        <AlertCircle className="mt-1 h-5 w-5 shrink-0" aria-hidden="true" />
+                        <span>{error}</span>
                     </p>
-                </div>
+                )}
 
-                <div className="rounded-2xl border border-line bg-surface p-8 shadow-card">
-                    {isPasskeySupported && passkeysEnabled && (
-                        <>
-                            <button
-                                type="button"
-                                onClick={handlePasskeyLogin}
-                                disabled={passkeyLoading || !email}
-                                aria-label="Sign in with passkey"
-                                className="flex w-full items-center justify-center gap-3 rounded-xl border border-line2 bg-surface px-4 py-3 font-medium text-ink transition-colors hover:border-primary-300 hover:bg-primary-50/50 disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                                {passkeyLoading
-                                    ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-                                    : <Fingerprint className="h-5 w-5 text-primary-600" aria-hidden="true" />}
-                                Continue with passkey
-                            </button>
-                            <p className="mt-2 text-center text-xs text-faint">Enter your email first, then use your passkey.</p>
+                <button type="submit" disabled={loading} className="button-main w-full disabled:opacity-70">
+                    {loading ? 'Signing in…' : 'Sign in'}
+                </button>
 
-                            <div className="relative my-6">
-                                <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-line" /></div>
-                                <div className="relative flex justify-center"><span className="bg-surface px-3 font-mono text-xs uppercase tracking-wider text-faint">or email</span></div>
-                            </div>
-                        </>
-                    )}
-
-                    <form method="post" onSubmit={handleSubmit} className="space-y-5">
-                        <div>
-                            <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-ink">Email address</label>
-                            <div className="relative">
-                                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" aria-hidden="true" />
-                                <input
-                                    id="email" name="email" type="email" required autoComplete="email"
-                                    className="block w-full rounded-xl border border-line2 bg-white py-2.5 pl-10 pr-3 text-ink shadow-subtle outline-none transition-colors focus:border-primary-500"
-                                    placeholder="you@example.com"
-                                    value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <div className="mb-1.5 flex items-center justify-between">
-                                <label htmlFor="password" className="block text-sm font-medium text-ink">Password</label>
-                                <Link to="/forgot-password" className="text-sm font-medium text-primary-600 hover:text-primary-700">Forgot?</Link>
-                            </div>
-                            <input
-                                id="password" name="password" type="password" required autoComplete="current-password"
-                                className="block w-full rounded-xl border border-line2 bg-white px-3 py-2.5 text-ink shadow-subtle outline-none transition-colors focus:border-primary-500"
-                                placeholder="••••••••"
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                            />
-                        </div>
-
-                        {error && (
-                            <motion.div
-                                initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-                                role="alert" aria-live="polite"
-                                className="rounded-xl border border-danger/30 bg-danger/5 px-3 py-2.5 text-sm text-danger"
-                            >
-                                {error}
-                            </motion.div>
-                        )}
-
+                {isPasskeySupported && passkeysEnabled && (
+                    <div className="border-t border-line2 pt-6">
                         <button
-                            type="submit"
-                            disabled={loading}
-                            className="flex w-full justify-center rounded-xl bg-primary-600 px-4 py-3 font-semibold text-white transition-colors hover:bg-primary-700 disabled:opacity-70"
+                            type="button"
+                            onClick={handlePasskeyLogin}
+                            disabled={passkeyLoading || !email}
+                            aria-describedby="passkey-note"
+                            className="inline-flex min-h-[3.25rem] w-full items-center justify-center gap-2 rounded-lg border-2 border-ink px-5 text-lg font-bold hover:bg-primary-50 disabled:border-line2 disabled:text-muted disabled:hover:bg-transparent"
                         >
-                            {loading ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : 'Sign in'}
+                            <Fingerprint className="h-6 w-6" aria-hidden="true" />
+                            {passkeyLoading ? 'Waiting for your passkey…' : 'Sign in with passkey'}
                         </button>
-                    </form>
-                </div>
-            </motion.div>
-        </div>
+                        <p id="passkey-note" className="mt-2 text-muted">Enter your email first, then use your passkey.</p>
+                    </div>
+                )}
+            </form>
+        </section>
     );
 }
 

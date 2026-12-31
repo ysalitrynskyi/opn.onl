@@ -1,163 +1,50 @@
-import { motion } from 'framer-motion';
-import { 
-    Code, Terminal, Server, Key, Link2, BarChart2, 
-    Shield, Clock, Folder, Tag, Users, Globe, 
-    Mail, Github, BookOpen, Zap, Database, Lock
-} from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Check, Copy } from 'lucide-react';
+import PageHead from '../components/PageHead';
 import SEO from '../components/SEO';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'https://l.opn.onl';
 // short_url is built from the frontend origin, api_url from the API origin.
 const SHORT_BASE = (import.meta.env.VITE_FRONTEND_URL || 'https://opn.onl').replace(/\/+$/, '');
+const GITHUB = 'https://github.com/ysalitrynskyi/opn.onl';
 
-export default function Docs() {
-    return (
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-            <SEO
-                title="Documentation"
-                description="Learn how to use the opn.onl API to create and manage short links programmatically."
-                keywords="opn.onl api, url shortener api, link shortening api, documentation"
-                url="/docs"
-            />
+const SECTIONS = [
+    ['start', 'Your first link'],
+    ['auth', 'Signing in to the API'],
+    ['api', 'Create a link'],
+    ['list', 'List links'],
+    ['update', 'Change a link'],
+    ['endpoints', 'Other addresses'],
+    ['self-host', 'Run it yourself'],
+    ['settings', 'Settings of the server'],
+    ['features', 'Features'],
+    ['support', 'Get help'],
+];
 
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mb-12"
-            >
-                <h1 className="text-4xl font-bold text-slate-900 mb-4">Documentation</h1>
-                <p className="text-xl text-slate-600">
-                    Learn how to use opn.onl to shorten links, track analytics, and integrate with your applications.
-                </p>
-            </motion.div>
+const FIRST_LINK = `curl -X POST ${API_BASE}/links \\
+  -H "Authorization: Bearer opn_your_api_key" \\
+  -H "Content-Type: application/json" \\
+  -d '{"original_url": "https://example.com/very-long-url"}'`;
 
-            {/* Quick Links */}
-            <div className="grid sm:grid-cols-3 gap-4 mb-12">
-                <a href="#api" className="p-4 bg-primary-50 border border-primary-200 rounded-xl hover:bg-primary-100 transition-colors">
-                    <Code className="h-6 w-6 text-primary-600 mb-2" />
-                    <h3 className="font-semibold text-slate-900">API Reference</h3>
-                    <p className="text-sm text-slate-600">RESTful API endpoints</p>
-                </a>
-                <a href="#self-host" className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors">
-                    <Server className="h-6 w-6 text-emerald-600 mb-2" />
-                    <h3 className="font-semibold text-slate-900">Self-Hosting</h3>
-                    <p className="text-sm text-slate-600">Run your own instance</p>
-                </a>
-                <a href="#support" className="p-4 bg-amber-50 border border-amber-200 rounded-xl hover:bg-amber-100 transition-colors">
-                    <Mail className="h-6 w-6 text-amber-600 mb-2" />
-                    <h3 className="font-semibold text-slate-900">Get Help</h3>
-                    <p className="text-sm text-slate-600">Contact for support</p>
-                </a>
-            </div>
+const LOGIN = `curl -X POST ${API_BASE}/auth/login \\
+  -H "Content-Type: application/json" \\
+  -d '{"email": "you@example.com", "password": "your password"}'`;
 
-            {/* Getting Started */}
-            <section className="mb-12">
-                <h2 className="text-2xl font-bold text-slate-900 mb-6 flex items-center gap-2">
-                    <Zap className="h-6 w-6 text-primary-600" />
-                    Getting Started
-                </h2>
-                <div className="prose prose-slate max-w-none">
-                    <p>
-                        opn.onl provides a simple REST API for creating and managing short links. 
-                        You can use it directly via HTTP requests or integrate it into your applications.
-                    </p>
-                    <div className="bg-slate-900 rounded-xl p-4 overflow-x-auto">
-                        <code className="text-green-400 text-sm">
-                            # Create a short link with an API key (Settings, API Keys)<br/>
-                            curl -X POST {API_BASE}/links \<br/>
-                            &nbsp;&nbsp;-H "Authorization: Bearer opn_your_api_key" \<br/>
-                            &nbsp;&nbsp;-H "Content-Type: application/json" \<br/>
-                            &nbsp;&nbsp;-d '{`{"original_url": "https://example.com/very-long-url"}`}'
-                        </code>
-                    </div>
-                </div>
-            </section>
+const CREATE_REQUEST = `{
+  "original_url": "https://example.com/page",
+  "custom_alias": "my-link",
+  "title": "My link title",
+  "password": "secret123",
+  "expires_at": "2099-12-31T23:59:59Z",
+  "notes": "Internal notes"
+}`;
 
-            {/* API Reference */}
-            <section id="api" className="mb-12">
-                <h2 className="text-2xl font-bold text-slate-900 mb-6 flex items-center gap-2">
-                    <Code className="h-6 w-6 text-primary-600" />
-                    API Reference
-                </h2>
-                
-                <div className="space-y-6">
-                    {/* Authentication */}
-                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                        <div className="p-4 bg-slate-50 border-b border-slate-200">
-                            <h3 className="font-semibold text-slate-900 flex items-center gap-2">
-                                <Key className="h-5 w-5" />
-                                Authentication
-                            </h3>
-                        </div>
-                        <div className="p-4 space-y-3">
-                            <p className="text-slate-600">
-                                Most endpoints require authentication via Bearer token. Get your token by logging in:
-                            </p>
-                            <div className="bg-slate-900 rounded-lg p-3 overflow-x-auto">
-                                <code className="text-green-400 text-sm">
-                                    POST {API_BASE}/auth/login<br/>
-                                    {`{"email": "user@example.com", "password": "yourpassword"}`}
-                                </code>
-                            </div>
-                            <p className="text-slate-600">
-                                Include the token in subsequent requests:
-                            </p>
-                            <div className="bg-slate-900 rounded-lg p-3 overflow-x-auto">
-                                <code className="text-green-400 text-sm">
-                                    Authorization: Bearer your-jwt-token
-                                </code>
-                            </div>
-                            <p className="text-slate-600">
-                                For scripts and the <strong>MCP server</strong>, create an <strong>API key</strong> in Settings → API Keys and send it the same way. A key can be read-only, so it can only read, and it can expire on a date you choose. Otherwise it lasts until you revoke it:
-                            </p>
-                            <div className="bg-slate-900 rounded-lg p-3 overflow-x-auto">
-                                <code className="text-green-400 text-sm">
-                                    Authorization: Bearer opn_xxxxxxxxxxxx
-                                </code>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Create Link */}
-                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                        <div className="p-4 bg-slate-50 border-b border-slate-200">
-                            <div className="flex items-center gap-2">
-                                <span className="px-2 py-1 bg-green-100 text-green-700 rounded text-xs font-bold">POST</span>
-                                <code className="text-slate-700">/links</code>
-                            </div>
-                            <p className="text-sm text-slate-600 mt-1">Create a new short link</p>
-                        </div>
-                        <div className="p-4 space-y-3">
-                            <h4 className="font-medium text-slate-900">Request Body</h4>
-                            <div className="bg-slate-900 rounded-lg p-3 overflow-x-auto">
-                                <code className="text-green-400 text-sm whitespace-pre">{`{
-  "original_url": "https://example.com/page",  // Required
-  "custom_alias": "my-link",                    // Optional (5-25 chars by default)
-  "title": "My Link Title",                     // Optional, private
-  "password": "secret123",                      // Optional
-  "expires_at": "2099-12-31T23:59:59Z",        // Optional, RFC 3339
-  "notes": "Internal notes"                     // Optional
-}`}</code>
-                            </div>
-                            <p className="text-sm text-slate-600">
-                                Also accepted: <code className="bg-slate-100 px-1 rounded">starts_at</code> (not live before this time),{' '}
-                                <code className="bg-slate-100 px-1 rounded">max_clicks</code>,{' '}
-                                <code className="bg-slate-100 px-1 rounded">burn_after_reading</code>,{' '}
-                                <code className="bg-slate-100 px-1 rounded">safe_link_interstitial</code>,{' '}
-                                <code className="bg-slate-100 px-1 rounded">folder_id</code>,{' '}
-                                <code className="bg-slate-100 px-1 rounded">tag_ids</code> and{' '}
-                                <code className="bg-slate-100 px-1 rounded">org_id</code>. A custom alias uses letters,
-                                digits, hyphens and underscores; whoever runs the instance sets its length limits
-                                (<code className="bg-slate-100 px-1 rounded">MIN_ALIAS_LENGTH</code>,{' '}
-                                <code className="bg-slate-100 px-1 rounded">MAX_ALIAS_LENGTH</code>).
-                            </p>
-                            <h4 className="font-medium text-slate-900">Response</h4>
-                            <div className="bg-slate-900 rounded-lg p-3 overflow-x-auto">
-                                <code className="text-green-400 text-sm whitespace-pre">{`{
+const CREATE_RESPONSE = `{
   "id": 123,
-  "code": "abc123",
-  "short_url": "${SHORT_BASE}/abc123",
-  "api_url": "${API_BASE}/abc123",
+  "code": "my-link",
+  "short_url": "${SHORT_BASE}/my-link",
+  "api_url": "${API_BASE}/my-link",
   "original_url": "https://example.com/page",
   "click_count": 0,
   "created_at": "2026-01-01T00:00:00Z",
@@ -165,326 +52,300 @@ export default function Docs() {
   "has_password": true,
   "is_active": true,
   "tags": []
-  // ...plus title, notes, folder_id, org_id, starts_at, max_clicks,
-  // burn_after_reading, burned_at, safe_link_interstitial, bio_visible, bio_label, bio_position, is_pinned
-}`}</code>
-                            </div>
-                        </div>
-                    </div>
+}`;
 
-                    {/* Get Links */}
-                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                        <div className="p-4 bg-slate-50 border-b border-slate-200">
-                            <div className="flex items-center gap-2">
-                                <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs font-bold">GET</span>
-                                <code className="text-slate-700">/links</code>
-                            </div>
-                            <p className="text-sm text-slate-600 mt-1">List your links (requires auth)</p>
-                        </div>
-                        <div className="p-4 space-y-3">
-                            <h4 className="font-medium text-slate-900">Query Parameters</h4>
-                            <ul className="text-sm text-slate-600 space-y-1">
-                                <li><code className="bg-slate-100 px-1 rounded">search</code> - Search by URL, code, title or notes</li>
-                                <li><code className="bg-slate-100 px-1 rounded">folder_id</code> - Filter by folder</li>
-                                <li><code className="bg-slate-100 px-1 rounded">tag_id</code> - Filter by tag</li>
-                                <li><code className="bg-slate-100 px-1 rounded">org_id</code> - List an organization's links instead of your own (members only)</li>
-                                <li><code className="bg-slate-100 px-1 rounded">limit</code> - Number of results (default and maximum: 1000)</li>
-                                <li><code className="bg-slate-100 px-1 rounded">offset</code> - Number of links to skip</li>
-                                <li><code className="bg-slate-100 px-1 rounded">bio_visible</code> - <code className="bg-slate-100 px-1 rounded">true</code> or <code className="bg-slate-100 px-1 rounded">false</code>, to keep only links that are or are not on a bio page</li>
-                            </ul>
-                            <p className="text-sm text-slate-600">
-                                The body is a JSON array, pinned links first and then newest first. The{' '}
-                                <code className="bg-slate-100 px-1 rounded">X-Total-Count</code> response header says how
-                                many links match, ignoring <code className="bg-slate-100 px-1 rounded">limit</code> and{' '}
-                                <code className="bg-slate-100 px-1 rounded">offset</code>.
-                            </p>
-                        </div>
-                    </div>
+const INSTALL = `git clone ${GITHUB}.git
+cd opn.onl
+cp .env.example .env
+nano .env
+docker compose up -d`;
 
-                    {/* Update Link */}
-                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                        <div className="p-4 bg-slate-50 border-b border-slate-200">
-                            <div className="flex items-center gap-2">
-                                <span className="px-2 py-1 bg-yellow-100 text-yellow-700 rounded text-xs font-bold">PUT</span>
-                                <code className="text-slate-700">/links/{'{id}'}</code>
-                            </div>
-                            <p className="text-sm text-slate-600 mt-1">Update a link (requires auth)</p>
-                        </div>
-                        <div className="p-4 space-y-3">
-                            <p className="text-sm text-slate-600">
-                                Send only the fields you want to change. A field you leave out, or send as{' '}
-                                <code className="bg-slate-100 px-1 rounded">null</code>, stays as it is. The short code
-                                cannot be changed.
-                            </p>
-                            <h4 className="font-medium text-slate-900">Clearing a value</h4>
-                            <p className="text-sm text-slate-600">
-                                To remove a setting, send its flag as <code className="bg-slate-100 px-1 rounded">true</code>:
-                            </p>
-                            <ul className="text-sm text-slate-600 space-y-1">
-                                <li><code className="bg-slate-100 px-1 rounded">remove_password</code> - Drop the password</li>
-                                <li><code className="bg-slate-100 px-1 rounded">remove_expiration</code> - Clear <code className="bg-slate-100 px-1 rounded">expires_at</code></li>
-                                <li><code className="bg-slate-100 px-1 rounded">remove_starts_at</code> - Clear <code className="bg-slate-100 px-1 rounded">starts_at</code></li>
-                                <li><code className="bg-slate-100 px-1 rounded">remove_max_clicks</code> - Clear <code className="bg-slate-100 px-1 rounded">max_clicks</code></li>
-                                <li><code className="bg-slate-100 px-1 rounded">remove_folder</code> - Take the link out of its folder</li>
-                                <li><code className="bg-slate-100 px-1 rounded">remove_bio_position</code> - Clear <code className="bg-slate-100 px-1 rounded">bio_position</code> (wins over a position in the same request)</li>
-                            </ul>
-                            <p className="text-sm text-slate-600">
-                                An empty <code className="bg-slate-100 px-1 rounded">title</code>,{' '}
-                                <code className="bg-slate-100 px-1 rounded">notes</code> or{' '}
-                                <code className="bg-slate-100 px-1 rounded">bio_label</code> clears it.{' '}
-                                <code className="bg-slate-100 px-1 rounded">bio_label</code> is at most 80 characters
-                                and is what the public bio page shows instead of the title.
-                                Turning <code className="bg-slate-100 px-1 rounded">bio_visible</code> off
-                                clears <code className="bg-slate-100 px-1 rounded">bio_position</code>.
-                                At most 500 of your own links can be shown at once.
-                            </p>
-                            <div className="bg-slate-900 rounded-lg p-3 overflow-x-auto">
-                                <code className="text-green-400 text-sm whitespace-pre">{`{ "remove_expiration": true, "title": "Renamed" }`}</code>
-                            </div>
-                        </div>
-                    </div>
+const ENDPOINTS: [verb: string, path: string, what: ReactNode][] = [
+    ['GET', '/links/{id}', 'Get one link, in the same shape as an item of the list'],
+    ['DELETE', '/links/{id}', 'Delete a link'],
+    ['GET', '/links/{id}/stats', 'Get the statistics of a link'],
+    ['GET', '/links/{id}/qr', <>Get the QR code. You can add <C>color</C>, <C>logo=true</C> and <C>format=svg</C></>],
+    ['GET', '/links/{id}/rules', 'List the rules that send visitors to different pages'],
+    ['PUT', '/links/{id}/rules', 'Replace those rules'],
+    ['GET', '/links/export', 'Export links as CSV'],
+    ['PUT', '/auth/bio', 'Change the settings of your bio page'],
+    ['PUT', '/auth/bio/order', 'Reorder the personal links on your bio page'],
+    ['GET', '/api/bio/{username}', 'Read a public bio page, when its owner has turned it on'],
+    ['GET', '/auth/api-keys', 'List your API keys'],
+    ['POST', '/auth/api-keys', 'Create an API key'],
+    ['DELETE', '/auth/api-keys/{id}', 'Revoke an API key'],
+];
 
-                    {/* Other Endpoints */}
-                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                        <div className="p-4 bg-slate-50 border-b border-slate-200">
-                            <h3 className="font-semibold text-slate-900">Other Endpoints</h3>
-                        </div>
-                        <div className="divide-y divide-slate-100">
-                            <div className="p-4 flex items-center gap-3">
-                                <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs font-bold">GET</span>
-                                <code className="text-slate-700">/links/{'{id}'}</code>
-                                <span className="text-slate-500 text-sm">Get one link, in the same shape as an item of the list</span>
-                            </div>
-                            <div className="p-4 flex items-center gap-3">
-                                <span className="px-2 py-1 bg-yellow-100 text-yellow-700 rounded text-xs font-bold">PUT</span>
-                                <code className="text-slate-700">/links/{'{id}'}</code>
-                                <span className="text-slate-500 text-sm">Update a link</span>
-                            </div>
-                            <div className="p-4 flex items-center gap-3">
-                                <span className="px-2 py-1 bg-red-100 text-red-700 rounded text-xs font-bold">DELETE</span>
-                                <code className="text-slate-700">/links/{'{id}'}</code>
-                                <span className="text-slate-500 text-sm">Delete a link</span>
-                            </div>
-                            <div className="p-4 flex items-center gap-3">
-                                <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs font-bold">GET</span>
-                                <code className="text-slate-700">/links/{'{id}'}/stats</code>
-                                <span className="text-slate-500 text-sm">Get link analytics</span>
-                            </div>
-                            <div className="p-4 flex items-center gap-3">
-                                <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs font-bold">GET</span>
-                                <code className="text-slate-700">/links/{'{id}'}/qr</code>
-                                <span className="text-slate-500 text-sm">Generate QR code — optional <code>?color=</code>, <code>logo=true</code>, <code>format=svg</code></span>
-                            </div>
-                            <div className="p-4 flex items-center gap-3">
-                                <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs font-bold">GET</span>
-                                <code className="text-slate-700">/links/{'{id}'}/rules</code>
-                                <span className="text-slate-500 text-sm">List / replace (PUT) smart-routing rules</span>
-                            </div>
-                            <div className="p-4 flex items-center gap-3">
-                                <span className="px-2 py-1 bg-green-100 text-green-700 rounded text-xs font-bold">PUT</span>
-                                <code className="text-slate-700">/auth/bio</code>
-                                <span className="text-slate-500 text-sm">Update your link-in-bio settings</span>
-                            </div>
-                            <div className="p-4 flex items-center gap-3">
-                                <span className="px-2 py-1 bg-green-100 text-green-700 rounded text-xs font-bold">PUT</span>
-                                <code className="text-slate-700">/auth/bio/order</code>
-                                <span className="text-slate-500 text-sm">Reorder the personal links on your bio page</span>
-                            </div>
-                            <div className="p-4 flex items-center gap-3">
-                                <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs font-bold">GET</span>
-                                <code className="text-slate-700">/api/bio/{'{username}'}</code>
-                                <span className="text-slate-500 text-sm">Public bio profile (when enabled)</span>
-                            </div>
-                            <div className="p-4 flex items-center gap-3">
-                                <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs font-bold">GET</span>
-                                <code className="text-slate-700">/auth/api-keys</code>
-                                <span className="text-slate-500 text-sm">List / create (POST) keys; DELETE <code>/auth/api-keys/{'{id}'}</code> to revoke</span>
-                            </div>
-                            <div className="p-4 flex items-center gap-3">
-                                <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-xs font-bold">GET</span>
-                                <code className="text-slate-700">/links/export</code>
-                                <span className="text-slate-500 text-sm">Export links as CSV</span>
-                            </div>
-                        </div>
-                    </div>
+const VARIABLES = [
+    ['POSTGRES_USER', 'Database user', 'postgres'],
+    ['POSTGRES_PASSWORD', 'Database password', 'Required'],
+    ['POSTGRES_DB', 'Database name', 'opn_onl'],
+    ['JWT_SECRET', 'Secret that signs the login tokens, at least 32 bytes', 'Required'],
+    ['BASE_URL', 'Public URL of this instance. Set this to your own host', 'https://opn.onl'],
+    ['FRONTEND_URL', "Public URL of this instance's site. Set this to your own host", 'https://opn.onl'],
+    ['REDIS_URL', 'Address of Redis, which is optional', 'Set by Compose'],
+    ['SMTP_HOST', 'Mail server', 'None'],
+    ['MIN_ALIAS_LENGTH', 'Shortest custom alias', '5'],
+    ['MAX_ALIAS_LENGTH', 'Longest custom alias', '25 in the Compose files, 50 if unset'],
+    ['ENABLE_URL_SANITIZATION', 'Refuse addresses that carry script code', 'true'],
+    ['ENABLE_QR_BRANDING', 'Colour, logo and SVG for QR codes', 'true'],
+    ['ENABLE_BURN_AFTER_READING', 'One-time links', 'true'],
+    ['ENABLE_SAFE_LINK_INTERSTITIAL', 'A page that shows the destination first', 'true'],
+    ['ENABLE_CONDITIONAL_ROUTING', 'Different pages by device, system, country or language, and A/B splits', 'true'],
+    ['ENABLE_LINK_IN_BIO', 'Public bio pages, which each person turns on', 'true'],
+    ['ENABLE_API_KEYS', 'Personal API keys', 'true'],
+    ['ENABLE_PASSKEYS', 'Login with a passkey', 'true'],
+    ['ENABLE_ACCOUNT_DELETION', 'People can delete their own account', 'false'],
+];
 
-                    {/* Swagger */}
-                    <div className="bg-primary-50 border border-primary-200 rounded-xl p-4">
-                        <p className="text-primary-800">
-                            <BookOpen className="inline h-5 w-5 mr-2" />
-                            Full interactive API documentation is available at{' '}
-                            <a href={`${API_BASE}/swagger-ui/`} target="_blank" rel="noreferrer" className="font-semibold underline">
-                                {API_BASE}/swagger-ui/
-                            </a>
-                        </p>
-                    </div>
-                </div>
-            </section>
+const FEATURES = [
+    ['Custom aliases', 'You choose the words after the slash.'],
+    ['Statistics', 'Clicks by day, place and device.'],
+    ['Passwords', 'The link asks for one before it opens.'],
+    ['End dates', 'The link stops working on the day you set.'],
+    ['Folders', 'Sort your links on the dashboard.'],
+    ['Tags', 'Label and filter links on the dashboard.'],
+    ['Teams', 'Share links with other people, in the app.'],
+];
 
-            {/* Self-Hosting */}
-            <section id="self-host" className="mb-12">
-                <h2 className="text-2xl font-bold text-slate-900 mb-6 flex items-center gap-2">
-                    <Server className="h-6 w-6 text-primary-600" />
-                    Self-Hosting Guide
-                </h2>
-                
-                <div className="prose prose-slate max-w-none">
-                    <p>
-                        opn.onl is fully open-source and can be self-hosted on your own infrastructure. 
-                        The stack consists of a Rust backend and React frontend.
-                    </p>
+function C({ children }: { children: ReactNode }) {
+    return <code className="font-mono text-[0.95em] font-semibold [overflow-wrap:anywhere]">{children}</code>;
+}
 
-                    <h3 className="flex items-center gap-2 mt-8">
-                        <Database className="h-5 w-5" />
-                        Requirements
-                    </h3>
-                    <ul>
-                        <li>Docker and Docker Compose</li>
-                        <li>PostgreSQL database</li>
-                        <li>Redis (optional, for caching)</li>
-                        <li>SMTP server (for email verification, password reset and the contact form)</li>
-                    </ul>
-
-                    <h3 className="flex items-center gap-2 mt-8">
-                        <Terminal className="h-5 w-5" />
-                        Quick Start with Docker
-                    </h3>
-                    <div className="bg-slate-900 rounded-xl p-4 overflow-x-auto not-prose">
-                        <code className="text-green-400 text-sm">
-                            # Clone the repository<br/>
-                            git clone https://github.com/ysalitrynskyi/opn.onl.git<br/>
-                            cd opn.onl<br/><br/>
-                            # Copy environment file<br/>
-                            cp .env.example .env<br/><br/>
-                            # Edit .env with your settings<br/>
-                            nano .env<br/><br/>
-                            # Start with Docker Compose<br/>
-                            docker-compose up -d
-                        </code>
-                    </div>
-
-                    <h3 className="flex items-center gap-2 mt-8">
-                        <Lock className="h-5 w-5" />
-                        Environment Variables
-                    </h3>
-                    <p>
-                        You must set <code>BASE_URL</code> and <code>FRONTEND_URL</code> to your own hosts.
-                        Left unset, Compose uses <code>https://opn.onl</code> for both, which is the hosted
-                        site. Compose requires <code>POSTGRES_PASSWORD</code> and <code>JWT_SECRET</code>. It
-                        passes <code>POSTGRES_USER</code>, <code>POSTGRES_PASSWORD</code>, <code>POSTGRES_DB</code>,
-                        <code>POSTGRES_HOST</code> (<code>db</code>) and <code>POSTGRES_PORT</code> (<code>5432</code>)
-                        to the backend, not <code>DATABASE_URL</code>.
-                    </p>
-                    <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto not-prose">
-                        <table className="w-full text-sm">
-                            <thead className="bg-slate-50">
-                                <tr>
-                                    <th className="text-left p-3 font-semibold">Variable</th>
-                                    <th className="text-left p-3 font-semibold">Description</th>
-                                    <th className="text-left p-3 font-semibold">Default</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                <tr><td className="p-3"><code>POSTGRES_USER</code></td><td className="p-3">Database user</td><td className="p-3">postgres</td></tr>
-                                <tr><td className="p-3"><code>POSTGRES_PASSWORD</code></td><td className="p-3">Database password</td><td className="p-3">Required</td></tr>
-                                <tr><td className="p-3"><code>POSTGRES_DB</code></td><td className="p-3">Database name</td><td className="p-3">opn_onl</td></tr>
-                                <tr><td className="p-3"><code>JWT_SECRET</code></td><td className="p-3">Secret for JWT tokens (at least 32 bytes)</td><td className="p-3">Required</td></tr>
-                                <tr><td className="p-3"><code>BASE_URL</code></td><td className="p-3">Public URL of this instance. Set this to your own host</td><td className="p-3">https://opn.onl</td></tr>
-                                <tr><td className="p-3"><code>FRONTEND_URL</code></td><td className="p-3">Public URL of this instance's site. Set this to your own host</td><td className="p-3">https://opn.onl</td></tr>
-                                <tr><td className="p-3"><code>REDIS_URL</code></td><td className="p-3">Redis connection (optional)</td><td className="p-3">-</td></tr>
-                                <tr><td className="p-3"><code>SMTP_HOST</code></td><td className="p-3">SMTP server hostname</td><td className="p-3">-</td></tr>
-                                <tr><td className="p-3"><code>MIN_ALIAS_LENGTH</code></td><td className="p-3">Minimum custom alias length</td><td className="p-3">5</td></tr>
-                                <tr><td className="p-3"><code>MAX_ALIAS_LENGTH</code></td><td className="p-3">Maximum custom alias length</td><td className="p-3">25 in the Compose files, 50 if unset</td></tr>
-                                <tr><td className="p-3"><code>ENABLE_URL_SANITIZATION</code></td><td className="p-3">Block malicious URLs</td><td className="p-3">true</td></tr>
-                                <tr><td className="p-3"><code>ENABLE_QR_BRANDING</code></td><td className="p-3">Brand colour / logo / SVG on QR codes</td><td className="p-3">true</td></tr>
-                                <tr><td className="p-3"><code>ENABLE_BURN_AFTER_READING</code></td><td className="p-3">One-time / self-destruct links</td><td className="p-3">true</td></tr>
-                                <tr><td className="p-3"><code>ENABLE_SAFE_LINK_INTERSTITIAL</code></td><td className="p-3">Destination preview + reputation before redirect</td><td className="p-3">true</td></tr>
-                                <tr><td className="p-3"><code>ENABLE_CONDITIONAL_ROUTING</code></td><td className="p-3">Route by device / OS / country / language + A/B</td><td className="p-3">true</td></tr>
-                                <tr><td className="p-3"><code>ENABLE_LINK_IN_BIO</code></td><td className="p-3">Opt-in public link-in-bio profile pages</td><td className="p-3">true</td></tr>
-                                <tr><td className="p-3"><code>ENABLE_API_KEYS</code></td><td className="p-3">Personal API keys for the MCP server / API clients</td><td className="p-3">true</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <p className="mt-6">
-                        For complete setup instructions, see the{' '}
-                        <a href="https://github.com/ysalitrynskyi/opn.onl" target="_blank" rel="noreferrer" className="font-semibold">
-                            GitHub repository
-                        </a>.
-                    </p>
-                </div>
-            </section>
-
-            {/* Features */}
-            <section className="mb-12">
-                <h2 className="text-2xl font-bold text-slate-900 mb-6 flex items-center gap-2">
-                    <Zap className="h-6 w-6 text-primary-600" />
-                    Features
-                </h2>
-                
-                <div className="grid sm:grid-cols-2 gap-4">
-                    {[
-                        { icon: Link2, title: 'Custom Aliases', desc: 'Create memorable short links' },
-                        { icon: BarChart2, title: 'Analytics', desc: 'Track clicks, locations, devices' },
-                        { icon: Shield, title: 'Password Protection', desc: 'Secure sensitive links' },
-                        { icon: Clock, title: 'Expiration Dates', desc: 'Auto-expire links' },
-                        { icon: Folder, title: 'Folders', desc: 'Organize your links on the dashboard' },
-                        { icon: Tag, title: 'Tags', desc: 'Label and filter links on the dashboard' },
-                        { icon: Users, title: 'Teams', desc: 'Collaborate with others, in the app' },
-                        { icon: Globe, title: 'GeoIP Analytics', desc: 'See where clicks come from' },
-                    ].map((feature, i) => (
-                        <div key={i} className="flex items-start gap-3 p-4 bg-slate-50 rounded-xl">
-                            <feature.icon className="h-5 w-5 text-primary-600 flex-shrink-0 mt-0.5" />
-                            <div>
-                                <h4 className="font-medium text-slate-900">{feature.title}</h4>
-                                <p className="text-sm text-slate-600">{feature.desc}</p>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            </section>
-
-            {/* Support */}
-            <section id="support" className="mb-12">
-                <h2 className="text-2xl font-bold text-slate-900 mb-6 flex items-center gap-2">
-                    <Mail className="h-6 w-6 text-primary-600" />
-                    Get Help
-                </h2>
-                
-                <div className="bg-gradient-to-br from-primary-50 to-indigo-50 border border-primary-200 rounded-2xl p-8">
-                    <div className="max-w-2xl">
-                        <h3 className="text-xl font-bold text-slate-900 mb-4">Need Custom Development?</h3>
-                        <p className="text-slate-600 mb-6">
-                            Whether you need help setting up your own instance, custom integrations, 
-                            or additional features - I'm here to help!
-                        </p>
-                        <div className="flex flex-col sm:flex-row gap-4">
-                            <a 
-                                href="mailto:ys@opn.onl" 
-                                className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-primary-600 text-white rounded-xl font-semibold hover:bg-primary-700 transition-colors"
-                            >
-                                <Mail className="h-5 w-5" />
-                                Contact: ys@opn.onl
-                            </a>
-                            <a 
-                                href="https://github.com/ysalitrynskyi/opn.onl" 
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-slate-900 text-white rounded-xl font-semibold hover:bg-slate-800 transition-colors"
-                            >
-                                <Github className="h-5 w-5" />
-                                GitHub
-                            </a>
-                        </div>
-                        <p className="text-sm text-slate-500 mt-4">
-                            Built with ❤️ by <a href="https://github.com/ysalitrynskyi" className="underline">Yevhen Salitrynskyi</a>
-                        </p>
-                    </div>
-                </div>
-            </section>
+/** A command or an example: long lines wrap, so nothing scrolls sideways. */
+function CodeBlock({ code, name }: { code: string; name: string }) {
+    const [copied, setCopied] = useState(false);
+    const copy = async () => {
+        try {
+            await navigator.clipboard.writeText(code);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch {
+            // No clipboard here; the text can still be selected.
+        }
+    };
+    return (
+        <div className="min-w-0 rounded-2xl bg-primary-50 px-4 pt-4 sm:px-5">
+            <pre className="whitespace-pre-wrap font-mono text-base leading-7 [overflow-wrap:anywhere]"><code>{code}</code></pre>
+            <button type="button" onClick={copy} className="inline-flex min-h-12 items-center gap-2 font-bold text-primary-600 underline-offset-4 hover:underline">
+                {copied ? <Check className="h-5 w-5" aria-hidden="true" /> : <Copy className="h-5 w-5" aria-hidden="true" />}
+                {copied ? 'Copied' : 'Copy'}<span className="sr-only"> {name}</span>
+            </button>
         </div>
     );
 }
 
+function Section({ index, children }: { index: number; children: ReactNode }) {
+    const [id, title] = SECTIONS[index];
+    return (
+        <section id={id} className="scroll-mt-28 space-y-5">
+            <h2 className="text-3xl leading-tight lg:text-4xl">{title}</h2>
+            {children}
+        </section>
+    );
+}
 
+/** The method and the address of one API call. */
+function Call({ verb, path }: { verb: string; path: string }) {
+    return <p><C>{verb} {path}</C></p>;
+}
 
+function Names({ rows }: { rows: [name: string, what: ReactNode][] }) {
+    return (
+        <ul className="border-t border-line2">
+            {rows.map(([name, what]) => (
+                <li key={name} className="border-b border-line2 py-3"><C>{name}</C>: {what}</li>
+            ))}
+        </ul>
+    );
+}
+
+export default function Docs() {
+    return (
+        <>
+            <SEO
+                title="Documentation"
+                description="Learn how to use the opn.onl API to create and manage short links programmatically."
+                url="/docs"
+                card="docs"
+            />
+            <PageHead title="Documentation" action={<Link to="/settings" className="button-main">Create an API key</Link>}>
+                Make and change links from your own programs, or run opn.onl on your own server.
+            </PageHead>
+
+            <div className="page-frame grid gap-x-[7%] gap-y-10 py-12 lg:grid-cols-[4fr_8fr] lg:py-24">
+                <nav aria-label="Contents" className="self-start lg:sticky lg:top-28 low:static">
+                    <p className="font-display text-2xl font-extrabold tracking-tight [font-stretch:88%]">Contents</p>
+                    <ul className="mt-2 flex flex-wrap gap-x-6 lg:block">
+                        {SECTIONS.map(([id, title]) => (
+                            <li key={id}>
+                                <a href={`#${id}`} className="inline-flex min-h-11 items-center text-lg text-primary-600 underline underline-offset-4">{title}</a>
+                            </li>
+                        ))}
+                    </ul>
+                </nav>
+
+                <div className="min-w-0 max-w-[48rem] space-y-16 text-lg leading-relaxed">
+                    <Section index={0}>
+                        <p>Create an API key in Settings, under API keys. Put it in this command in place of <C>opn_your_api_key</C>:</p>
+                        <CodeBlock code={FIRST_LINK} name="the first request" />
+                        <p>
+                            The answer holds the short link. Every address of the API, with its fields, is listed at{' '}
+                            <a href={`${API_BASE}/swagger-ui/`} target="_blank" rel="noreferrer" className="text-primary-600 underline underline-offset-4 [overflow-wrap:anywhere]">
+                                {API_BASE}/swagger-ui/
+                            </a>. You can try them there.
+                        </p>
+                    </Section>
+
+                    <Section index={1}>
+                        <p>
+                            For scripts and the MCP server, use an API key. It can be read-only, and it can expire on a date
+                            you choose. Otherwise it lasts until you revoke it. Send it with every request:
+                        </p>
+                        <CodeBlock code="Authorization: Bearer opn_your_api_key" name="the header with an API key" />
+                        <p>
+                            Account security and admin actions do not accept a key. They need the token that you get by logging in,
+                            sent the same way:
+                        </p>
+                        <CodeBlock code={LOGIN} name="the login request" />
+                    </Section>
+
+                    <Section index={2}>
+                        <Call verb="POST" path="/links" />
+                        <CodeBlock code={CREATE_REQUEST} name="the example body" />
+                        <p>
+                            Only <C>original_url</C> is required. A custom alias uses letters, digits, hyphens and underscores,
+                            5 to 25 of them unless the server is set differently. Visitors never see the title or the notes,
+                            unless you show the link on your bio page: there the title is its name. Times are in RFC 3339.
+                        </p>
+                        <p>
+                            You can also send <C>starts_at</C> (not live before this time), <C>max_clicks</C>,{' '}
+                            <C>burn_after_reading</C>, <C>safe_link_interstitial</C>, <C>folder_id</C>, <C>tag_ids</C> and <C>org_id</C>.
+                        </p>
+                        <h3 className="text-2xl">The answer</h3>
+                        <CodeBlock code={CREATE_RESPONSE} name="the example answer" />
+                        <p>
+                            It also holds <C>title</C>, <C>notes</C>, <C>folder_id</C>, <C>org_id</C>, <C>starts_at</C>, <C>max_clicks</C>,{' '}
+                            <C>burn_after_reading</C>, <C>burned_at</C>, <C>safe_link_interstitial</C>, <C>bio_visible</C>, <C>bio_label</C>,{' '}
+                            <C>bio_position</C> and <C>is_pinned</C>.
+                        </p>
+                    </Section>
+
+                    <Section index={3}>
+                        <Call verb="GET" path="/links" />
+                        <p>
+                            The answer is a JSON array: pinned links first, then the newest. The <C>X-Total-Count</C> header says how
+                            many links match in all, whatever the limit and the offset are. You can add to the address:
+                        </p>
+                        <Names
+                            rows={[
+                                ['search', 'words to find in the URL, code, title or notes'],
+                                ['folder_id', 'only links in this folder'],
+                                ['tag_id', 'only links with this tag'],
+                                ['org_id', "a team's links instead of your own, if you are a member"],
+                                ['limit', 'number of results (default and maximum: 1000)'],
+                                ['offset', 'number of links to skip'],
+                                ['bio_visible', <><C>true</C> or <C>false</C>, for links that are or are not on a bio page</>],
+                            ]}
+                        />
+                    </Section>
+
+                    <Section index={4}>
+                        <Call verb="PUT" path="/links/{id}" />
+                        <p>
+                            Send only the fields you want to change. A field you leave out, or send as <C>null</C>, stays as it is.
+                            The short code cannot be changed.
+                        </p>
+                        <CodeBlock code={'{ "remove_expiration": true, "title": "Renamed" }'} name="the example change" />
+                        <p>To remove a setting, send one of these as <C>true</C>:</p>
+                        <Names
+                            rows={[
+                                ['remove_password', 'the password'],
+                                ['remove_expiration', 'the end date'],
+                                ['remove_starts_at', 'the start date'],
+                                ['remove_max_clicks', 'the click limit'],
+                                ['remove_folder', 'the folder; the link itself stays'],
+                                ['remove_bio_position', 'the place on the bio page, even if the same request sets one'],
+                            ]}
+                        />
+                        <p>
+                            An empty <C>title</C>, <C>notes</C> or <C>bio_label</C> clears it. A <C>bio_label</C> has at most 80
+                            characters, and the bio page shows it instead of the title. Turning <C>bio_visible</C> off also
+                            clears <C>bio_position</C>. A bio page shows at most 500 of your own links.
+                        </p>
+                    </Section>
+
+                    <Section index={5}>
+                        <ul className="border-t border-line2">
+                            {ENDPOINTS.map(([verb, path, what]) => (
+                                <li key={verb + path} className="border-b border-line2 py-3">
+                                    <C>{verb} {path}</C>
+                                    <span className="block">{what}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    </Section>
+
+                    <Section index={6}>
+                        <p>
+                            You need Docker with Docker Compose. Compose also starts PostgreSQL and Redis. To send mail, for
+                            verification, password reset and the contact form, you need a mail server (SMTP).
+                        </p>
+                        <CodeBlock code={INSTALL} name="the setup commands" />
+                        <p>
+                            The fourth line opens the settings: fill in your own hosts and secrets before the last one. The{' '}
+                            <a href={GITHUB} target="_blank" rel="noreferrer" className="text-primary-600 underline underline-offset-4">GitHub repository</a>{' '}
+                            has the complete guide.
+                        </p>
+                    </Section>
+
+                    <Section index={7}>
+                        <p>
+                            You must set <C>BASE_URL</C> and <C>FRONTEND_URL</C> to your own hosts. Left unset, Compose
+                            uses <C>https://opn.onl</C> for both, which is the hosted site. Compose
+                            requires <C>POSTGRES_PASSWORD</C> and <C>JWT_SECRET</C>. It passes <C>POSTGRES_USER</C>, <C>POSTGRES_PASSWORD</C>,{' '}
+                            <C>POSTGRES_DB</C>, <C>POSTGRES_HOST</C> (<C>db</C>) and <C>POSTGRES_PORT</C> (<C>5432</C>) to the
+                            backend, not <C>DATABASE_URL</C>.
+                        </p>
+                        {/* On a phone each row is a short block, so the table never needs sideways scrolling. */}
+                        <table className="block w-full text-left sm:table">
+                            <thead className="sr-only sm:not-sr-only sm:table-header-group">
+                                <tr className="border-b-2 border-ink">
+                                    <th scope="col" className="py-2 pr-6">Name</th>
+                                    <th scope="col" className="py-2 pr-6">What it does</th>
+                                    <th scope="col" className="py-2">Default</th>
+                                </tr>
+                            </thead>
+                            <tbody className="block border-t-2 border-ink sm:table-row-group sm:border-t-0">
+                                {VARIABLES.map(([name, what, preset]) => (
+                                    <tr key={name} className="block border-b border-line2 py-3 align-baseline sm:table-row">
+                                        <td className="block sm:table-cell sm:whitespace-nowrap sm:py-3 sm:pr-6"><C>{name}</C></td>
+                                        <td className="block leading-snug sm:table-cell sm:py-3 sm:pr-6">{what}</td>
+                                        <td className="block leading-snug text-muted sm:table-cell sm:py-3 sm:text-ink">{preset !== 'Required' && <span className="sm:hidden">Default: </span>}{preset}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </Section>
+
+                    <Section index={8}>
+                        <dl className="facts">
+                            {FEATURES.map(([name, what]) => (
+                                <div key={name}><dt>{name}</dt><dd>{what}</dd></div>
+                            ))}
+                        </dl>
+                        <Link to="/features" className="text-link text-primary-600">See every feature</Link>
+                    </Section>
+
+                    <Section index={9}>
+                        <p>
+                            For help with your own server, a connection to another program or an extra feature, write
+                            to <a href="mailto:ys@opn.onl" className="text-primary-600 underline underline-offset-4">ys@opn.onl</a>. Report
+                            faults on <a href={`${GITHUB}/issues`} target="_blank" rel="noreferrer" className="text-primary-600 underline underline-offset-4">GitHub</a>.
+                        </p>
+                    </Section>
+                </div>
+            </div>
+        </>
+    );
+}

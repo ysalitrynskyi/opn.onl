@@ -24,7 +24,7 @@ describe('Login Page', () => {
 
   it('renders login form', () => {
     render(<Login />);
-    expect(screen.getByText('Welcome back')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in to opn.onl' })).toBeInTheDocument();
     expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();

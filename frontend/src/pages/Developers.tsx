@@ -1,10 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import {
-    ArrowRight, Terminal, Code2, Cpu, Server, Copy, Check,
-    Github, BookOpen, KeyRound, Boxes,
-} from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
+import PageHead from '../components/PageHead';
 import SEO from '../components/SEO';
 
 const API_BASE = 'https://l.opn.onl';
@@ -16,89 +13,26 @@ const REGISTRY_URL = 'https://registry.modelcontextprotocol.io';
 const SWAGGER_URL = `${API_BASE}/swagger-ui`;
 const OPENAPI_URL = `${API_BASE}/api-docs/openapi.json`;
 
-const ease = [0.16, 1, 0.3, 1] as const;
-
-/* ── Copy-to-clipboard button ─────────────────────────────── */
-function CopyButton({ text, light = false }: { text: string; light?: boolean }) {
-    const [copied, setCopied] = useState(false);
-    const onCopy = async () => {
-        try {
-            await navigator.clipboard.writeText(text);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1800);
-        } catch {
-            /* clipboard unavailable — no-op */
-        }
-    };
-    return (
-        <button
-            onClick={onCopy}
-            aria-label={copied ? 'Copied' : 'Copy to clipboard'}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                light
-                    ? 'bg-white/10 text-white/80 hover:bg-white/20 hover:text-white'
-                    : 'bg-ink/5 text-muted hover:bg-ink/10 hover:text-ink'
-            }`}
-        >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? 'Copied' : 'Copy'}
-        </button>
-    );
-}
-
-/* ── Framed code block with a terminal chrome header ──────── */
-function CodeBlock({ label, code }: { label: string; code: string }) {
-    return (
-        <div className="overflow-hidden rounded-2xl border border-line2 bg-surface shadow-card">
-            <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
-                <div className="flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-full bg-line2" />
-                    <span className="h-2.5 w-2.5 rounded-full bg-line2" />
-                    <span className="h-2.5 w-2.5 rounded-full bg-line2" />
-                    <span className="ml-2 font-mono text-xs text-faint">{label}</span>
-                </div>
-                <CopyButton text={code} />
-            </div>
-            <pre className="overflow-x-auto px-5 py-4 font-mono text-[13px] leading-6 text-ink">{code}</pre>
-        </div>
-    );
-}
-
-/* ── HTTP method pill ─────────────────────────────────────── */
-const METHOD_STYLES: Record<string, string> = {
-    GET: 'text-primary-700 bg-primary-100',
-    POST: 'text-success bg-success/10',
-    PUT: 'text-warning bg-warning/10',
-    DELETE: 'text-danger bg-danger/10',
-};
-function Method({ verb }: { verb: keyof typeof METHOD_STYLES }) {
-    return (
-        <span className={`inline-block w-[58px] shrink-0 rounded-md py-1 text-center font-mono text-[11px] font-bold tracking-wide ${METHOD_STYLES[verb]}`}>
-            {verb}
-        </span>
-    );
-}
-
-/* ── Data ─────────────────────────────────────────────────── */
-const endpoints: { verb: keyof typeof METHOD_STYLES; path: string; desc: string }[] = [
-    { verb: 'POST', path: '/links', desc: 'Shorten a URL — custom alias, password, expiry, click cap, routing.' },
-    { verb: 'GET', path: '/links', desc: 'List your links with live click counts, up to 1,000 per page. Page with limit and offset; X-Total-Count is the total.' },
-    { verb: 'GET', path: '/links/:id', desc: 'Fetch one link — the same object the list returns.' },
-    { verb: 'PUT', path: '/links/:id', desc: 'Update a link — destination, password, expiry, schedule or click cap. The short code cannot be changed.' },
-    { verb: 'PUT', path: '/links/:id/rules', desc: 'Replace a link’s smart-routing rules.' },
-    { verb: 'DELETE', path: '/links/:id', desc: 'Delete a link and stop its redirect.' },
-    { verb: 'GET', path: '/links/:id/stats', desc: 'First-party click analytics — geo, device, referrer, timeline.' },
-    { verb: 'GET', path: '/links/:id/qr', desc: 'Branded QR for a link — brand colour + logo, PNG or SVG.' },
-    { verb: 'POST', path: '/links/health-check', desc: 'Check a destination is reachable before you share it.' },
+const SECTIONS = [
+    ['api', 'Start with the API'],
+    ['mcp', 'Use an AI assistant'],
+    ['endpoints', 'The main addresses'],
+    ['self-host', 'On your own server'],
 ];
 
-const mcpTools = [
-    'shorten_url', 'list_links', 'get_link_stats', 'update_link',
-    'delete_link', 'get_qr_code', 'check_url_health',
+const ENDPOINTS = [
+    ['POST', '/links', 'Make a short link, with its own ending, a password, an end date or a click limit if you want them.'],
+    ['GET', '/links', 'List your links with their click counts, up to 1,000 at a time. Page with limit and offset; X-Total-Count is the total.'],
+    ['GET', '/links/:id', 'Fetch one link: the same object the list returns.'],
+    ['PUT', '/links/:id', 'Change the destination, password, dates or click limit. The short code cannot be changed.'],
+    ['DELETE', '/links/:id', 'Delete a link. It stops redirecting.'],
+    ['PUT', '/links/:id/rules', 'Send visitors to different pages by device, system, country or language.'],
+    ['GET', '/links/:id/stats', 'Read the clicks by day, place, device and referring site.'],
+    ['GET', '/links/:id/qr', 'Get the QR code as PNG or SVG, in your colour and with your logo.'],
+    ['POST', '/links/health-check', 'Check that a destination answers before you share it.'],
 ];
 
-const API_QUICKSTART = `# Create a key under Settings → API Keys, then:
-export OPN_API_KEY="opn_your_api_key"
+const QUICKSTART = `export OPN_API_KEY="opn_your_api_key"
 
 curl -X POST ${API_BASE}/links \\
   -H "Authorization: Bearer $OPN_API_KEY" \\
@@ -108,7 +42,7 @@ curl -X POST ${API_BASE}/links \\
         "custom_alias": "launch"
       }'
 
-# → { "short_url": "${SHORT_BASE}/launch", "code": "launch", ... }`;
+# The answer: { "short_url": "${SHORT_BASE}/launch", "code": "launch", ... }`;
 
 const MCP_CONFIG = `{
   "mcpServers": {
@@ -122,291 +56,134 @@ const MCP_CONFIG = `{
   }
 }`;
 
+function C({ children }: { children: ReactNode }) {
+    return <code className="font-mono text-[0.95em] font-semibold [overflow-wrap:anywhere]">{children}</code>;
+}
+
+function Out({ href, children }: { href: string; children: ReactNode }) {
+    return <a href={href} target="_blank" rel="noreferrer" className="text-link underline text-primary-600">{children}</a>;
+}
+
+/** A command or an example: long lines wrap, so nothing scrolls sideways. */
+function CodeBlock({ code, name }: { code: string; name: string }) {
+    const [copied, setCopied] = useState(false);
+    const copy = async () => {
+        try {
+            await navigator.clipboard.writeText(code);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch {
+            // No clipboard here; the text can still be selected.
+        }
+    };
+    return (
+        <div className="min-w-0 rounded-2xl bg-primary-50 px-4 pt-4 sm:px-5">
+            <pre className="whitespace-pre-wrap font-mono text-base leading-7 [overflow-wrap:anywhere]"><code>{code}</code></pre>
+            <button type="button" onClick={copy} className="inline-flex min-h-12 items-center gap-2 font-bold text-primary-600 underline-offset-4 hover:underline">
+                {copied ? <Check className="h-5 w-5" aria-hidden="true" /> : <Copy className="h-5 w-5" aria-hidden="true" />}
+                {copied ? 'Copied' : 'Copy'}<span className="sr-only"> {name}</span>
+            </button>
+        </div>
+    );
+}
+
+function Section({ index, children }: { index: number; children: ReactNode }) {
+    const [id, title] = SECTIONS[index];
+    return (
+        <section id={id} className="scroll-mt-28 space-y-5">
+            <h2 className="text-3xl leading-tight lg:text-4xl">{title}</h2>
+            {children}
+        </section>
+    );
+}
+
 export default function Developers() {
     return (
         <>
             <SEO
                 title="Developers — REST API & MCP server"
-                description="Build on opn.onl with a REST API and an official MCP server. Create an API key, shorten and manage links from your code, or let an AI assistant do it — on the hosted service or your own self-hosted instance."
-                keywords="opn.onl api, url shortener api, mcp server, model context protocol, rest api, api keys, link shortener integration, self-hosted, claude mcp, developer"
+                description="Create and manage short links from your own code with a REST API, or from an AI assistant with the MCP server. Works with opn.onl and your own server."
                 url="/developers"
+                card="developers"
             />
-            <div>
-                {/* ===== Hero ===== */}
-                <section className="relative overflow-hidden bg-ink text-white">
-                    <img src="/bg-network.png" alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20 [mask-image:radial-gradient(120%_110%_at_80%_0%,black,transparent_72%)]" />
-                    <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-24 lg:pt-28 lg:pb-28">
-                        <div className="grid lg:grid-cols-12 gap-12 lg:gap-10 items-center">
-                            <div className="lg:col-span-6">
-                                <motion.p
-                                    initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }}
-                                    className="font-mono text-xs uppercase tracking-[0.2em] text-primary-300"
-                                >
-                                    Build on opn.onl
-                                </motion.p>
-                                <motion.h1
-                                    initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease, delay: 0.05 }}
-                                    className="mt-5 font-display font-extrabold tracking-tightest leading-[0.98] text-[clamp(2.4rem,5.5vw,4.25rem)]"
-                                >
-                                    Your links,
-                                    <br />
-                                    now <span className="text-primary-300">programmable.</span>
-                                </motion.h1>
-                                <motion.p
-                                    initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease, delay: 0.12 }}
-                                    className="mt-6 text-lg sm:text-xl text-white/70 leading-relaxed max-w-[52ch]"
-                                >
-                                    A clean REST API and an official MCP server. Shorten, measure and manage
-                                    links from your own code — or hand the keys to your AI assistant. Same API,
-                                    hosted or self-hosted.
-                                </motion.p>
-                                <motion.div
-                                    initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease, delay: 0.18 }}
-                                    className="mt-9 flex flex-wrap gap-3"
-                                >
-                                    <Link to="/settings" className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3.5 font-semibold text-ink hover:bg-white/90">
-                                        <KeyRound className="h-4 w-4" /> Create an API key
-                                    </Link>
-                                    <a href={MCP_REPO} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-6 py-3.5 font-semibold text-white hover:bg-white/10">
-                                        <Github className="h-4 w-4" /> The MCP server
-                                    </a>
-                                </motion.div>
-                            </div>
+            <PageHead title="Links from your own code" action={<Link to="/settings" className="button-main">Create an API key</Link>}>
+                Make, change and count short links through the API, or let an AI assistant do it through the MCP server.
+            </PageHead>
 
-                            {/* Hero terminal */}
-                            <motion.div
-                                initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease, delay: 0.25 }}
-                                className="lg:col-span-6"
-                            >
-                                <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] shadow-lift backdrop-blur-sm">
-                                    <div className="flex items-center gap-1.5 border-b border-white/10 px-4 py-3">
-                                        <span className="h-2.5 w-2.5 rounded-full bg-white/20" />
-                                        <span className="h-2.5 w-2.5 rounded-full bg-white/20" />
-                                        <span className="h-2.5 w-2.5 rounded-full bg-white/20" />
-                                        <span className="ml-2 font-mono text-xs text-white/60">shorten.sh</span>
-                                    </div>
-                                    <pre className="overflow-x-auto px-5 py-5 font-mono text-[13px] leading-7 text-white/90">
-<span className="text-white/60"># one POST. one short link.</span>{'\n'}
-<span className="text-primary-300">curl</span> -X POST {API_BASE}/links \{'\n'}
-{'  '}-H <span className="text-emerald-300">"Authorization: Bearer opn_•••"</span> \{'\n'}
-{'  '}-H <span className="text-emerald-300">"Content-Type: application/json"</span> \{'\n'}
-{'  '}-d <span className="text-emerald-300">{'\'{"original_url":"https://example.com"}\''}</span>{'\n\n'}
-<span className="text-emerald-400">→</span> <span className="text-white/60">{'{ "short_url": "'}</span><span className="text-primary-300">{SHORT_BASE}/abc123</span><span className="text-white/60">{'" }'}</span>
-                                    </pre>
-                                </div>
-                            </motion.div>
-                        </div>
-                    </div>
-                </section>
+            <div className="page-frame grid gap-x-[7%] gap-y-10 py-12 lg:grid-cols-[4fr_8fr] lg:py-24">
+                <nav aria-label="Contents" className="self-start lg:sticky lg:top-28 low:static">
+                    <p className="font-display text-2xl font-extrabold tracking-tight [font-stretch:88%]">Contents</p>
+                    <ul className="mt-2 flex flex-wrap gap-x-6 lg:block">
+                        {SECTIONS.map(([id, title]) => (
+                            <li key={id}>
+                                <a href={`#${id}`} className="inline-flex min-h-11 items-center text-lg text-primary-600 underline underline-offset-4">{title}</a>
+                            </li>
+                        ))}
+                    </ul>
+                </nav>
 
-                {/* ===== Two ways in ===== */}
-                <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
-                    <div className="max-w-2xl">
-                        <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary-600">Two ways in</p>
-                        <h2 className="mt-4 font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">
-                            Write code, or speak to it.
-                        </h2>
-                        <p className="mt-4 text-lg text-muted max-w-[58ch]">
-                            Every account ships with both. A plain HTTPS API for your services, and a
-                            Model Context Protocol server so assistants like Claude can manage links for you.
+                <div className="min-w-0 max-w-[48rem] space-y-16 text-lg leading-relaxed">
+                    <Section index={0}>
+                        <ol className="list-decimal space-y-3 pl-6">
+                            <li>
+                                Open <Link to="/settings" className="text-primary-600 underline underline-offset-4">Settings</Link>, then API keys,
+                                and create a key. It starts with <C>opn_</C> and is shown once. Choose full access or read-only.
+                                It works until you revoke it or it expires.
+                            </li>
+                            <li>
+                                Send it with every request, as below. A key reaches links, folders, tags, teams and statistics.
+                                Account security and admin actions need you to be signed in instead.
+                            </li>
+                        </ol>
+                        <CodeBlock code={QUICKSTART} name="the first request" />
+                        <p className="flex flex-wrap gap-x-7">
+                            <Out href={SWAGGER_URL}>Try every address</Out>
+                            <Out href={OPENAPI_URL}>OpenAPI file</Out>
                         </p>
-                    </div>
+                    </Section>
 
-                    <div className="mt-12 grid md:grid-cols-2 gap-px bg-line border border-line rounded-3xl overflow-hidden">
-                        {/* REST API */}
-                        <div className="bg-surface p-8 sm:p-10">
-                            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-100 text-primary-700">
-                                <Code2 className="h-6 w-6" />
-                            </div>
-                            <h3 className="mt-6 font-display text-xl font-bold text-ink">REST API</h3>
-                            <p className="mt-2 text-[15px] leading-relaxed text-muted">
-                                JSON over HTTPS, authenticated with a personal API key. Create and manage links,
-                                pull analytics, generate QR codes. Fully documented with OpenAPI.
-                            </p>
-                            <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                                <a href={SWAGGER_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-primary-600 hover:text-primary-700">
-                                    <BookOpen className="h-4 w-4" /> Swagger UI
-                                </a>
-                                <a href={OPENAPI_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-primary-600 hover:text-primary-700">
-                                    OpenAPI spec <ArrowRight className="h-3.5 w-3.5" />
-                                </a>
-                            </div>
-                        </div>
-                        {/* MCP */}
-                        <div className="bg-surface p-8 sm:p-10">
-                            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-100 text-primary-700">
-                                <Cpu className="h-6 w-6" />
-                            </div>
-                            <h3 className="mt-6 font-display text-xl font-bold text-ink">MCP server</h3>
-                            <p className="mt-2 text-[15px] leading-relaxed text-muted">
-                                The <span className="font-mono text-[13px] text-ink">opn-mcp</span> server exposes your
-                                account to AI assistants over the Model Context Protocol — seven tools, zero glue code.
-                                Listed in the official MCP registry.
-                            </p>
-                            <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                                <a href={MCP_REPO} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-primary-600 hover:text-primary-700">
-                                    <Github className="h-4 w-4" /> GitHub
-                                </a>
-                                <a href="https://www.npmjs.com/package/opn-mcp" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-primary-600 hover:text-primary-700">
-                                    npm <ArrowRight className="h-3.5 w-3.5" />
-                                </a>
-                                <a href={REGISTRY_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-primary-600 hover:text-primary-700">
-                                    <Boxes className="h-4 w-4" /> Registry
-                                </a>
-                            </div>
-                        </div>
-                    </div>
-                </section>
+                    <Section index={1}>
+                        <p>
+                            The MCP server <C>opn-mcp</C> lets an assistant such as Claude Desktop or Cursor work with your links. Add this to
+                            the assistant's settings file, which is <C>claude_desktop_config.json</C> in Claude Desktop. You need Node.js, and{' '}
+                            <C>npx</C> then fetches the server by itself.
+                        </p>
+                        <CodeBlock code={MCP_CONFIG} name="the MCP settings" />
+                        <p>
+                            Then ask for what you want: “Shorten this and show me the clicks.” It can make, change and delete links,
+                            read statistics, get QR codes, and sort links into folders and tags. With a read-only key it can only read.
+                        </p>
+                        <p className="flex flex-wrap gap-x-7">
+                            <Out href={MCP_REPO}>Source code</Out>
+                            <Out href="https://www.npmjs.com/package/opn-mcp">npm package</Out>
+                            <Out href={REGISTRY_URL}>MCP registry</Out>
+                        </p>
+                    </Section>
 
-                {/* ===== API quickstart ===== */}
-                <section className="border-t border-line bg-surface">
-                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
-                        <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
-                            <div>
-                                <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary-600">REST in 60 seconds</p>
-                                <h2 className="mt-4 font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">
-                                    A key and a <span className="text-primary-600">curl</span>.
-                                </h2>
-                                <ol className="mt-8 space-y-6">
-                                    {[
-                                        ['01', 'Create an API key', <>Open <Link to="/settings" className="text-primary-600 underline decoration-line2 underline-offset-2 hover:text-primary-700">Settings → API Keys</Link> and generate a token. It looks like <span className="font-mono text-[13px] text-ink">opn_…</span> and is shown once. Choose full access or read-only, and keep it until you revoke it or let it expire.</>],
-                                        ['02', 'Send it as a Bearer token', <>Pass <span className="font-mono text-[13px] text-ink">Authorization: Bearer opn_…</span> on every request. A key reaches links, folders, tags, organizations and analytics; account security and admin calls need your sign-in session instead.</>],
-                                        ['03', 'Shorten, measure, automate', <>Create links, read analytics and render QR codes straight from your code, CI or cron.</>],
-                                    ].map(([n, title, body]) => (
-                                        <li key={n as string} className="flex gap-5">
-                                            <span className="font-mono text-sm font-semibold text-primary-600">{n}</span>
-                                            <div>
-                                                <h3 className="font-display text-lg font-bold text-ink">{title}</h3>
-                                                <p className="mt-1.5 text-[15px] leading-relaxed text-muted">{body}</p>
-                                            </div>
-                                        </li>
-                                    ))}
-                                </ol>
-                            </div>
-                            <CodeBlock label="bash" code={API_QUICKSTART} />
-                        </div>
-                    </div>
-                </section>
-
-                {/* ===== MCP setup ===== */}
-                <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
-                    <div className="relative rounded-4xl bg-ink text-white overflow-hidden">
-                        <img src="/bg-network.png" alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20 [mask-image:radial-gradient(120%_120%_at_0%_0%,black,transparent_75%)]" />
-                        <div className="relative grid lg:grid-cols-2">
-                            <div className="p-8 sm:p-12 lg:p-14">
-                                <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary-300">Let your assistant drive</p>
-                                <h2 className="mt-4 font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-                                    Add the MCP server in one block.
-                                </h2>
-                                <p className="mt-4 text-white/70 leading-relaxed max-w-[48ch]">
-                                    Drop this into your MCP client config (Claude Desktop, Cursor, and friends).
-                                    <span className="text-white"> npx</span> fetches <span className="font-mono text-sm text-white">opn-mcp</span> — no install,
-                                    no build. Then just ask: “shorten this and show me the clicks.”
-                                </p>
-                                <div className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-2 font-mono text-xs text-white/50">
-                                    {mcpTools.map((t) => (
-                                        <span key={t} className="rounded-md border border-white/10 bg-white/[0.04] px-2.5 py-1 text-white/75">{t}</span>
-                                    ))}
-                                </div>
-                            </div>
-                            <div className="border-t lg:border-t-0 lg:border-l border-white/10 p-6 sm:p-10 lg:p-12 flex flex-col justify-center gap-4">
-                                <div className="overflow-hidden rounded-2xl border border-white/10 bg-black/20">
-                                    <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
-                                        <span className="font-mono text-xs text-white/60">claude_desktop_config.json</span>
-                                        <CopyButton text={MCP_CONFIG} light />
-                                    </div>
-                                    <pre className="overflow-x-auto px-5 py-4 font-mono text-[13px] leading-6 text-white/90">{MCP_CONFIG}</pre>
-                                </div>
-                                <p className="text-sm text-white/55">
-                                    Self-hosting? Add <span className="font-mono text-[12px] text-white/80">"OPN_BASE_URL": "https://links.yourdomain.com"</span> to
-                                    point it at your own instance.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                {/* ===== Endpoint reference ===== */}
-                <section className="border-t border-line bg-surface">
-                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
-                        <div className="max-w-2xl">
-                            <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary-600">The surface</p>
-                            <h2 className="mt-4 font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">
-                                Endpoints you’ll reach for.
-                            </h2>
-                            <p className="mt-4 text-lg text-muted max-w-[58ch]">
-                                The essentials are below. The full contract — every field, every response —
-                                lives in the <a href={SWAGGER_URL} target="_blank" rel="noreferrer" className="text-primary-600 underline decoration-line2 underline-offset-2 hover:text-primary-700">interactive API reference</a>.
-                            </p>
-                        </div>
-
-                        <div className="mt-12 overflow-hidden rounded-2xl border border-line bg-paper">
-                            {endpoints.map((e, i) => (
-                                <div
-                                    key={e.verb + e.path}
-                                    className={`flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 px-5 py-4 ${i !== 0 ? 'border-t border-line' : ''}`}
-                                >
-                                    <div className="flex items-center gap-3 sm:w-[280px] sm:shrink-0">
-                                        <Method verb={e.verb} />
-                                        <code className="font-mono text-sm font-semibold text-ink">{e.path}</code>
-                                    </div>
-                                    <p className="text-sm text-muted leading-relaxed">{e.desc}</p>
-                                </div>
+                    <Section index={2}>
+                        <ul className="border-t-2 border-ink">
+                            {ENDPOINTS.map(([verb, path, what]) => (
+                                <li key={verb + path} className="border-b border-line2 py-4">
+                                    <C>{verb} {path}</C>
+                                    <p className="leading-snug">{what}</p>
+                                </li>
                             ))}
-                        </div>
-                    </div>
-                </section>
+                        </ul>
+                        <p>The fields of the most used ones are explained in the <Link to="/docs" className="text-primary-600 underline underline-offset-4">documentation</Link>.</p>
+                    </Section>
 
-                {/* ===== Self-host ===== */}
-                <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
-                    <div className="flex flex-col gap-8 sm:flex-row sm:items-start border-t border-line pt-14">
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary-100 text-primary-700">
-                            <Server className="h-6 w-6" />
-                        </div>
-                        <div className="max-w-[60ch]">
-                            <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-ink tracking-tight">
-                                Same API on your own metal.
-                            </h2>
-                            <p className="mt-4 text-lg text-muted leading-relaxed">
-                                Nothing here is tied to our servers. Host opn.onl yourself and point your code at
-                                your own base URL, or set <span className="font-mono text-sm text-ink">OPN_BASE_URL</span> for the MCP server.
-                                Same keys, same endpoints, same tools — your infrastructure.
-                            </p>
-                            <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                                <Link to="/docs" className="inline-flex items-center gap-1.5 font-medium text-primary-600 hover:text-primary-700">
-                                    <BookOpen className="h-4 w-4" /> Self-hosting docs
-                                </Link>
-                                <a href="https://github.com/ysalitrynskyi/opn.onl" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-primary-600 hover:text-primary-700">
-                                    <Github className="h-4 w-4" /> Source on GitHub
-                                </a>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                {/* ===== CTA ===== */}
-                <section className="border-t border-line bg-surface">
-                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
-                        <div className="flex flex-col items-start gap-6 sm:flex-row sm:items-end sm:justify-between">
-                            <div className="max-w-2xl">
-                                <h2 className="font-display text-3xl sm:text-5xl font-extrabold text-ink tracking-tightest leading-[1.02]">
-                                    Ship your first<br />short link in a minute.
-                                </h2>
-                                <p className="mt-5 text-lg text-muted max-w-[50ch]">
-                                    Generate a key, copy the curl, and you’re live. Free, open source, and yours to host.
-                                </p>
-                            </div>
-                            <div className="flex flex-col sm:flex-row gap-3 shrink-0">
-                                <Link to="/settings" className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 px-7 py-3.5 font-semibold text-white hover:bg-primary-700">
-                                    <KeyRound className="h-4 w-4" /> Create an API key
-                                </Link>
-                                <a href={SWAGGER_URL} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-xl border border-line2 bg-surface px-7 py-3.5 font-semibold text-ink hover:border-ink/30">
-                                    <Terminal className="h-4 w-4" /> API reference
-                                </a>
-                            </div>
-                        </div>
-                    </div>
-                </section>
+                    <Section index={3}>
+                        <p>
+                            The API is the same on your own server. Use your own host in place of <C>{API_BASE}</C>. For the MCP server,
+                            add this line under <C>env</C>:
+                        </p>
+                        <CodeBlock code={'"OPN_BASE_URL": "https://links.yourdomain.com"'} name="the line for your own server" />
+                        <p className="flex flex-wrap gap-x-7">
+                            <Link to="/docs" className="text-link underline text-primary-600">How to run it yourself</Link>
+                            <Out href="https://github.com/ysalitrynskyi/opn.onl">Source code of opn.onl</Out>
+                        </p>
+                    </Section>
+                </div>
             </div>
         </>
     );

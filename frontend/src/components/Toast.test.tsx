@@ -117,6 +117,22 @@ describe('Toast Component', () => {
             expect(screen.queryByText('Temporary message')).not.toBeInTheDocument();
         });
 
+        it('leaves an error up long enough to read', () => {
+            vi.useFakeTimers();
+            render(<ToastContainer />);
+
+            act(() => toast('The link could not be saved', 'error'));
+            act(() => {
+                vi.advanceTimersByTime(7000);
+            });
+            expect(screen.getByText('The link could not be saved')).toBeInTheDocument();
+
+            act(() => {
+                vi.advanceTimersByTime(2000);
+            });
+            expect(screen.queryByText('The link could not be saved')).not.toBeInTheDocument();
+        });
+
         it('displays multiple toasts', () => {
             render(<ToastContainer />);
 
@@ -129,7 +145,7 @@ describe('Toast Component', () => {
             expect(screen.getByText('Second toast')).toBeInTheDocument();
         });
 
-        it('stacks toasts with distinct bottom offsets', () => {
+        it('stacks toasts in one column, so none covers another', () => {
             render(<ToastContainer />);
 
             act(() => {
@@ -139,10 +155,11 @@ describe('Toast Component', () => {
 
             const first = screen.getByText('First toast').parentElement;
             const second = screen.getByText('Second toast').parentElement;
+            // Only their shared column is fixed; a fixed toast would lie on the next one.
             expect(first?.className).not.toMatch(/\bfixed\b/);
             expect(second?.className).not.toMatch(/\bfixed\b/);
-            expect(first?.parentElement?.style.bottom).toBe('16px');
-            expect(second?.parentElement?.style.bottom).toBe('86px');
+            expect(second?.parentElement).toBe(first?.parentElement);
+            expect(first?.parentElement).toHaveClass('fixed', 'flex', 'flex-col-reverse');
         });
 
         it('does not restart an existing toast timer when another toast is added', () => {

@@ -63,7 +63,6 @@ test.describe('Login page', () => {
 
     test('shows the sign-in form', async ({ page }) => {
         await expect(page.getByRole('heading', { level: 1, name: 'Sign in to opn.onl' })).toBeVisible();
-        await expect(page.getByText('Welcome back')).toBeVisible();
         await expect(page.getByLabel('Email address')).toBeVisible();
         await expect(page.getByLabel('Password')).toBeVisible();
         await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();

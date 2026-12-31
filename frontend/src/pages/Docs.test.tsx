@@ -17,15 +17,15 @@ describe('API reference', () => {
     it('says folders and tags are on the dashboard, and teams are in the app', () => {
         render(<Docs />);
         for (const title of ['Folders', 'Tags']) {
-            const card = screen.getByRole('heading', { level: 4, name: title }).parentElement;
-            expect(card, `${title} card`).toHaveTextContent(/dashboard/i);
-            expect(card, `${title} card`).not.toHaveTextContent(/via the API/i);
+            const card = screen.getByText(title, { selector: 'dt' }).parentElement;
+            expect(card, `${title} row`).toHaveTextContent(/dashboard/i);
+            expect(card, `${title} row`).not.toHaveTextContent(/via the API/i);
         }
-        const teams = screen.getByRole('heading', { level: 4, name: 'Teams' }).parentElement;
+        const teams = screen.getByText('Teams', { selector: 'dt' }).parentElement;
         expect(teams).toHaveTextContent(/in the app/i);
         expect(teams).not.toHaveTextContent(/via the API/i);
         // The features that do have an interface are not marked.
-        expect(screen.getByRole('heading', { level: 4, name: 'Custom Aliases' }).parentElement).not.toHaveTextContent(/api/i);
+        expect(screen.getByText('Custom aliases', { selector: 'dt' }).parentElement).not.toHaveTextContent(/api/i);
     });
 
     it('documents the endpoint that fetches one link', () => {

@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { CheckCircle, XCircle, Loader2 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { API_ENDPOINTS } from '../config/api';
 import { stripQueryFromAddressBar } from '../utils/addressBar';
@@ -56,87 +54,32 @@ export default function VerifyEmail() {
   }, [token]);
 
   return (
-    <>
+    <section className="page-frame min-h-[60vh] py-12 lg:py-24">
       <Helmet>
         <title>Verify Email - opn.onl</title>
         <meta name="robots" content="noindex, nofollow" />
       </Helmet>
 
-      {/*
-        * Design tokens only (surface / line / ink / muted / primary), matching the
-        * login and password-reset cards. This page used to carry dark-theme classes
-        * — a translucent slate-800 card with white text — which rendered as a grey
-        * slab with near-illegible body copy on the app's light background.
-        */}
-      <div className="min-h-[80vh] flex items-center justify-center py-12 px-4">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-md rounded-2xl border border-line bg-surface p-8 text-center shadow-card"
-        >
-          {viewStatus === 'loading' && (
-            <>
-              <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-50">
-                <Loader2 className="h-7 w-7 animate-spin text-primary-600" aria-hidden="true" />
-              </div>
-              <h1 className="font-display text-2xl font-bold text-ink">Verifying your email…</h1>
-              <p className="mt-2 leading-relaxed text-muted">Please wait while we verify your email address.</p>
-            </>
-          )}
-
-          {viewStatus === 'success' && (
-            <>
-              <motion.div
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                transition={{ type: 'spring', delay: 0.1 }}
-                className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-success/10"
-              >
-                <CheckCircle className="h-7 w-7 text-success" aria-hidden="true" />
-              </motion.div>
-              <h1 className="font-display text-2xl font-bold text-ink">Email verified</h1>
-              <p className="mt-2 leading-relaxed text-muted">{viewMessage}</p>
-              <Link
-                to={signedIn ? '/dashboard' : '/login'}
-                className="mt-6 flex w-full items-center justify-center rounded-xl bg-primary-600 py-3 font-semibold text-white transition-colors hover:bg-primary-700"
-              >
-                {signedIn ? 'Go to your links' : 'Continue to login'}
-              </Link>
-            </>
-          )}
-
-          {viewStatus === 'error' && (
-            <>
-              <motion.div
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                transition={{ type: 'spring', delay: 0.1 }}
-                className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-danger/10"
-              >
-                <XCircle className="h-7 w-7 text-danger" aria-hidden="true" />
-              </motion.div>
-              <h1 className="font-display text-2xl font-bold text-ink">Verification failed</h1>
-              <p className="mt-2 leading-relaxed text-muted">{viewMessage}</p>
-              <div className="mt-6 space-y-3">
-                <Link
-                  to="/login"
-                  className="flex w-full items-center justify-center rounded-xl bg-primary-600 py-3 font-semibold text-white transition-colors hover:bg-primary-700"
-                >
-                  Go to login
-                </Link>
-                <Link
-                  to="/"
-                  className="flex w-full items-center justify-center rounded-xl border border-line2 bg-surface py-3 font-medium text-ink transition-colors hover:border-ink/30"
-                >
-                  Go to homepage
-                </Link>
-              </div>
-            </>
-          )}
-        </motion.div>
+      {/* One live region around the changing text, so the outcome is read out. */}
+      <div role="status">
+        <h1 className="section-title">
+          {viewStatus === 'loading' ? 'Verifying your email…' : viewStatus === 'success' ? 'Email verified' : 'Verification failed'}
+        </h1>
+        <p className="mt-4 max-w-[34em] text-lg lg:text-xl">
+          {viewStatus === 'loading' ? 'Please wait while we verify your email address.' : viewMessage}
+        </p>
       </div>
-    </>
+      {viewStatus === 'success' && (
+        <Link to={signedIn ? '/dashboard' : '/login'} className="button-main mt-8">
+          {signedIn ? 'Go to your links' : 'Continue to login'}
+        </Link>
+      )}
+      {viewStatus === 'error' && (
+        <>
+          <Link to="/login" className="button-main mt-8">Go to login</Link>
+          <p className="mt-3"><Link to="/" className="text-link text-primary-600">Go to homepage</Link></p>
+        </>
+      )}
+    </section>
   );
 }
-
