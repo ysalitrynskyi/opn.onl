@@ -32,11 +32,11 @@ Last run: December 2026. Only what was really done is filled in; `-` is not test
 | Job | Chromium | WebKit | iOS simulator (Safari, iPhone 17) | Keyboard alone (Chromium, WebKit) |
 |---|---|---|---|---|
 | Paste an address, sign in, first link | passed | passed | passed: the address waits, then one tap | passed |
-| Find an old link | passed | layout only | - | - |
+| Find an old link | passed (`dashboard.spec.ts`, search) | layout only | - | - |
 | Change a destination | passed | layout only | dialog and keyboard, also sideways; not saved | dialog opens, holds focus, gives it back |
 | Make and save a QR code | made; not saved | layout only | dialog; not saved | - |
 | Read the clicks of a period | passed | layout only | passed | - |
-| Share a link with a team | passed | layout only | - | - |
+| Share a link with a team | team, invitation and roles passed; the link itself was made through the API | layout only | - | - |
 | Create an API key | passed | layout only | - | - |
 | Build a `/@name` page | layout only | layout only | the public page | - |
 | Recover a password | layout only | layout only | - | - |

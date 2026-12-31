@@ -74,6 +74,9 @@ For the release notes.
 | `GET /admin/stats` answers 500 when the database fails | It answered zeros |
 | The admin filter for suspicious links includes reserved hosts | The count left them out |
 
+A period that ends today is compared with a full one before it, so the pages call a gap that one usual
+day would close "about as many".
+
 No database migration.
 
 ## Head tags and share pictures: what changed and why
