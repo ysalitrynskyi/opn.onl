@@ -576,34 +576,66 @@ Enable country/city detection for click analytics:
 ### Manual Backup
 
 ```bash
-docker exec opn_onl_db pg_dump -U postgres opn_onl > backup.sql
+docker exec opn_onl_db pg_dump -U postgres opn_onl > "opn_onl-$(date +%Y%m%d-%H%M%S).sql"
 ```
 
 ### Restore
 
-A dump only loads into an empty database. On top of one the app has used it fails table by table, and `psql` still exits as if all went well. These steps **delete what is in the database now**, so take a manual backup first if any of it matters. Use your own names if you changed `POSTGRES_USER` or `POSTGRES_DB`.
+A dump only loads into an empty database. On top of one the app has used it fails table by table, and `psql` still exits as if all went well. So load it into a new database beside the old one, look at it, and then swap the two. Nothing is deleted until the last step. Use your own names if you changed `POSTGRES_USER` or `POSTGRES_DB`, and run one step at a time: go on only when a step printed no error.
+
+**1.** Stop the backend, so that nothing writes in the meantime.
 
 ```bash
-# 1. Stop the backend, so that nothing writes and nothing recreates the tables
 docker stop opn_onl_backend
+```
 
-# 2. Replace the database with an empty one
-docker exec opn_onl_db dropdb -U postgres --force opn_onl
-docker exec opn_onl_db createdb -U postgres opn_onl
+**2.** Make an empty database.
 
-# 3. Load a manual backup ...
-docker exec -i opn_onl_db psql -U postgres -v ON_ERROR_STOP=1 --single-transaction -q opn_onl < backup.sql
+```bash
+docker exec opn_onl_db createdb -U postgres opn_onl_restore
+```
 
-#    ... or a .sql.gz made by the app (use your file's name)
-gunzip -c backup_auto_YYYYMMDD_HHMMSS.sql.gz \
-  | sed '1,30{/^SET transaction_timeout = 0;$/d;}' \
-  | docker exec -i opn_onl_db psql -U postgres -v ON_ERROR_STOP=1 --single-transaction -q opn_onl
+**3.** Load your file. For a manual backup:
 
-# 4. Start the backend again
+```bash
+docker exec -i opn_onl_db psql -U postgres -v ON_ERROR_STOP=1 --single-transaction -q opn_onl_restore < YOUR_FILE.sql
+```
+
+For a `.sql.gz` made by the app, check the file first, then load it:
+
+```bash
+gunzip -t YOUR_FILE.sql.gz
+```
+
+```bash
+gunzip -c YOUR_FILE.sql.gz | sed '1,30{/^SET transaction_timeout = 0;$/d;}' | docker exec -i opn_onl_db psql -U postgres -v ON_ERROR_STOP=1 --single-transaction -q opn_onl_restore
+```
+
+The `sed` part drops one setting that the newer `pg_dump` inside the backend image writes and PostgreSQL 15 does not know. If the error is `invalid command \restrict`, update the `postgres:15-alpine` image. To try this step again, first remove the half-made copy with `docker exec opn_onl_db dropdb -U postgres opn_onl_restore` and repeat step 2.
+
+**4.** See that your accounts and links are there.
+
+```bash
+docker exec opn_onl_db psql -U postgres opn_onl_restore -c "SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM links) AS links"
+```
+
+**5.** Swap the databases. The old one stays as `opn_onl_before_restore`.
+
+```bash
+docker exec opn_onl_db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE opn_onl RENAME TO opn_onl_before_restore" -c "ALTER DATABASE opn_onl_restore RENAME TO opn_onl"
+```
+
+**6.** Start the backend.
+
+```bash
 docker start opn_onl_backend
 ```
 
-The `sed` line drops one setting that the newer `pg_dump` inside the backend image writes and PostgreSQL 15 does not know. If step 3 stops with an error, leave the backend stopped: the database is still empty, and the first person to register on an empty one becomes admin. If the error is `invalid command \restrict`, update the `postgres:15-alpine` image and repeat step 3.
+Never start it on an empty database: the first person to register there becomes admin. When everything works, remove the old data:
+
+```bash
+docker exec opn_onl_db dropdb -U postgres opn_onl_before_restore
+```
 
 ### Automated Backups
 
