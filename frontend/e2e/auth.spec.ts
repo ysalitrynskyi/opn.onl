@@ -168,8 +168,10 @@ test.describe('Signing in against the real backend', () => {
         await page.getByRole('button', { name: 'Sign in', exact: true }).click();
         expect((await login).status()).toBe(200);
 
-        await expect(page.getByRole('heading', { name: 'Verify your email' })).toBeVisible();
-        await expect(page.getByRole('button', { name: /resend verification email/i })).toBeVisible();
+        // This stack has no mail server, so the page must not speak of a link that was sent.
+        await expect(page.getByRole('heading', { name: 'Your email is not verified yet' })).toBeVisible();
+        await expect(page.getByText('an administrator has to verify your account')).toBeVisible();
+        await expect(page.getByRole('button', { name: /resend/i })).toHaveCount(0);
 
         await page.getByRole('button', { name: 'Continue to dashboard' }).click();
         await expect(page).toHaveURL('/dashboard');
@@ -259,7 +261,7 @@ test.describe('Registering against the real backend', () => {
     // a parallel run), so these tests get more than the default 30s.
     test.describe.configure({ timeout: 90_000 });
 
-    test('creates the account and asks the new user to verify the email', async ({ page, request }) => {
+    test('creates the account and says who has to verify it', async ({ page, request }) => {
         await page.goto('/register');
         const email = uniqueEmail('register');
 
@@ -269,8 +271,8 @@ test.describe('Registering against the real backend', () => {
         await page.getByRole('button', { name: 'Create account' }).click();
         expect((await registered).status()).toBe(201);
 
-        await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-        await expect(page.getByText(email)).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Your account is created' })).toBeVisible();
+        await expect(page.getByText('an administrator has to verify your account')).toBeVisible();
 
         // The page is now signed in as the new, still unverified, account.
         const me = await api(request, 'get', '/auth/me', (await storedToken(page))!);

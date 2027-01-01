@@ -7421,10 +7421,17 @@ pub async fn get_sparklines(
     let sparklines: Vec<SparklineData> = link_ids
         .into_iter()
         .filter_map(|link_id| {
-            let data = series.remove(&link_id)?;
-            let total = data.iter().sum();
-            let (last_30_days, previous_30_days) =
+            let mut data = series.remove(&link_id)?;
+            let (mut last_30_days, previous_30_days) =
                 compared.get(&link_id).copied().unwrap_or_default();
+            // Clicks not written yet are in the list's count already, and were
+            // made today. Read after the rows, so none is counted twice.
+            let waiting = state.click_buffer.pending_count(link_id);
+            if let Some(today) = data.last_mut() {
+                *today += waiting;
+            }
+            last_30_days += waiting;
+            let total = data.iter().sum();
             Some(SparklineData {
                 link_id,
                 data,

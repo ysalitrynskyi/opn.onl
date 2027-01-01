@@ -204,7 +204,7 @@ test.describe('Home page shortener with a real account', () => {
         const registered = page.waitForResponse((r) => r.url() === `${API_URL}/auth/register`);
         await page.getByRole('button', { name: 'Create account' }).click();
         expect((await registered).status()).toBe(201);
-        await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Your account is created' })).toBeVisible();
 
         await page.getByRole('button', { name: 'Continue to dashboard' }).click();
         await expect(page).toHaveURL('/dashboard');
