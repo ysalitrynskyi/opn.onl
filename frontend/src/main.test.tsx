@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/react';
 import { normalizeSiteUrl } from './utils/siteUrl';
+import { reloadForMissingPage } from './utils/newRelease';
+
+vi.mock('./utils/newRelease', async () => ({
+    ...await vi.importActual('./utils/newRelease'),
+    reloadForMissingPage: vi.fn(),
+}));
 
 // The entry point, loaded the way the browser loads a prerendered page: the
 // HTML already holds the head tags of the route it was rendered for.
@@ -26,5 +32,15 @@ describe('main.tsx on a prerendered page', () => {
             `${normalizeSiteUrl(import.meta.env.VITE_FRONTEND_URL)}/pricing`,
         ]);
         expect(head.querySelectorAll('meta[name="theme-color"]')).toHaveLength(1);
+    });
+
+    it('reloads when a page file is missing after a release', async () => {
+        if (!document.getElementById('root')) document.body.innerHTML = '<div id="root"></div>';
+        await import('./main');
+        expect(reloadForMissingPage).not.toHaveBeenCalled();
+
+        window.dispatchEvent(new Event('vite:preloadError'));
+
+        expect(reloadForMissingPage).toHaveBeenCalledOnce();
     });
 });

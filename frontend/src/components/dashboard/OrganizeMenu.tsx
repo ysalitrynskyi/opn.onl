@@ -9,6 +9,8 @@ interface OrganizeMenuProps {
     orgId: number | null;
     folders: CatalogItem[];
     tags: CatalogItem[];
+    /** The panel was opened. Its link counts move with every change to a link. */
+    onOpened?: () => void;
     onChanged: (kind: 'folder' | 'tag') => void;
     onFolderDeleted: (id: number) => void;
     onTagDeleted: (id: number) => void;
@@ -30,6 +32,7 @@ export default function OrganizeMenu({
     orgId,
     folders,
     tags,
+    onOpened,
     onChanged,
     onFolderDeleted,
     onTagDeleted,
@@ -65,7 +68,10 @@ export default function OrganizeMenu({
                 type="button"
                 aria-expanded={open}
                 aria-controls="organize-panel"
-                onClick={() => setOpen(value => !value)}
+                onClick={() => {
+                    if (!open) onOpened?.();
+                    setOpen(!open);
+                }}
                 className={quietButton}
             >
                 <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />

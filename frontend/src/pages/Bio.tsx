@@ -36,7 +36,9 @@ export default function Bio() {
     const username = raw.startsWith('@') ? raw.slice(1) : raw;
     const [profile, setProfile] = useState<BioProfile | null>(null);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState(false);
+    // Only a 404 means there is no such page; anything else is worth another try.
+    const [error, setError] = useState<'missing' | 'failed' | null>(null);
+    const [attempt, setAttempt] = useState(0);
     const [avatarFailed, setAvatarFailed] = useState(false);
 
     useEffect(() => {
@@ -47,17 +49,18 @@ export default function Bio() {
                 if (cancelled) return;
                 if (res.ok) {
                     setProfile(await res.json());
+                    setError(null);
                 } else {
-                    setError(true);
+                    setError(res.status === 404 ? 'missing' : 'failed');
                 }
             } catch {
-                if (!cancelled) setError(true);
+                if (!cancelled) setError('failed');
             } finally {
                 if (!cancelled) setLoading(false);
             }
         })();
         return () => { cancelled = true; };
-    }, [username]);
+    }, [username, attempt]);
 
     // Safari on a phone paints the strips behind its own bars in the colour of
     // the body, not of the page that fills it.
@@ -70,6 +73,17 @@ export default function Bio() {
 
     if (loading) {
         return <p role="status" className="page-frame min-h-[60vh] py-12 text-lg text-muted lg:py-24">Loading the page…</p>;
+    }
+
+    if (error === 'failed') {
+        return (
+            <section className="page-frame min-h-[60vh] py-12 lg:py-24">
+                <SEO title="Page not loaded" noIndex={true} />
+                <h1 className="section-title">This page could not be loaded</h1>
+                <p className="mt-4 text-lg lg:text-xl">Please try again in a moment.</p>
+                <button type="button" onClick={() => { setLoading(true); setAttempt(attempt + 1); }} className="button-main mt-8">Try again</button>
+            </section>
+        );
     }
 
     if (error || !profile) {

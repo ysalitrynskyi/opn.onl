@@ -6,6 +6,7 @@ import './index.css'
 import App from './App.tsx'
 import { dropPrerenderedHeadTags } from './utils/prerenderedHead'
 import { peekPendingUrl } from './utils/pendingUrl'
+import { reloadForMissingPage } from './utils/newRelease'
 
 import { BrowserRouter } from 'react-router-dom'
 
@@ -15,6 +16,8 @@ dropPrerenderedHeadTags()
 
 // Drops an address from the home page that has waited longer than a day.
 peekPendingUrl()
+
+window.addEventListener('vite:preloadError', () => reloadForMissingPage())
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

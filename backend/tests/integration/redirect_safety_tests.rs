@@ -761,6 +761,96 @@ async fn preview_of_a_link_routed_to_a_blocked_destination_is_inactive() {
     );
 }
 
+/// The interstitial page leaves an inactive link to this endpoint to explain.
+/// If the visitor's routed destination is blocked, sending them back to that
+/// page first reloaded the browser between the two for ever.
+#[tokio::test]
+async fn an_interstitial_link_routed_to_a_blocked_destination_is_gone_at_once() {
+    let app = spawn_app().await;
+    let token = register_verified(&app).await;
+    let host = unique_host();
+    let (id, code) = create_link(
+        &app,
+        &token,
+        json!({
+            "original_url": "https://iana.org/interstitial-fallback",
+            "safe_link_interstitial": true,
+        }),
+    )
+    .await;
+    put_rules(
+        &app,
+        &token,
+        id,
+        json!([{ "destination_url": format!("https://{host}/x"), "match_device": "Mobile", "priority": 0 }]),
+    )
+    .await;
+
+    let to_interstitial = format!("/r/{code}");
+    let before = get_as(&app, &code, IPHONE_UA).await;
+    assert!(location(&before).is_some_and(|l| l.ends_with(&to_interstitial)));
+    block_domain(&app, &host).await;
+
+    let phone = get_as(&app, &code, IPHONE_UA).await;
+    assert_eq!(phone.status_code(), 410, "{:?}", location(&phone));
+    let confirmed = get_as(&app, &format!("{code}?confirm=1"), IPHONE_UA).await;
+    assert_eq!(confirmed.status_code(), 410);
+
+    // Visitors the rule does not apply to still get the warning page.
+    let desktop = get_as(&app, &code, DESKTOP_UA).await;
+    assert_eq!(desktop.status_code(), 307);
+    assert!(location(&desktop).is_some_and(|l| l.ends_with(&to_interstitial)));
+}
+
+/// A split is drawn when the visitor is sent on, not before the warning page
+/// as well: a second draw turned away more visitors than the share of the
+/// blocked variant.
+#[tokio::test]
+async fn an_interstitial_split_with_one_blocked_variant_still_shows_the_warning_page() {
+    let app = spawn_app().await;
+    let token = register_verified(&app).await;
+    let (blocked, other) = (unique_host(), unique_host());
+    let (id, code) = create_link(
+        &app,
+        &token,
+        json!({
+            "original_url": "https://iana.org/split-fallback",
+            "safe_link_interstitial": true,
+        }),
+    )
+    .await;
+    put_rules(
+        &app,
+        &token,
+        id,
+        json!([
+            { "destination_url": format!("https://{blocked}/a"), "priority": 0, "weight": 1 },
+            { "destination_url": format!("https://{other}/b"), "priority": 0, "weight": 1 },
+        ]),
+    )
+    .await;
+    block_domain(&app, &blocked).await;
+
+    for visit in 0..20 {
+        let res = get_as(&app, &code, DESKTOP_UA).await;
+        assert_eq!(res.status_code(), 307, "visit {visit}");
+        assert!(location(&res).is_some_and(|l| l.ends_with(&format!("/r/{code}"))));
+    }
+    // The visitor who is sent on never reaches the blocked variant.
+    for visit in 0..20 {
+        let res = get_as(&app, &format!("{code}?confirm=1"), DESKTOP_UA).await;
+        match res.status_code().as_u16() {
+            410 => {}
+            307 => assert_eq!(location(&res), Some(format!("https://{other}/b"))),
+            status => panic!("visit {visit}: {status}"),
+        }
+    }
+
+    // With every variant blocked there is nothing to warn about.
+    block_domain(&app, &other).await;
+    assert_eq!(get_as(&app, &code, DESKTOP_UA).await.status_code(), 410);
+}
+
 // ---------------------------------------------------------------------------
 // QR
 // ---------------------------------------------------------------------------

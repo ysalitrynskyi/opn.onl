@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Download, Loader2, Trash2 } from 'lucide-react';
-import { API_ENDPOINTS, authFetch } from '../../config/api';
+import { API_ENDPOINTS, authFetch, responseError } from '../../config/api';
 import { safeLocalStorage } from '../../utils/storage';
 import { dangerButton, field, label, quietButton } from '../dashboard/controls';
 import { errorMessage, type PartProps } from './types';
@@ -24,7 +24,7 @@ export default function DataPart({ profile, appSettings, onError }: PartProps) {
         try {
             const response = await authFetch(API_ENDPOINTS.exportLinks);
 
-            if (!response.ok) throw new Error('Failed to export data');
+            if (!response.ok) throw new Error(await responseError(response, 'Failed to export data'));
 
             const blob = await response.blob();
             const url = window.URL.createObjectURL(blob);
@@ -42,7 +42,7 @@ export default function DataPart({ profile, appSettings, onError }: PartProps) {
 
     const handleDeleteAccount = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!confirm(`Delete your account? You are signed out and your links stop working right away. ${retentionNotice(appSettings?.account_purge_days)}`)) return;
+        if (!confirm(`Delete your account? You are signed out and your links stop working right away, and so do the links of any organization where you are the only member. ${retentionNotice(appSettings?.account_purge_days)}`)) return;
 
         setDeletingAccount(true);
         onError('');
@@ -57,8 +57,7 @@ export default function DataPart({ profile, appSettings, onError }: PartProps) {
             });
 
             if (!res.ok) {
-                const data = await res.json();
-                throw new Error(data.error || 'Failed to delete account');
+                throw new Error(await responseError(res, 'Failed to delete account'));
             }
 
             safeLocalStorage.removeItem('token');
@@ -90,7 +89,8 @@ export default function DataPart({ profile, appSettings, onError }: PartProps) {
                         <p className="font-semibold">Your account closes as soon as you confirm.</p>
                         <p>
                             You are signed out and your short links stop working right away. Links you
-                            created inside an organization belong to it and keep working.
+                            created inside an organization with other members belong to it and keep working.
+                            Links of an organization where you are the only member stop with your account.
                         </p>
                         <p>{retentionNotice(appSettings.account_purge_days)}</p>
                     </div>

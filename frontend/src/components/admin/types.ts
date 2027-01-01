@@ -47,8 +47,6 @@ export interface BlockedEntry {
     domain?: string;
     reason: string | null;
     created_at: string;
-    affected_links?: number;
-    affected_users?: number;
 }
 
 export interface AdminUser {

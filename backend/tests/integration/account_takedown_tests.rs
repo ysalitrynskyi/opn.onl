@@ -629,9 +629,13 @@ async fn spawn_app_with_cache()
         common::set_env("JWT_SECRET", "integration-test-secret-0123456789abcdef");
     }
     let Some(cache) = RedisCache::new().await else {
-        eprintln!("REDIS_URL not set or unreachable: skipping the cache-hit checks");
+        eprintln!("REDIS_URL not set: skipping the cache-hit checks");
         return None;
     };
+    if !cache.ping(std::time::Duration::from_secs(2)).await {
+        eprintln!("REDIS_URL is unreachable: skipping the cache-hit checks");
+        return None;
+    }
     let cache = Arc::new(cache);
     let db = common::setup_test_db().await;
     let mut state = AppState::for_tests(db.clone()).await;

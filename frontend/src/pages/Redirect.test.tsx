@@ -96,6 +96,32 @@ describe('Redirect interstitial', () => {
         expect(screen.queryByText(/you're leaving/i)).not.toBeInTheDocument();
     });
 
+    it('says the link could not be loaded when the request fails, instead of going to the API again', async () => {
+        const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+        global.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+        render(<Redirect />);
+
+        expect(await screen.findByRole('heading', { name: 'Failed to load link' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+        expect(assign).not.toHaveBeenCalled();
+        quiet.mockRestore();
+    });
+
+    it('goes on to an API address written with a trailing slash without doubling it', async () => {
+        vi.stubEnv('VITE_API_URL', 'https://api.example.com/');
+        vi.resetModules();
+        try {
+            const { default: FreshRedirect } = await import('./Redirect');
+            mockPreview({ safe_link_interstitial: false });
+            render(<FreshRedirect />);
+
+            await waitFor(() => expect(assign).toHaveBeenCalledWith('https://api.example.com/abc123'));
+        } finally {
+            vi.unstubAllEnvs();
+            vi.resetModules();
+        }
+    });
+
     it('reports the short code from the interstitial', async () => {
         global.fetch = vi.fn((url: string) => {
             if (String(url).endsWith('/report')) {

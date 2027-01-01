@@ -14,10 +14,13 @@
 /// legitimate reason to sit behind a public short link — they exist to deliver
 /// a payload the moment they are opened. `.hta` in particular runs with full
 /// trust via `mshta.exe`.
+///
+/// `.com` and `.js` are not here: an ordinary page address often ends in a
+/// domain (`/review/amazon.com`) or a repository name (`/vercel/next.js`).
 const DANGEROUS_EXTENSIONS: &[&str] = &[
     // Windows executables & script hosts
-    "hta", "exe", "scr", "bat", "cmd", "com", "pif", "cpl", "dll", "msc", "ps1", "psm1", "vbs",
-    "vbe", "js", "jse", "wsf", "wsh", "sct", "gadget", // Installers / packages
+    "hta", "exe", "scr", "bat", "cmd", "pif", "cpl", "dll", "msc", "ps1", "psm1", "vbs", "vbe",
+    "jse", "wsf", "wsh", "sct", "gadget", // Installers / packages
     "msi", "msp", "msix", "appx", "jar", "jnlp", "reg", "inf", "lnk", "apk", "deb", "rpm", "run",
     // Disk images that commonly wrap a payload
     "dmg", "iso",
@@ -55,6 +58,24 @@ pub fn dangerous_extension(url: &str) -> Option<&'static str> {
         .trim();
     let ext = last_segment.rsplit_once('.')?.1.to_ascii_lowercase();
     DANGEROUS_EXTENSIONS.iter().copied().find(|&d| d == ext)
+}
+
+/// `url` with `//` after its scheme. The URL parser accepts `https:/host/path`
+/// and `https:host/path`, but in a `Location` header or an `href` a browser
+/// reads them as a path on the current host. Any other text comes back as it
+/// is, so an address that was typed whole is never rewritten.
+pub fn with_full_scheme(url: &str) -> String {
+    let whole = ["http://", "https://"].iter().any(|scheme| {
+        url.get(..scheme.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    });
+    if whole {
+        return url.to_string();
+    }
+    match url::Url::parse(url) {
+        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => parsed.to_string(),
+        _ => url.to_string(),
+    }
 }
 
 /// True when the URL's host is a bare IP literal (IPv4 or IPv6) rather than a
@@ -295,6 +316,47 @@ mod tests {
     fn benign_extension_is_allowed() {
         assert_eq!(dangerous_extension("https://iana.org/report.pdf"), None);
         assert_eq!(dangerous_extension("https://iana.org/photo.jpg"), None);
+    }
+
+    #[test]
+    fn a_page_named_after_a_domain_or_a_repository_is_not_a_file() {
+        for page in [
+            "https://github.com/vercel/next.js",
+            "https://www.trustpilot.com/review/amazon.com",
+            "https://web.archive.org/web/2020/https://nytimes.com",
+            "https://web.archive.org/web/2020/https://nytimes.com/",
+        ] {
+            assert_eq!(dangerous_extension(page), None, "{page}");
+            assert_eq!(suspicion_reason(page), None, "{page}");
+        }
+        for (file, ext) in [
+            ("https://iana.org/a.hta", "hta"),
+            ("https://iana.org/a.exe", "exe"),
+            ("https://iana.org/a.jse", "jse"),
+        ] {
+            assert_eq!(dangerous_extension(file), Some(ext), "{file}");
+        }
+    }
+
+    #[test]
+    fn a_missing_slash_after_the_scheme_is_put_back() {
+        for (typed, full) in [
+            ("https:/iana.org/x", "https://iana.org/x"),
+            ("https:iana.org/x?a=1#b", "https://iana.org/x?a=1#b"),
+            ("HTTP:/iana.org/x", "http://iana.org/x"),
+            ("https:\\\\iana.org/x", "https://iana.org/x"),
+        ] {
+            assert_eq!(with_full_scheme(typed), full, "{typed}");
+        }
+        // A whole address is kept as it was typed.
+        for whole in [
+            "https://iana.org",
+            "HTTPS://IANA.org/a/../b",
+            "http://iana.org/ü",
+            "not an address",
+        ] {
+            assert_eq!(with_full_scheme(whole), whole);
+        }
     }
 
     #[test]

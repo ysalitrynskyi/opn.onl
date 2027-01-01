@@ -5,8 +5,8 @@ use axum::{
 };
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, Set,
+    ActiveModelTrait, ColumnTrait, Condition, DbErr, EntityTrait, PaginatorTrait, QueryFilter,
+    QueryOrder, QuerySelect, Set,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -15,7 +15,7 @@ use utoipa::ToSchema;
 use crate::AppState;
 use crate::entity::{folders, links, org_members};
 use crate::handlers::links::{
-    LinkPage, LinkPageQuery, get_tags_by_link_ids, link_page, page_links,
+    CredentialCheckFailed, LinkPage, LinkPageQuery, get_tags_by_link_ids, link_page, page_links,
 };
 use crate::utils::time::utc_rfc3339;
 use crate::utils::validation::{check_id_list, check_name, check_optional_color};
@@ -62,7 +62,7 @@ pub struct MoveLinkToFolderRequest {
 async fn get_user_id_from_header(
     db: &sea_orm::DatabaseConnection,
     headers: &HeaderMap,
-) -> Option<i32> {
+) -> Result<Option<i32>, CredentialCheckFailed> {
     // Delegate to the shared resolver (handles both JWT and `opn_` API keys).
     crate::handlers::links::get_user_id_from_header(db, headers).await
 }
@@ -73,29 +73,36 @@ async fn can_view_folder(
     db: &sea_orm::DatabaseConnection,
     folder: &folders::Model,
     user_id: i32,
-) -> bool {
-    match folder.org_id {
+) -> Result<bool, DbErr> {
+    Ok(match folder.org_id {
         Some(org_id) => org_members::Entity::find()
             .filter(org_members::Column::OrgId.eq(org_id))
             .filter(org_members::Column::UserId.eq(user_id))
             .one(db)
-            .await
-            .ok()
-            .flatten()
+            .await?
             .is_some(),
         None => folder.user_id == Some(user_id),
-    }
+    })
 }
 
 async fn can_edit_folder(
     db: &sea_orm::DatabaseConnection,
     folder: &folders::Model,
     user_id: i32,
-) -> bool {
-    match folder.org_id {
-        Some(org_id) => crate::handlers::organizations::member_can_edit(db, org_id, user_id).await,
+) -> Result<bool, DbErr> {
+    Ok(match folder.org_id {
+        Some(org_id) => {
+            crate::handlers::organizations::member_can_edit(db, org_id, user_id).await?
+        }
         None => folder.user_id == Some(user_id),
-    }
+    })
+}
+
+fn db_error() -> (StatusCode, Json<serde_json::Value>) {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(serde_json::json!({"error": "Database error"})),
+    )
 }
 
 // ============= Handlers =============
@@ -120,7 +127,7 @@ pub async fn create_folder(
     Json(payload): Json<CreateFolderRequest>,
 ) -> Result<(StatusCode, Json<FolderResponse>), (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -130,7 +137,9 @@ pub async fn create_folder(
 
     // Org folders can only be created by members with edit rights (not viewers).
     if let Some(org_id) = payload.org_id
-        && !crate::handlers::organizations::member_can_edit(&state.db, org_id, user_id).await
+        && !crate::handlers::organizations::member_can_edit(&state.db, org_id, user_id)
+            .await
+            .map_err(|_| db_error())?
     {
         return Err((
             StatusCode::FORBIDDEN,
@@ -190,6 +199,7 @@ pub async fn create_folder(
     responses(
         (status = 200, description = "List of folders", body = Vec<FolderResponse>),
         (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Not a member of this organization"),
         (status = 500, description = "The folders could not be read"),
     ),
     tag = "Folders",
@@ -201,7 +211,7 @@ pub async fn get_folders(
     Query(query): Query<FolderQuery>,
 ) -> Result<Json<Vec<FolderResponse>>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -219,8 +229,7 @@ pub async fn get_folders(
             .filter(org_members::Column::UserId.eq(user_id))
             .one(&state.db)
             .await
-            .ok()
-            .flatten()
+            .map_err(|_| db_error())?
             .is_some();
 
         if !is_member {
@@ -310,7 +319,7 @@ pub async fn get_folder(
     Path(folder_id): Path<i32>,
 ) -> Result<Json<FolderResponse>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -334,7 +343,10 @@ pub async fn get_folder(
             )
         })?;
 
-    if !can_view_folder(&state.db, &folder, user_id).await {
+    if !can_view_folder(&state.db, &folder, user_id)
+        .await
+        .map_err(|_| db_error())?
+    {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "Access denied"})),
@@ -346,7 +358,7 @@ pub async fn get_folder(
         .filter(links::Column::DeletedAt.is_null())
         .count(&state.db)
         .await
-        .unwrap_or(0) as i64;
+        .map_err(|_| db_error())? as i64;
 
     Ok(Json(FolderResponse {
         id: folder.id,
@@ -369,6 +381,7 @@ pub async fn get_folder(
     request_body = UpdateFolderRequest,
     responses(
         (status = 200, description = "Folder updated", body = FolderResponse),
+        (status = 400, description = "Invalid request"),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "Not found"),
@@ -383,7 +396,7 @@ pub async fn update_folder(
     Json(payload): Json<UpdateFolderRequest>,
 ) -> Result<Json<FolderResponse>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -407,7 +420,10 @@ pub async fn update_folder(
             )
         })?;
 
-    if !can_edit_folder(&state.db, &folder, user_id).await {
+    if !can_edit_folder(&state.db, &folder, user_id)
+        .await
+        .map_err(|_| db_error())?
+    {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "Insufficient permissions"})),
@@ -482,7 +498,7 @@ pub async fn delete_folder(
     Path(folder_id): Path<i32>,
 ) -> Result<StatusCode, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -506,7 +522,10 @@ pub async fn delete_folder(
             )
         })?;
 
-    if !can_edit_folder(&state.db, &folder, user_id).await {
+    if !can_edit_folder(&state.db, &folder, user_id)
+        .await
+        .map_err(|_| db_error())?
+    {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "Insufficient permissions"})),
@@ -554,7 +573,7 @@ pub async fn move_links_to_folder(
     Json(payload): Json<MoveLinkToFolderRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -588,7 +607,10 @@ pub async fn move_links_to_folder(
 
     // Moving links mutates both the folder and every selected link. Organization
     // folders therefore require current edit membership, not creator identity.
-    if !can_edit_folder(&state.db, &folder, user_id).await {
+    if !can_edit_folder(&state.db, &folder, user_id)
+        .await
+        .map_err(|_| db_error())?
+    {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "Access denied"})),
@@ -654,7 +676,7 @@ pub async fn get_folder_links(
     Query(page): Query<LinkPageQuery>,
 ) -> Result<LinkPage, (StatusCode, Json<serde_json::Value>)> {
     let user_id = get_user_id_from_header(&state.db, &headers)
-        .await
+        .await?
         .ok_or_else(|| {
             (
                 StatusCode::UNAUTHORIZED,
@@ -679,7 +701,10 @@ pub async fn get_folder_links(
             )
         })?;
 
-    if !can_view_folder(&state.db, &folder, user_id).await {
+    if !can_view_folder(&state.db, &folder, user_id)
+        .await
+        .map_err(|_| db_error())?
+    {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "Access denied"})),
@@ -702,7 +727,7 @@ pub async fn get_folder_links(
     let folder_links = folder_links
         .order_by_desc(links::Column::CreatedAt)
         .order_by_desc(links::Column::Id);
-    let links_list = page_links(folder_links, page.limit, page.offset)
+    let mut links_list = page_links(folder_links, page.limit, page.offset)
         .all(&state.db)
         .await
         .map_err(|_| {
@@ -712,6 +737,9 @@ pub async fn get_folder_links(
             )
         })?;
 
+    for link in &mut links_list {
+        state.click_buffer.include_pending(link);
+    }
     let page_ids: Vec<i32> = links_list.iter().map(|l| l.id).collect();
     let mut tags_by_link = get_tags_by_link_ids(&state.db, &page_ids)
         .await

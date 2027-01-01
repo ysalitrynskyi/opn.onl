@@ -120,7 +120,7 @@ describe('EditModal schedule, notes and click limit', () => {
         const limit = screen.getByLabelText('Click limit');
         expect(limit).toBeDisabled();
         expect(limit).toHaveValue(8);
-        expect(screen.getByText('Burn after reading stops the link after 8 clicks.')).toBeInTheDocument();
+        expect(screen.getByText('Burn after reading stops the link after 6 more clicks.')).toBeInTheDocument();
         expect(screen.getByRole('checkbox', { name: 'Remove limit' })).toBeDisabled();
 
         await user.click(screen.getByRole('button', { name: /save changes/i }));

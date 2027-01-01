@@ -4,6 +4,8 @@ import logger from '../utils/logger';
 interface Props {
   children: ReactNode;
   fallback?: ReactNode;
+  /** When this changes (the address, say), what failed before is tried again. */
+  resetKey?: string;
 }
 
 interface State {
@@ -26,6 +28,13 @@ class ErrorBoundary extends Component<Props, State> {
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     logger.error('Error caught by boundary:', error, errorInfo);
     this.setState({ errorInfo });
+  }
+
+  public componentDidUpdate(prevProps: Props, prevState: State) {
+    // Not when this very update failed: that error belongs to the new key.
+    if (prevState.hasError && this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null, errorInfo: null });
+    }
   }
 
   private handleReset = () => {

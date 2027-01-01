@@ -27,6 +27,22 @@ describe('API Configuration', () => {
     });
 });
 
+describe('an API address with a trailing slash', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.resetModules();
+    });
+
+    it.each(['https://api.example.com/', 'https://api.example.com//'])('is joined without a double slash: %s', async (address) => {
+        vi.stubEnv('VITE_API_URL', address);
+        vi.resetModules();
+        const api = await import('./api');
+
+        expect(api.API_BASE_URL).toBe('https://api.example.com');
+        expect(api.API_ENDPOINTS.login).toBe('https://api.example.com/auth/login');
+    });
+});
+
 describe('short link base', () => {
     afterEach(() => {
         vi.unstubAllEnvs();

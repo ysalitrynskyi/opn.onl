@@ -98,3 +98,41 @@ async fn another_link_keeps_its_own_budget() {
     let encoded = encode_first_char(&untouched);
     assert_eq!(guess(&server, &format!("/{encoded}/verify")).await, 401);
 }
+
+/// `GET /{code}` with `X-Link-Password` spends the same kind of budget. With
+/// proxy headers not trusted it took no address at all, so everybody shared
+/// one budget and one client's wrong guesses locked the others out.
+#[tokio::test]
+async fn header_passwords_are_budgeted_per_socket_peer() {
+    use axum::body::Body;
+    use axum::extract::ConnectInfo;
+    use axum::http::Request;
+    use std::net::SocketAddr;
+    use tower::ServiceExt;
+
+    let (server, db) = spawn_real_app().await;
+    let code = password_link(&server, &db).await;
+    let state = opn_onl_backend::AppState::for_tests(db).await;
+    let router = opn_onl_backend::build_router(state);
+    let visit = |peer: &str, password: &str| {
+        let mut request = Request::get(format!("/{code}"))
+            .header("X-Link-Password", password)
+            .body(Body::empty())
+            .unwrap();
+        let peer: SocketAddr = format!("{peer}:4000").parse().unwrap();
+        request.extensions_mut().insert(ConnectInfo(peer));
+        let router = router.clone();
+        async move { router.oneshot(request).await.unwrap().status().as_u16() }
+    };
+
+    for _ in 0..5 {
+        assert_eq!(visit("198.51.100.1", "wrong").await, 401);
+    }
+    let right = "correct-horse-battery-staple";
+    assert_eq!(visit("198.51.100.1", right).await, 429, "its own budget");
+    assert_eq!(
+        visit("198.51.100.2", right).await,
+        307,
+        "another client has not guessed yet"
+    );
+}

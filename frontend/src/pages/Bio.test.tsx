@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Bio from './Bio';
 
@@ -68,5 +69,32 @@ describe('Bio page theme', () => {
         renderBio('plain');
         expect(await screen.findByRole('heading', { name: 'Plain' })).toBeInTheDocument();
         expect(document.querySelector('[data-bio-theme="light"]')).toBeInTheDocument();
+    });
+});
+
+describe('Bio page that does not load', () => {
+    const ada = { username: 'ada', display_name: 'Ada', links: [] };
+
+    it.each([
+        ['an outage', () => Promise.resolve(json({ error: 'unavailable' }, 503))],
+        ['a rate limit', () => Promise.resolve(json({ error: 'Too many requests' }, 429))],
+        ['a dropped connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ])('says so on %s, and loads on a second try', async (_what, firstAnswer) => {
+        vi.mocked(fetch).mockImplementationOnce(firstAnswer).mockImplementation(async () => json(ada));
+        renderBio('ada');
+
+        expect(await screen.findByRole('heading', { name: 'This page could not be loaded' })).toBeInTheDocument();
+        expect(screen.queryByText(/profile not found/i)).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+        expect(await screen.findByRole('heading', { name: 'Ada' })).toBeInTheDocument();
+    });
+
+    it('says a profile the server does not know was not found', async () => {
+        vi.mocked(fetch).mockImplementation(async () => json({ error: 'Not found' }, 404));
+        renderBio('ada');
+
+        expect(await screen.findByRole('heading', { name: 'Profile not found' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     });
 });

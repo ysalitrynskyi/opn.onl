@@ -15,7 +15,8 @@ use chrono::Utc;
 use migration::{Migrator, MigratorTrait};
 use opn_onl_backend::entity::users;
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ConnectionTrait, Database, DatabaseConnection, EntityTrait,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, Database, DatabaseConnection,
+    EntityTrait, PaginatorTrait, QueryFilter,
 };
 
 struct ScratchDb {
@@ -26,7 +27,7 @@ struct ScratchDb {
 
 impl ScratchDb {
     async fn migrated() -> Self {
-        dotenvy::dotenv().ok();
+        crate::common::load_database_url();
         let admin_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
         let name = format!("opn_scratch_{}", uuid::Uuid::new_v4().simple());
         let admin = Database::connect(&admin_url).await.expect("connect");
@@ -130,4 +131,40 @@ async fn an_enabled_admin_means_nobody_is_promoted() {
     opn_onl_backend::ensure_admin_exists(db).await;
 
     assert!(!is_admin(db, other.id).await);
+}
+
+/// A count that failed says nothing about how many admins there are. Read as
+/// zero, it made the oldest ordinary account an administrator.
+#[tokio::test]
+async fn a_failed_admin_count_promotes_nobody() {
+    let scratch = ScratchDb::migrated().await;
+    let oldest = insert_user(&scratch.db, "ordinary", false, false).await;
+    insert_user(&scratch.db, "enabled-admin", true, false).await;
+
+    // `is_admin = true` appears in the admin count and in no other query of
+    // the check. New connections resolve `=` on booleans to one that fails.
+    scratch
+        .db
+        .execute_unprepared(&format!(
+            "CREATE FUNCTION public.broken_equal(boolean, boolean) RETURNS boolean \
+                 LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'statement timeout'; END $$; \
+             CREATE OPERATOR public.= \
+                 (LEFTARG = boolean, RIGHTARG = boolean, FUNCTION = public.broken_equal); \
+             ALTER DATABASE {} SET search_path = public, pg_catalog",
+            scratch.name
+        ))
+        .await
+        .expect("break the admin count");
+    let mut url = url::Url::parse(&scratch.admin_url).expect("DATABASE_URL");
+    url.set_path(&format!("/{}", scratch.name));
+    let db = Database::connect(url.as_str()).await.expect("connect");
+    let count = users::Entity::find()
+        .filter(users::Column::IsAdmin.eq(true))
+        .count(&db)
+        .await;
+    assert!(count.is_err(), "the count must fail for this test");
+
+    opn_onl_backend::ensure_admin_exists(&db).await;
+
+    assert!(!is_admin(&scratch.db, oldest.id).await);
 }

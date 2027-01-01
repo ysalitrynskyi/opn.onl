@@ -92,9 +92,30 @@ impl Drop for SerialGuard {
     }
 }
 
+/// Take `DATABASE_URL`, and nothing else, from a developer's `.env`.
+///
+/// The rest of that file may name real services. Loading all of it gave the
+/// backup tests, which clear these variables first, a real bucket back, and
+/// their cleanup deleted the backups in it.
+#[allow(dead_code)]
+pub fn load_database_url() {
+    if env::var_os("DATABASE_URL").is_some() {
+        return;
+    }
+    let Ok(entries) = dotenvy::dotenv_iter() else {
+        return;
+    };
+    for (key, value) in entries.flatten() {
+        if key == "DATABASE_URL" {
+            set_env(key, value);
+            return;
+        }
+    }
+}
+
 pub async fn setup_test_db() -> DatabaseConnection {
     baseline_env();
-    dotenvy::dotenv().ok();
+    load_database_url();
     let db_url = env::var("DATABASE_URL").expect("DATABASE_URL must be set for tests");
     let db = Database::connect(&db_url)
         .await

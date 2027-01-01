@@ -5,17 +5,17 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::Utc;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use sea_orm::{ActiveModelTrait, Set};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use validator::{Validate, ValidationError};
 
 use crate::AppState;
-use crate::entity::{abuse_reports, links};
+use crate::entity::abuse_reports;
 use crate::handlers::json_error;
-use crate::handlers::links::optional_user_id_from_header;
+use crate::handlers::links::{live_link_by_code, optional_user_id_from_header};
 use crate::utils::email_domain_policy::normalize_email;
-use crate::utils::validation::validation_error_message;
+use crate::utils::validation::{check_no_nul, validation_error_message};
 
 /// Longest short code a report will accept. Alias length is an unclamped
 /// env var, so this stays well above any code the redirect route can store.
@@ -109,14 +109,13 @@ pub async fn submit_report(
         return json_error(StatusCode::BAD_REQUEST, validation_error_message(&errors));
     }
 
+    if let Err(e) = check_no_nul("details", fields.details.as_deref().unwrap_or_default()) {
+        return json_error(StatusCode::BAD_REQUEST, e);
+    }
+
     // Unknown and soft-deleted codes are the same 404. A live but expired,
     // inactive or owner-disabled link can still be reported: it exists.
-    let link = match links::Entity::find()
-        .filter(links::Column::Code.eq(&fields.code))
-        .filter(links::Column::DeletedAt.is_null())
-        .one(&state.db)
-        .await
-    {
+    let link = match live_link_by_code(&state.db, &fields.code).await {
         Ok(Some(link)) => link,
         Ok(None) => return json_error(StatusCode::NOT_FOUND, "Link not found"),
         Err(error) => {

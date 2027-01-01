@@ -31,9 +31,9 @@ pub fn json_error(status: StatusCode, message: impl Into<String>) -> Response {
 
 /// Whether `user` may use a feature that otherwise requires a verified email.
 ///
-/// The stored `email_verified` flag is left as it is. Every guard (link
-/// create, API keys, passkey enrollment) must call this rather than read the
-/// column alone, so `REQUIRE_EMAIL_VERIFICATION=false` — the switch for an
+/// The stored `email_verified` flag is left as it is. Every guard (link create
+/// and clone, API keys, passkey enrollment, being added to an organization) must
+/// call this rather than read the column alone, so `REQUIRE_EMAIL_VERIFICATION=false` — the switch for an
 /// instance that has no SMTP — cannot be forgotten by the next check.
 pub fn verification_satisfied(state: &AppState, user: &users::Model) -> bool {
     user.email_verified || !state.require_email_verification

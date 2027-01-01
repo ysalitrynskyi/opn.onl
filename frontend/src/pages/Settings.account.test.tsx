@@ -90,6 +90,201 @@ function installApi(
 describe('Settings account correctness', () => {
     beforeEach(() => {
         localStorage.setItem('token', mockToken);
+        // jsdom has no passkeys; the browsers this page is for do.
+        Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: class {} });
+    });
+
+    const rateLimited = () => reply({
+        error: 'Too many requests',
+        message: 'Rate limit exceeded. Please try again in 42 seconds.',
+    }, 429);
+    /** What a proxy in front of a stopped server answers. */
+    const notJson = () => Promise.resolve({
+        ok: false,
+        status: 502,
+        json: () => Promise.reject(new SyntaxError("Unexpected token '<'")),
+        headers: { get: () => null },
+    });
+
+    describe('When a part of the page does not load', () => {
+        const failing = (path: string) => (call: Call) =>
+            call.url.endsWith(path) && call.method === 'GET' ? reply({ error: 'Database error' }, 500) : undefined;
+
+        it.each([
+            ['/auth/passkeys', 'security', 'your passkeys'],
+            ['/auth/api-keys', 'keys', 'your API keys'],
+            ['/auth/settings', 'account', "this site's options"],
+        ])('says that %s failed and loads it on a second try', async (path, part, name) => {
+            let broken = true;
+            installApi((call) => {
+                if (broken) return failing(path)(call);
+                if (call.url.endsWith('/auth/api-keys')) {
+                    return reply([{ id: 3, name: 'Old laptop', key_prefix: 'opn_a', last_used_at: null, created_at: '2024-01-01T00:00:00Z', scope: 'full', expires_at: null, expired: false }]);
+                }
+                return undefined;
+            });
+            const { user } = render(<Settings />, { route: `/settings?part=${part}` });
+
+            expect(await screen.findByRole('alert')).toHaveTextContent(`Could not load ${name}.`);
+            expect(screen.queryByText('No passkeys registered')).not.toBeInTheDocument();
+
+            broken = false;
+            await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+            await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+            if (part === 'security') expect(screen.getByText('MacBook Pro')).toBeInTheDocument();
+            if (part === 'keys') expect(screen.getByText('Old laptop')).toBeInTheDocument();
+            expect(screen.getByRole('link', { name: 'API keys' })).toBeInTheDocument();
+        });
+
+        it('takes the error of a failed second try back once a later one works', async () => {
+            let state: 'part' | 'down' | 'up' = 'part';
+            installApi((call) => {
+                if (state === 'part') return failing('/auth/passkeys')(call);
+                return state === 'down' ? Promise.reject(new TypeError('Failed to fetch')) : undefined;
+            });
+            const { user } = render(<Settings />, { route: '/settings?part=security' });
+            await screen.findByRole('button', { name: 'Try again' });
+
+            state = 'down';
+            await user.click(screen.getByRole('button', { name: 'Try again' }));
+            expect(await screen.findByText('Failed to load account settings. Please try again.')).toBeInTheDocument();
+
+            state = 'up';
+            await user.click(screen.getByRole('button', { name: 'Try again' }));
+            expect(await screen.findByText('MacBook Pro')).toBeInTheDocument();
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        });
+
+        it('says one thing at a time when the page cannot be read again after a change', async () => {
+            let changed = false;
+            installApi((call) => {
+                if (call.url.endsWith('/auth/passkey/delete')) {
+                    changed = true;
+                    return reply({});
+                }
+                return changed ? failing('/auth/me')(call) : undefined;
+            });
+            const { user } = render(<Settings />, { route: '/settings?part=security' });
+            await user.click(await screen.findByRole('button', { name: 'Delete passkey' }));
+
+            expect(await screen.findByRole('alert')).toHaveTextContent('Database error');
+            expect(screen.queryByText('Passkey deleted successfully')).not.toBeInTheDocument();
+        });
+
+        it('keeps a new key on the page while its list is loaded again', async () => {
+            let broken = true;
+            const row = { id: 3, name: 'Script', key_prefix: 'opn_new', last_used_at: null, created_at: '2024-01-01T00:00:00Z', scope: 'full', expires_at: null, expired: false };
+            installApi((call) => {
+                if (!call.url.endsWith('/auth/api-keys')) return undefined;
+                if (call.method === 'POST') return reply({ ...row, key: 'opn_new_secret' }, 201);
+                return broken ? reply({ error: 'Database error' }, 500) : reply([row]);
+            });
+            const { user } = render(<Settings />, { route: '/settings?part=keys' });
+            await user.click(await screen.findByRole('button', { name: 'Create key' }));
+            expect(await screen.findByText('opn_new_secret')).toBeInTheDocument();
+
+            broken = false;
+            await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+            expect(await screen.findByRole('button', { name: 'Revoke Script' })).toBeInTheDocument();
+            expect(screen.getByText('opn_new_secret')).toBeInTheDocument();
+        });
+    });
+
+    describe('What is said after an action', () => {
+        async function save(user: ReturnType<typeof render>['user'], website: string) {
+            await user.click(await screen.findByRole('button', { name: 'Edit profile' }));
+            fireEvent.change(screen.getByLabelText('Website'), { target: { value: website } });
+            await user.click(screen.getByRole('button', { name: 'Save profile' }));
+        }
+
+        it('is only the last result: an error takes the place of an old success', async () => {
+            installApi((call) => (call.url.includes('/auth/profile') ? reply(profile) : undefined));
+            const { user } = render(<Settings />);
+            await save(user, 'https://example.com');
+            expect(await screen.findByText('Profile updated successfully')).toBeInTheDocument();
+
+            await save(user, 'http://localhost');
+
+            expect(await screen.findByRole('alert')).toBeInTheDocument();
+            expect(screen.queryByText('Profile updated successfully')).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ['deleted', 'Delete passkey', '/auth/passkey/delete'],
+            ['renamed', 'Rename passkey', '/auth/passkey/rename'],
+        ])('clears the error of a failed try once a passkey is %s', async (_what, button, path) => {
+            let broken = true;
+            installApi((call) => (call.url.includes(path) ? (broken ? reply({ error: 'Not now' }, 500) : reply({})) : undefined));
+            const { user } = render(<Settings />, { route: '/settings?part=security' });
+            await user.click(await screen.findByRole('button', { name: button }));
+            if (button === 'Rename passkey') await user.click(screen.getByRole('button', { name: 'Confirm rename' }));
+            expect(await screen.findByRole('alert')).toHaveTextContent('Not now');
+
+            broken = false;
+            await user.click(screen.getByRole('button', { name: button === 'Rename passkey' ? 'Confirm rename' : button }));
+
+            await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+        });
+    });
+
+    describe('When the server refuses', () => {
+        type User = ReturnType<typeof render>['user'];
+        const actions: [string, string, string, string, (user: User) => Promise<void>][] = [
+            ['changing the password', 'security', '/auth/change-password', 'Failed to change password', async (user) => {
+                await user.click(await screen.findByRole('button', { name: 'Change password' }));
+                await user.type(screen.getByLabelText('Current password'), 'old password');
+                await user.type(screen.getByLabelText('New password'), 'new password');
+                await user.type(screen.getByLabelText('Confirm new password'), 'new password');
+                await user.click(screen.getByRole('button', { name: 'Update password' }));
+            }],
+            ['deleting a passkey', 'security', '/auth/passkey/delete', 'Failed to delete passkey', async (user) => {
+                await user.click(await screen.findByRole('button', { name: 'Delete passkey' }));
+            }],
+            ['renaming a passkey', 'security', '/auth/passkey/rename', 'Failed to rename passkey', async (user) => {
+                await user.click(await screen.findByRole('button', { name: 'Rename passkey' }));
+                await user.click(screen.getByRole('button', { name: 'Confirm rename' }));
+            }],
+            ['deleting the account', 'data', '/auth/delete-account', 'Failed to delete account', async (user) => {
+                await user.click(await screen.findByRole('button', { name: 'Delete account' }));
+                await user.type(screen.getByLabelText('Confirm password'), 'password');
+                await user.click(screen.getByRole('button', { name: 'Delete my account' }));
+            }],
+            ['saving the profile', 'account', '/auth/profile', 'Failed to update profile', async (user) => {
+                await user.click(await screen.findByRole('button', { name: 'Edit profile' }));
+                await user.click(screen.getByRole('button', { name: 'Save profile' }));
+            }],
+        ];
+
+        beforeEach(() => {
+            vi.mocked(window.confirm).mockReturnValue(true);
+        });
+
+        it.each(actions)('says how long to wait after %s too often', async (_what, part, path, _fallback, act) => {
+            installApi((call) => (call.url.includes(path) ? rateLimited() : undefined));
+            const { user } = render(<Settings />, { route: `/settings?part=${part}` });
+            await act(user);
+
+            expect(await screen.findByRole('alert')).toHaveTextContent('Please try again in 42 seconds.');
+        });
+
+        it.each(actions)('says %s failed when the answer is not JSON', async (_what, part, path, fallback, act) => {
+            installApi((call) => (call.url.includes(path) ? notJson() : undefined));
+            const { user } = render(<Settings />, { route: `/settings?part=${part}` });
+            await act(user);
+
+            expect(await screen.findByRole('alert')).toHaveTextContent(fallback);
+            expect(screen.queryByText(/unexpected token/i)).not.toBeInTheDocument();
+        });
+
+        it('gives the reason a passkey cannot be renamed', async () => {
+            installApi((call) => (call.url.includes('/auth/passkey/rename') ? reply({ error: 'Name is too long' }, 400) : undefined));
+            const { user } = render(<Settings />, { route: '/settings?part=security' });
+            await actions[2][4](user);
+
+            expect(await screen.findByRole('alert')).toHaveTextContent('Name is too long');
+        });
     });
 
     describe('Edit profile', () => {
@@ -258,6 +453,38 @@ describe('Settings account correctness', () => {
                 if (original) Object.defineProperty(navigator, 'credentials', original);
                 else Reflect.deleteProperty(navigator, 'credentials');
             }
+        });
+
+        it('says that this device already has one when the browser refuses a second', async () => {
+            const original = Object.getOwnPropertyDescriptor(navigator, 'credentials');
+            Object.defineProperty(navigator, 'credentials', {
+                configurable: true,
+                value: { create: vi.fn().mockRejectedValue(new DOMException('The authenticator was previously registered', 'InvalidStateError')) },
+            });
+            try {
+                installApi((call) => call.url.includes('/passkey/register/start')
+                    ? reply({ options: { publicKey: { challenge: 'AQID', user: { id: 'AQID' } } } })
+                    : undefined);
+                const { user } = render(<Settings />, { route: '/settings?part=security' });
+                await user.click(await screen.findByRole('button', { name: /add passkey/i }));
+
+                expect(await screen.findByRole('alert')).toHaveTextContent('This device already has a passkey for your account.');
+            } finally {
+                if (original) Object.defineProperty(navigator, 'credentials', original);
+                else Reflect.deleteProperty(navigator, 'credentials');
+            }
+        });
+
+        it('is not offered where the browser cannot make one, while the list stays usable', async () => {
+            Reflect.deleteProperty(window, 'PublicKeyCredential');
+            installApi();
+            render(<Settings />, { route: '/settings?part=security' });
+            const add = await screen.findByRole('button', { name: /add passkey/i });
+
+            expect(add).toBeDisabled();
+            expect(add).toHaveAccessibleDescription(/cannot create passkeys/i);
+            expect(screen.getByRole('button', { name: 'Rename passkey' })).toBeEnabled();
+            expect(screen.getByRole('button', { name: 'Delete passkey' })).toBeEnabled();
         });
 
         it('does not offer Add Passkey to an unverified account, and says why', async () => {
@@ -455,6 +682,10 @@ describe('Settings account correctness', () => {
                 screen.getByText(/permanently removed 14 days after you delete the account/),
             ).toBeInTheDocument();
             expect(screen.getByText(/only an administrator can restore it/)).toBeInTheDocument();
+            // A team with nobody else in it goes down with its owner.
+            expect(screen.getByText(/organization with other members .* keep working/)).toHaveTextContent(
+                'Links of an organization where you are the only member stop with your account.',
+            );
             // Not a number baked into the deletion copy, and not the old, false promise.
             // The API key form has its own "30 days" expiry choice, so look only here.
             const zone = screen.getByRole('heading', { name: 'Delete account' }).closest('section');
@@ -489,6 +720,7 @@ describe('Settings account correctness', () => {
             expect(confirm).toHaveBeenCalledTimes(1);
             const question = String(confirm.mock.calls[0][0]);
             expect(question).toContain('links stop working right away');
+            expect(question).toContain('organization where you are the only member');
             expect(question).toContain('permanently removed 14 days after you delete the account');
             expect(question).not.toContain('This cannot be undone');
             expect(calls.some((c) => c.url.includes('/auth/delete-account'))).toBe(false);
@@ -624,7 +856,7 @@ describe('Settings account correctness', () => {
             expect(items[1]).toHaveTextContent('World');
             expect(items).toHaveLength(2);
             expect(screen.queryByText('Hidden')).not.toBeInTheDocument();
-            expect(screen.getByText(/1 organization link stays at the end of the page/)).toBeInTheDocument();
+            expect(screen.getByText(/1 organization link is on your page too and is not part of this order/)).toBeInTheDocument();
             expect(calls.some((call) => call.method === 'GET' && call.url.includes('bio_visible=true'))).toBe(true);
             expect(screen.getByRole('button', { name: 'Move Hello up' })).toBeDisabled();
             expect(screen.getByRole('button', { name: 'Move World down' })).toBeDisabled();
@@ -933,7 +1165,7 @@ describe('Settings account correctness', () => {
             expect(items).toHaveLength(2);
             expect(items[0]).toHaveTextContent('Newer personal');
             expect(items[1]).toHaveTextContent('Older personal');
-            expect(screen.getByText(/1000 organization links stay at the end of the page/)).toBeInTheDocument();
+            expect(screen.getByText(/1000 organization links are on your page too and are not part of this order/)).toBeInTheDocument();
             expect(calls.filter((call) => call.url.includes('/links?')).map((call) => new URL(call.url).searchParams.get('offset'))).toEqual(['0', '1000']);
 
             await view.user.click(screen.getByRole('button', { name: 'Move Newer personal down' }));

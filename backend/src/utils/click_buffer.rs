@@ -237,6 +237,15 @@ impl ClickBuffer {
             .unwrap_or(0)
     }
 
+    /// Add the clicks still waiting here to a link just read from the
+    /// database, for an answer that shows its count: a live event already
+    /// counted them. Call it after the read, never before: a flush in between
+    /// then leaves them out for a moment, where the other order would count
+    /// them twice.
+    pub fn include_pending(&self, link: &mut links::Model) {
+        link.click_count += self.pending_count(link.id);
+    }
+
     /// Remove and return the unflushed aggregate count for one link so a
     /// later max_clicks write can fold those clicks into `links.click_count`
     /// instead of letting a cap-blind flush overshoot the new cap.

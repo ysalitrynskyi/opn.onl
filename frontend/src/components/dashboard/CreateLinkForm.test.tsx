@@ -655,4 +655,44 @@ describe('CreateLinkForm', () => {
             expect(bodies).toContain(JSON.stringify({ url: 'https://example.org/page' }));
         });
     });
+
+    it('leaves an address typed while the last one is being shortened', async () => {
+        let answer: (value: Response) => void = () => {};
+        vi.mocked(fetch).mockImplementation((_input, init) => (
+            init?.method === 'POST'
+                ? new Promise<Response>(resolve => { answer = resolve; })
+                : Promise.resolve(jsonResponse({}))
+        ));
+        const { user, onCreated } = renderForm();
+        typeAddress();
+        await openAdvanced();
+        fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: 'for the first' } });
+        await user.click(screen.getByRole('button', { name: 'Shorten' }));
+
+        fireEvent.change(screen.getByLabelText('Destination URL'), { target: { value: 'https://example.com/next' } });
+        await act(async () => answer(jsonResponse({ code: 'abc' }, 201)));
+
+        expect(onCreated).toHaveBeenCalledOnce();
+        expect(screen.getByLabelText('Destination URL')).toHaveValue('https://example.com/next');
+        // What was filled in for the first link does not pass to the second.
+        expect(screen.getByLabelText(/^password/i)).toHaveValue('');
+    });
+
+    it('does not send a folder or tag that was deleted after it was picked', async () => {
+        const folder = { id: 4, name: 'Campaigns', color: null, link_count: 0 };
+        const tag = { id: 9, name: 'launch', color: null, link_count: 0 };
+        const { user, rerender, onCreated, onError } = renderForm(settings, { folders: [folder], tags: [tag] });
+        typeAddress();
+        await openAdvanced();
+        await user.selectOptions(screen.getByLabelText('Folder'), '4');
+        await user.click(screen.getByRole('checkbox', { name: 'launch' }));
+
+        rerender(
+            <CreateLinkForm appSettings={settings} initialUrl="" onCreated={onCreated} onError={onError} folders={[]} tags={[]} />,
+        );
+        await user.click(screen.getByRole('button', { name: 'Shorten' }));
+
+        await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+        expect(JSON.parse(String(createPosts()[0][1]?.body))).toEqual({ original_url: 'https://example.com/long' });
+    });
 });

@@ -29,7 +29,7 @@ struct ScratchDb {
 
 impl ScratchDb {
     async fn migrated() -> Self {
-        dotenvy::dotenv().ok();
+        crate::common::load_database_url();
         let admin_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
         let name = format!("opn_scratch_{}", uuid::Uuid::new_v4().simple());
         let admin = Database::connect(&admin_url).await.expect("connect");

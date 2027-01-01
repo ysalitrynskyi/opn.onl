@@ -238,8 +238,9 @@ pub async fn get_link_stats(
     Query(query): Query<AnalyticsQuery>,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({"error": "Unauthorized"})),
@@ -709,8 +710,9 @@ pub async fn get_dashboard_stats(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({"error": "Unauthorized"})),
@@ -866,8 +868,9 @@ pub async fn get_realtime_clicks(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({"error": "Unauthorized"})),
@@ -876,10 +879,11 @@ pub async fn get_realtime_clicks(
         }
     };
 
-    let link = match live_link_for(&state.db, id, user_id, LinkAction::Read).await {
+    let mut link = match live_link_for(&state.db, id, user_id, LinkAction::Read).await {
         Ok(link) => link,
         Err(denied) => return denied.into_response(),
     };
+    state.click_buffer.include_pending(&mut link);
 
     (
         StatusCode::OK,

@@ -1,5 +1,5 @@
 use axum::{
-    Json,
+    Extension, Json,
     body::Body,
     extract::{Path, Query, State},
     http::{HeaderMap, Method, Request, StatusCode},
@@ -30,14 +30,22 @@ use crate::utils::env::env_flag;
 use crate::utils::geoip::{GeoLocation, UserAgentInfo, lookup_ip, parse_user_agent};
 use crate::utils::jwt::{PASSWORD_TOO_LONG, decode_jwt, password_exceeds_bcrypt_limit};
 use crate::utils::link_owner::link_owner_is_active;
-use crate::utils::rate_limiter::too_many_requests;
+use crate::utils::rate_limiter::{ClientKey, too_many_requests};
 use crate::utils::retired_codes;
 use crate::utils::time::utc_rfc3339;
-use crate::utils::validation::{MAX_IDS_PER_REQUEST, ilike_pattern};
+use crate::utils::url_policy::with_full_scheme;
+use crate::utils::validation::{MAX_IDS_PER_REQUEST, check_no_nul, ilike_pattern};
 
 enum BlocklistHit {
     None,
     Blocked(String),
+}
+
+const BLOCKLIST_UNREADABLE: &str = "Unable to verify link safety";
+
+fn blocklist_unreadable(error: DbErr) -> String {
+    tracing::error!("Failed to read the blocklist: {error}");
+    BLOCKLIST_UNREADABLE.to_string()
 }
 
 /// Whether `url` is on the exact-URL or domain blocklist.
@@ -70,7 +78,7 @@ async fn blocklist_hit<C: ConnectionTrait>(db: &C, url: &str) -> Result<Blocklis
         .filter(blocked_links::Column::Url.is_in(url_candidates))
         .one(db)
         .await
-        .map_err(|_| "Unable to verify link safety".to_string())?;
+        .map_err(blocklist_unreadable)?;
     if let Some(blocked) = blocked_url {
         return Ok(BlocklistHit::Blocked(format!(
             "This URL is blocked: {}",
@@ -101,7 +109,7 @@ async fn blocklist_hit<C: ConnectionTrait>(db: &C, url: &str) -> Result<Blocklis
             .filter(blocked_domains::Column::Domain.is_in(candidates))
             .one(db)
             .await
-            .map_err(|_| "Unable to verify link safety".to_string())?;
+            .map_err(blocklist_unreadable)?;
         if let Some(bd) = hit {
             return Ok(BlocklistHit::Blocked(format!(
                 "This domain is blocked: {}",
@@ -132,8 +140,20 @@ pub(crate) async fn destination_is_blocklisted<C: ConnectionTrait>(
     match blocklist_hit(db, url).await {
         Ok(BlocklistHit::None) => Ok(false),
         Ok(BlocklistHit::Blocked(_)) => Ok(true),
-        Err(message) if message == "Unable to verify link safety" => Err(DbErr::Custom(message)),
+        Err(message) if message == BLOCKLIST_UNREADABLE => Err(DbErr::Custom(message)),
         Err(_) => Ok(false),
+    }
+}
+
+/// `check_blocked` for a caller that answers a block and a failed read
+/// differently: `Ok(true)` when the destination must not be served (blocked,
+/// or not a valid URL), `Err` when the blocklist could not be read. Nothing
+/// may be served on `Err` either.
+async fn destination_is_refused<C: ConnectionTrait>(db: &C, url: &str) -> Result<bool, DbErr> {
+    match check_blocked(db, url).await {
+        Ok(()) => Ok(false),
+        Err(message) if message == BLOCKLIST_UNREADABLE => Err(DbErr::Custom(message)),
+        Err(_) => Ok(true),
     }
 }
 
@@ -191,6 +211,23 @@ fn link_state_unavailable() -> (StatusCode, &'static str) {
         StatusCode::SERVICE_UNAVAILABLE,
         "Unable to verify link state",
     )
+}
+
+/// The live link under a code a visitor typed. The database refuses a NUL in a
+/// text value, and no stored code can hold one, so such a code is a missing
+/// link, not a failed lookup.
+pub(crate) async fn live_link_by_code<C: ConnectionTrait>(
+    db: &C,
+    code: &str,
+) -> Result<Option<links::Model>, DbErr> {
+    if code.contains('\0') {
+        return Ok(None);
+    }
+    links::Entity::find()
+        .filter(links::Column::Code.eq(code))
+        .filter(links::Column::DeletedAt.is_null())
+        .one(db)
+        .await
 }
 
 /// Validate organization membership plus exact folder/tag ownership scope.
@@ -330,6 +367,8 @@ const MAX_TITLE_CHARS: usize = 500;
 const MAX_NOTES_CHARS: usize = 5000;
 
 fn check_link_text(title: Option<&str>, notes: Option<&str>) -> Result<(), String> {
+    check_no_nul("Title", title.unwrap_or_default())?;
+    check_no_nul("Notes", notes.unwrap_or_default())?;
     if title.is_some_and(|t| t.chars().count() > MAX_TITLE_CHARS) {
         return Err(format!(
             "Title must be at most {MAX_TITLE_CHARS} characters"
@@ -343,7 +382,8 @@ fn check_link_text(title: Option<&str>, notes: Option<&str>) -> Result<(), Strin
     Ok(())
 }
 
-/// Validate URL is http/https only and sanitize if enabled
+/// Validate URL is http/https only and sanitize if enabled. Returns the address
+/// to store: as typed, or completed when `//` was missing after the scheme.
 fn validate_url(url: &str) -> Result<String, String> {
     // Raw CR/LF (and other controls) survive `Url::parse` and then break the
     // redirect response, so one visit can be retried into several clicks.
@@ -430,7 +470,7 @@ fn validate_url(url: &str) -> Result<String, String> {
     // ENABLE_URL_SANITIZATION so they can't be disabled as a side effect.
     check_url_content_policy(url)?;
 
-    Ok(url.to_string())
+    Ok(with_full_scheme(url))
 }
 
 // ============= SSRF guard =============
@@ -580,6 +620,10 @@ async fn host_resolves_private(host: &str, port: u16) -> Option<bool> {
     }
     Some(addrs.iter().any(|sa| is_disallowed_ip(&sa.ip())))
 }
+
+/// Sent with every fetch of a user-supplied URL. Some servers refuse a request
+/// that names no client.
+const FETCH_USER_AGENT: &str = "Mozilla/5.0 (compatible; OPN.ONL LinkPreview/1.0)";
 
 /// Build a reqwest client that connects **only** to the validated addresses for
 /// this hop. `resolve_to_addrs` overrides DNS for the target host, so reqwest
@@ -1466,11 +1510,37 @@ impl Authentication {
     }
 }
 
-/// Authenticate a bearer credential and preserve its type. JWTs are checked
-/// against the user's current `token_version`; API keys are resolved separately.
-/// Security-sensitive credential-management endpoints must explicitly require
-/// [`Authentication::Jwt`] rather than flattening both credential types to a
-/// user id.
+/// The database did not answer, so nobody knows whether the credential is good.
+///
+/// Never a 401: a client takes that as the end of its session (the website
+/// deletes the token and goes to the sign-in page), and a short database
+/// failure would sign everybody out. The error itself is logged where it is
+/// caught.
+#[derive(Clone, Copy, Debug)]
+pub struct CredentialCheckFailed;
+
+impl CredentialCheckFailed {
+    pub(crate) fn log(error: DbErr) -> Self {
+        tracing::error!("Failed to check a credential: {error}");
+        Self
+    }
+}
+
+impl From<CredentialCheckFailed> for (StatusCode, Json<serde_json::Value>) {
+    fn from(_: CredentialCheckFailed) -> Self {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({ "error": "Unable to verify credentials" })),
+        )
+    }
+}
+
+impl IntoResponse for CredentialCheckFailed {
+    fn into_response(self) -> Response {
+        <(StatusCode, Json<serde_json::Value>)>::from(self).into_response()
+    }
+}
+
 fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get("Authorization")?
@@ -1479,53 +1549,81 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
         .strip_prefix("Bearer ")
 }
 
+/// Authenticate a bearer credential and preserve its type. JWTs are checked
+/// against the user's current `token_version`; API keys are resolved separately.
+/// Security-sensitive credential-management endpoints must explicitly require
+/// [`Authentication::Jwt`] rather than flattening both credential types to a
+/// user id.
+///
+/// `Ok(None)` is a credential that is missing or no good (401). `Err` is a
+/// lookup that failed (503); nobody is signed in by it either.
 pub async fn authenticate_from_header(
     db: &sea_orm::DatabaseConnection,
     headers: &HeaderMap,
-) -> Option<Authentication> {
-    let token = bearer_token(headers)?;
+) -> Result<Option<Authentication>, CredentialCheckFailed> {
+    let Some(token) = bearer_token(headers) else {
+        return Ok(None);
+    };
 
     // API key path: tokens prefixed `opn_` are personal access tokens (used by the
     // MCP server / external API clients), looked up by their sha256 hash.
     if token.starts_with("opn_") {
-        return resolve_api_key(db, token)
+        return Ok(resolve_api_key(db, token)
             .await
-            .map(|(user_id, scope)| Authentication::ApiKey { user_id, scope });
+            .map_err(CredentialCheckFailed::log)?
+            .map(|(user_id, scope)| Authentication::ApiKey { user_id, scope }));
     }
 
-    let claims = decode_jwt(token).ok()?;
+    Ok(authenticate_jwt(db, token)
+        .await
+        .map_err(CredentialCheckFailed::log)?
+        .map(Authentication::Jwt))
+}
+
+/// The session a JWT stands for: well signed, of a live account, and not
+/// revoked since (`token_version`).
+pub(crate) async fn authenticate_jwt(
+    db: &sea_orm::DatabaseConnection,
+    token: &str,
+) -> Result<Option<JwtAuthentication>, DbErr> {
+    let Ok(claims) = decode_jwt(token) else {
+        return Ok(None);
+    };
     let user = users::Entity::find_by_id(claims.user_id)
         .filter(users::Column::DeletedAt.is_null())
         .filter(users::Column::DisabledAt.is_null())
         .one(db)
-        .await
-        .ok()??;
-    if user.token_version == claims.token_version {
-        Some(Authentication::Jwt(JwtAuthentication {
+        .await?;
+    Ok(user
+        .filter(|user| user.token_version == claims.token_version)
+        .map(|user| JwtAuthentication {
             user_id: user.id,
             token_version: claims.token_version,
         }))
-    } else {
-        None
-    }
 }
 
 /// Authenticate either a JWT or API key for ordinary API operations.
 pub async fn get_user_id_from_header(
     db: &sea_orm::DatabaseConnection,
     headers: &HeaderMap,
-) -> Option<i32> {
-    authenticate_from_header(db, headers)
-        .await
-        .map(Authentication::user_id)
+) -> Result<Option<i32>, CredentialCheckFailed> {
+    Ok(authenticate_from_header(db, headers)
+        .await?
+        .map(Authentication::user_id))
 }
 
 /// A request sent an `Authorization` header that did not authenticate.
-pub struct RejectedCredential;
+pub enum RejectedCredential {
+    Invalid,
+    CheckFailed(CredentialCheckFailed),
+}
 
 impl IntoResponse for RejectedCredential {
     fn into_response(self) -> axum::response::Response {
-        json_error(StatusCode::UNAUTHORIZED, "Invalid or expired credentials")
+        match self {
+            Self::Invalid => json_error(StatusCode::UNAUTHORIZED, "Invalid or expired credentials"),
+            Self::CheckFailed(failed) => failed.into_response(),
+        }
     }
 }
 
@@ -1542,10 +1640,11 @@ pub async fn optional_user_id_from_header(
     if !headers.contains_key(axum::http::header::AUTHORIZATION) {
         return Ok(None);
     }
-    get_user_id_from_header(db, headers)
-        .await
-        .map(Some)
-        .ok_or(RejectedCredential)
+    match get_user_id_from_header(db, headers).await {
+        Ok(Some(user_id)) => Ok(Some(user_id)),
+        Ok(None) => Err(RejectedCredential::Invalid),
+        Err(failed) => Err(RejectedCredential::CheckFailed(failed)),
+    }
 }
 
 /// Require a revocable JWT. API keys are intentionally rejected even when they
@@ -1553,11 +1652,11 @@ pub async fn optional_user_id_from_header(
 pub async fn get_jwt_auth_from_header(
     db: &sea_orm::DatabaseConnection,
     headers: &HeaderMap,
-) -> Option<JwtAuthentication> {
-    match authenticate_from_header(db, headers).await? {
-        Authentication::Jwt(auth) => Some(auth),
-        Authentication::ApiKey { .. } => None,
-    }
+) -> Result<Option<JwtAuthentication>, CredentialCheckFailed> {
+    Ok(match authenticate_from_header(db, headers).await? {
+        Some(Authentication::Jwt(auth)) => Some(auth),
+        Some(Authentication::ApiKey { .. }) | None => None,
+    })
 }
 
 /// Invalidate cached redirect entries for these codes. No-op when Redis is not
@@ -1694,31 +1793,38 @@ async fn live_owner_id(
 }
 
 /// An `opn_` key that would authenticate right now. Does not stamp
-/// `last_used_at`. Expired keys return `None` before that stamp, same as an
-/// unknown or revoked key. A database error is also `None`: this is the
-/// handler path, and a handler that cannot look the key up must not sign
-/// the caller in. The write gate must not use this — it has to tell an
-/// error apart from "no such key".
-async fn live_api_key(db: &sea_orm::DatabaseConnection, key: &str) -> Option<LiveApiKey> {
-    let stored = stored_api_key(db, key).await.ok()??;
-    let user_id = live_owner_id(db, stored.user_id).await.ok()??;
-    Some(LiveApiKey {
+/// `last_used_at`. Expired keys return `Ok(None)` before that stamp, same as
+/// an unknown or revoked key. A database error stays an error: the caller is
+/// not signed in, and is told to retry rather than that the key is no good.
+async fn live_api_key(
+    db: &sea_orm::DatabaseConnection,
+    key: &str,
+) -> Result<Option<LiveApiKey>, DbErr> {
+    let Some(stored) = stored_api_key(db, key).await? else {
+        return Ok(None);
+    };
+    let Some(user_id) = live_owner_id(db, stored.user_id).await? else {
+        return Ok(None);
+    };
+    Ok(Some(LiveApiKey {
         id: stored.id,
         user_id,
         scope: stored.scope,
         last_used_at: stored.last_used_at,
-    })
+    }))
 }
 
 /// Resolve an `opn_` API key to its (non-deleted) owner; best-effort stamps
 /// `last_used_at` (at most once per [`API_KEY_LAST_USED_REFRESH_MINUTES`]).
-/// Returns None for unknown, revoked, expired keys or deleted owners.
+/// Returns `Ok(None)` for unknown, revoked, expired keys or deleted owners.
 async fn resolve_api_key(
     db: &sea_orm::DatabaseConnection,
     key: &str,
-) -> Option<(i32, ApiKeyScope)> {
+) -> Result<Option<(i32, ApiKeyScope)>, DbErr> {
     use crate::entity::api_keys;
-    let live = live_api_key(db, key).await?;
+    let Some(live) = live_api_key(db, key).await? else {
+        return Ok(None);
+    };
     let now = chrono::Utc::now().naive_utc();
     let refresh_after = chrono::Duration::minutes(API_KEY_LAST_USED_REFRESH_MINUTES);
     if live
@@ -1732,7 +1838,7 @@ async fn resolve_api_key(
         };
         let _ = am.update(db).await;
     }
-    Some((live.user_id, live.scope))
+    Ok(Some((live.user_id, live.scope)))
 }
 
 /// Why a test forces the write-gate lookup to fail.
@@ -1945,9 +2051,10 @@ fn frontend_interstitial_redirect(code: &str, unlock: Option<&str>) -> axum::res
 }
 
 /// Redirect to a destination without leaking a short-lived unlock query in the
-/// next request's Referer header.
+/// next request's Referer header. Links stored before `validate_url` completed
+/// an address like `https:/host` are completed here.
 fn destination_redirect(url: &str) -> axum::response::Response {
-    let mut response = Redirect::temporary(url).into_response();
+    let mut response = Redirect::temporary(&with_full_scheme(url)).into_response();
     response.headers_mut().insert(
         axum::http::header::REFERRER_POLICY,
         axum::http::HeaderValue::from_static("no-referrer"),
@@ -1960,17 +2067,16 @@ fn destination_redirect(url: &str) -> axum::response::Response {
 async fn active_routing_rules(
     db: &DatabaseConnection,
     link_id: i32,
-) -> Vec<crate::entity::routing_rules::Model> {
+) -> Result<Vec<crate::entity::routing_rules::Model>, DbErr> {
     let routing_enabled = env_flag("ENABLE_CONDITIONAL_ROUTING", true);
     if !routing_enabled {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     crate::entity::routing_rules::Entity::find()
         .filter(crate::entity::routing_rules::Column::LinkId.eq(link_id))
         .order_by_asc(crate::entity::routing_rules::Column::Priority)
         .all(db)
         .await
-        .unwrap_or_default()
 }
 
 /// What routing rules match on: device/OS from the User-Agent, country from the
@@ -2159,11 +2265,10 @@ pub async fn create_link(
 
     // Check email verification for authenticated users
     if let Some(uid) = user_id {
-        let user = users::Entity::find_by_id(uid)
-            .one(&state.db)
-            .await
-            .ok()
-            .flatten();
+        let user = match users::Entity::find_by_id(uid).one(&state.db).await {
+            Ok(user) => user,
+            Err(error) => return CredentialCheckFailed::log(error).into_response(),
+        };
 
         if let Some(u) = user
             && !verification_satisfied(&state, &u)
@@ -2185,7 +2290,10 @@ pub async fn create_link(
     if let Some(uid) = user_id
         && let Some(cap) = get_max_links_per_user()
     {
-        let existing = count_own_live_links(&state.db, uid).await;
+        let existing = match count_own_live_links(&state.db, uid).await {
+            Ok(existing) => existing,
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
+        };
         if existing >= cap {
             return (
                 StatusCode::FORBIDDEN,
@@ -2262,12 +2370,10 @@ pub async fn create_link(
         }
 
         // Check if alias exists (active links)
-        let exists_active = links::Entity::find()
-            .filter(links::Column::Code.eq(&alias))
-            .filter(links::Column::DeletedAt.is_null())
-            .one(&state.db)
-            .await
-            .unwrap_or(None);
+        let exists_active = match live_link_by_code(&state.db, &alias).await {
+            Ok(link) => link,
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
+        };
 
         if exists_active.is_some() {
             return (
@@ -2284,12 +2390,15 @@ pub async fn create_link(
         // fail. Reject explicitly with a clear message rather than 500 later.
         // A code whose link row was purged is reserved the same way, but only
         // the retired_codes table remembers it.
-        let exists_deleted = links::Entity::find()
+        let exists_deleted = match links::Entity::find()
             .filter(links::Column::Code.eq(&alias))
             .filter(links::Column::DeletedAt.is_not_null())
             .one(&state.db)
             .await
-            .unwrap_or(None);
+        {
+            Ok(link) => link,
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
+        };
         let retired = match retired_codes::is_retired(&state.db, &alias).await {
             Ok(retired) => retired,
             Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
@@ -2369,14 +2478,19 @@ pub async fn create_link(
     let safe_link_interstitial =
         interstitial_enabled && payload.safe_link_interstitial.unwrap_or(false);
 
+    // An empty text is no text, as in update_link: a blank title would win over
+    // the code wherever a link is shown by name.
+    let title = payload.title.filter(|t| !t.is_empty());
+    let notes = payload.notes.filter(|n| !n.is_empty());
+
     let link = links::ActiveModel {
         original_url: Set(validated_url.clone()),
         code: Set(code.clone()),
         user_id: Set(user_id),
         expires_at: Set(payload.expires_at.map(|d| d.naive_utc())),
         password_hash: Set(password_hash.clone()),
-        title: Set(payload.title.clone()),
-        notes: Set(payload.notes.clone()),
+        title: Set(title.clone()),
+        notes: Set(notes.clone()),
         folder_id: Set(payload.folder_id),
         org_id: Set(payload.org_id),
         starts_at: Set(payload.starts_at.map(|d| d.naive_utc())),
@@ -2517,13 +2631,13 @@ pub async fn create_link(
             code: code.clone(),
             short_url: format!("{}/{}", base_url, code),
             api_url: format!("{}/{}", api_url, code),
-            original_url: payload.original_url,
-            title: payload.title,
+            original_url: validated_url,
+            title,
             click_count: 0,
             created_at: utc_rfc3339(chrono::Utc::now().naive_utc()),
             expires_at: payload.expires_at.map(|d| utc_rfc3339(d.naive_utc())),
             has_password: password_hash.is_some(),
-            notes: payload.notes,
+            notes,
             folder_id: payload.folder_id,
             org_id: payload.org_id,
             starts_at: payload.starts_at.map(|d| utc_rfc3339(d.naive_utc())),
@@ -2600,6 +2714,7 @@ pub struct PreviewQuery {
     responses(
         (status = 200, description = "Link preview", body = LinkPreviewResponse),
         (status = 404, description = "Link not found"),
+        (status = 503, description = "The link could not be looked up or its state could not be verified (database unavailable). Never reported as a missing or blocked link"),
     ),
     tag = "Links"
 )]
@@ -2612,28 +2727,31 @@ pub async fn preview_link(
     // Remove trailing + if present (for URL compatibility)
     let clean_code = code.trim_end_matches('+');
 
-    let link = links::Entity::find()
-        .filter(links::Column::Code.eq(clean_code))
-        .filter(links::Column::DeletedAt.is_null())
-        .one(&state.db)
-        .await
-        .unwrap_or(None);
+    let preview_unavailable = |error: DbErr| {
+        tracing::error!("Failed to load the preview of {clean_code}: {error}");
+        let (status, message) = link_state_unavailable();
+        json_error(status, message)
+    };
+
+    let link = match live_link_by_code(&state.db, clean_code).await {
+        Ok(link) => link,
+        Err(error) => return preview_unavailable(error),
+    };
 
     // The preview shows the destination, so a disabled or deleted owner's link
     // is as good as gone here too.
     let link = match link {
-        Some(link)
-            if !link_owner_is_active(&state.db, &link)
-                .await
-                .unwrap_or(false) =>
-        {
-            None
-        }
-        link => link,
+        Some(link) => match link_owner_is_active(&state.db, &link).await {
+            Ok(true) => Some(link),
+            Ok(false) => None,
+            Err(error) => return preview_unavailable(error),
+        },
+        None => None,
     };
 
     match link {
-        Some(link) => {
+        Some(mut link) => {
+            state.click_buffer.include_pending(&mut link);
             let is_expired = if let Some(exp) = link.expires_at {
                 exp < Utc::now().naive_utc()
             } else {
@@ -2663,7 +2781,10 @@ pub async fn preview_link(
             // password-protected target so the interstitial can describe it.
             // Burn links stay secret until the authoritative redirect consumes
             // their one-time click.
-            let mut blocked = check_blocked(&state.db, &link.original_url).await.is_err();
+            let mut blocked = match destination_is_refused(&state.db, &link.original_url).await {
+                Ok(blocked) => blocked,
+                Err(error) => return preview_unavailable(error),
+            };
             let mut destination = None;
             if link.is_active()
                 && !blocked
@@ -2673,7 +2794,10 @@ pub async fn preview_link(
                 // Describe where this visitor would actually be sent: the
                 // routing rule that wins for them, not just the fallback URL. A
                 // weighted A/B split has no single answer, so it is withheld.
-                let rules = active_routing_rules(&state.db, link.id).await;
+                let rules = match active_routing_rules(&state.db, link.id).await {
+                    Ok(rules) => rules,
+                    Err(error) => return preview_unavailable(error),
+                };
                 let candidates = if rules.is_empty() {
                     vec![link.original_url.clone()]
                 } else {
@@ -2688,7 +2812,10 @@ pub async fn preview_link(
                 };
                 if let [only] = candidates.as_slice() {
                     if *only != link.original_url {
-                        blocked = check_blocked(&state.db, only).await.is_err();
+                        blocked = match destination_is_refused(&state.db, only).await {
+                            Ok(blocked) => blocked,
+                            Err(error) => return preview_unavailable(error),
+                        };
                     }
                     if !blocked {
                         destination = Some(only.clone());
@@ -2699,7 +2826,7 @@ pub async fn preview_link(
             // Reputation: the internal blocklist is the source of truth we have
             // today. Blocked → malicious; plain HTTP can't be vouched for → unknown;
             // otherwise we have nothing bad on record → safe. A destination that
-            // is withheld is never vouched for. (Fails open.)
+            // is withheld is never vouched for.
             let verdict = if blocked {
                 "malicious"
             } else if destination
@@ -2905,23 +3032,32 @@ fn unfurler_page() -> axum::response::Response {
     path = "/report",
     params(RedirectQuery),
     responses(
-        (status = 200, description = "A HEAD on a one-time or click-capped link, or a GET from a known link-preview bot: no destination, nothing consumed"),
-        (status = 307, description = "Redirect to original URL"),
-        (status = 401, description = "Password required"),
+        (status = 410, description = "Checked first. The link is not live, its owner is disabled, its destination is blocked, or a one-time or click-capped link is already used up"),
+        (status = 307, description = "Temporary redirect. No X-Link-Password and no valid unlock on a password-protected link goes to the password page at {FRONTEND_URL}/password/report. A link behind the safe-link interstitial goes to {FRONTEND_URL}/r/report until confirm=1, including a HEAD. Past those two gates this is the destination, except for the 200 below"),
+        (status = 401, description = "Only a wrong X-Link-Password. The body is plain text: Invalid password. A missing header is a 307 to the password page, not a 401"),
+        (status = 200, description = "A HEAD, or a GET from a known link-preview bot, on a one-time or click-capped link that is neither password-protected nor behind the interstitial: no destination, and nothing is used up"),
         (status = 404, description = "Link not found"),
-        (status = 410, description = "Link expired or inactive"),
+        (status = 503, description = "The link could not be looked up or its state could not be verified (database unavailable). Never reported as a missing link"),
     ),
     tag = "Links"
 )]
 pub async fn redirect_report_code(
     state: State<AppState>,
     query: Query<RedirectQuery>,
+    client: Extension<ClientKey>,
     method: Method,
     headers: HeaderMap,
 ) -> Response {
-    redirect_link(state, Path("report".to_string()), query, method, headers)
-        .await
-        .into_response()
+    redirect_link(
+        state,
+        Path("report".to_string()),
+        query,
+        client,
+        method,
+        headers,
+    )
+    .await
+    .into_response()
 }
 
 #[utoipa::path(
@@ -2945,6 +3081,7 @@ pub async fn redirect_link(
     State(state): State<AppState>,
     Path(code): Path<String>,
     Query(query): Query<RedirectQuery>,
+    Extension(client): Extension<ClientKey>,
     method: Method,
     headers: HeaderMap,
 ) -> impl IntoResponse {
@@ -2968,7 +3105,7 @@ pub async fn redirect_link(
                             match cached_link_is_still_plain(&state.db, &code, &cached).await {
                                 Ok(Some(click_count)) => Some(click_count),
                                 Ok(None) => {
-                                    if let Err(error) = cache.invalidate_link(&code).await {
+                                    if let Err(error) = cache.invalidate_link_briefly(&code).await {
                                         tracing::error!(
                                             "Failed to invalidate stale cached link {}: {}",
                                             code,
@@ -2988,11 +3125,14 @@ pub async fn redirect_link(
                             };
                         if let Some(fresh_click_count) = fresh_click_count {
                             // Blocklist checks remain authoritative on cache hits.
-                            if check_blocked(&state.db, &cached.original_url)
-                                .await
-                                .is_err()
-                            {
-                                if let Err(error) = cache.invalidate_link(&code).await {
+                            let refused =
+                                match destination_is_refused(&state.db, &cached.original_url).await
+                                {
+                                    Ok(refused) => refused,
+                                    Err(_) => return link_state_unavailable().into_response(),
+                                };
+                            if refused {
+                                if let Err(error) = cache.invalidate_link_briefly(&code).await {
                                     tracing::error!(
                                         "Failed to invalidate blocked cached link {}: {}",
                                         code,
@@ -3062,12 +3202,7 @@ pub async fn redirect_link(
 
     // Fallback to database lookup. A pool error is not "no such link": that
     // 404 is what a visitor (and a cache) would treat as the code being free.
-    let link = match links::Entity::find()
-        .filter(links::Column::Code.eq(&code))
-        .filter(links::Column::DeletedAt.is_null())
-        .one(&state.db)
-        .await
-    {
+    let link = match live_link_by_code(&state.db, &code).await {
         Ok(link) => link,
         Err(error) => {
             tracing::error!("Failed to load link {}: {}", code, error);
@@ -3084,18 +3219,28 @@ pub async fn redirect_link(
 
         // A disabled or deleted owner takes their links down with them. Like the
         // blocklist check, this fails closed and runs before anything is cached.
-        if !link_owner_is_active(&state.db, &link)
-            .await
-            .unwrap_or(false)
-        {
-            return dead_link(&headers, StatusCode::GONE, "This link has been disabled");
+        // A check that could not be made is a 503: a 410 would tell visitors and
+        // crawlers that a healthy link is gone for good.
+        match link_owner_is_active(&state.db, &link).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return dead_link(&headers, StatusCode::GONE, "This link has been disabled");
+            }
+            Err(error) => {
+                tracing::error!("Failed to verify the owner of link {}: {}", code, error);
+                return link_state_unavailable().into_response();
+            }
         }
 
         // Enforce content blocking at redirect time so a block applied after the
         // link was created is retroactive. Runs before the caching block below, so
         // a blocked link is never (re)written to the cache.
-        if check_blocked(&state.db, &link.original_url).await.is_err() {
-            return dead_link(&headers, StatusCode::GONE, "This link has been disabled");
+        match destination_is_refused(&state.db, &link.original_url).await {
+            Ok(false) => {}
+            Ok(true) => {
+                return dead_link(&headers, StatusCode::GONE, "This link has been disabled");
+            }
+            Err(_) => return link_state_unavailable().into_response(),
         }
 
         // Advisory fast-fail for capped links, e.g. so an exhausted link 410s
@@ -3142,10 +3287,9 @@ pub async fn redirect_link(
             };
 
             // Header-based password checks bypass the /verify middleware, so
-            // enforce both the per-IP CPU budget and per-IP+code budget here.
-            let ip = crate::utils::rate_limiter::client_ip_from_headers(&headers)
-                .map(|ip| crate::utils::rate_limiter::rate_limit_bucket(&ip))
-                .unwrap_or_else(|| "unknown".to_string());
+            // enforce both the per-IP CPU budget and per-IP+code budget here,
+            // for the same client the middleware charges.
+            let ip = &client.0;
             for (limiter, key) in [
                 (
                     &state.rate_limiters.password_verify_ip,
@@ -3200,41 +3344,74 @@ pub async fn redirect_link(
             };
         }
 
-        if link.safe_link_interstitial
-            && interstitial_feature_enabled()
-            && !redirect_confirmed(query.confirm.as_deref())
-        {
-            return frontend_interstitial_redirect(&code, active_unlock.as_deref());
-        }
-
         // Smart conditional routing. When enabled and this link has rules, resolve a
         // per-request destination from the visitor's device/OS/country/language.
         // Routed links are never cached (resolution is per-request), so they always
         // reach this DB path. When the flag is off, rules are ignored and the link
         // degrades to a plain redirect. Resolved (and blocklist-checked) BEFORE the
         // cap consume below, so a blocked routed destination can't waste a click
-        // slot or burn a one-time link without serving anything.
-        let routing_rules = active_routing_rules(&state.db, link.id).await;
+        // slot or burn a one-time link without serving anything, and BEFORE the
+        // interstitial: its page leaves an inactive link to this endpoint to
+        // explain, so sending a blocked one there reloads for ever.
+        let routing_rules = match active_routing_rules(&state.db, link.id).await {
+            Ok(rules) => rules,
+            // Serving the fallback URL instead would send a routed visitor to
+            // the wrong place, and spend a one-time link on it.
+            Err(error) => {
+                tracing::error!("Failed to load routing rules of link {}: {}", code, error);
+                return link_state_unavailable().into_response();
+            }
+        };
 
+        let to_interstitial = link.safe_link_interstitial
+            && interstitial_feature_enabled()
+            && !redirect_confirmed(query.confirm.as_deref());
         let routed_destination = if !routing_rules.is_empty() {
             let (ua_info, geo, accept_language) = routing_signals(&headers);
 
-            let destination = crate::utils::routing::resolve_destination(
-                &routing_rules,
-                &ua_info,
-                &geo,
-                accept_language,
-                &link.original_url,
-            );
+            // An A/B split is drawn once, on the request that is sent on. For
+            // the warning page it is enough that one variant can be served.
+            let candidates = if to_interstitial {
+                crate::utils::routing::possible_destinations(
+                    &routing_rules,
+                    &ua_info,
+                    &geo,
+                    accept_language,
+                    &link.original_url,
+                )
+            } else {
+                vec![crate::utils::routing::resolve_destination(
+                    &routing_rules,
+                    &ua_info,
+                    &geo,
+                    accept_language,
+                    &link.original_url,
+                )]
+            };
 
             // A routing rule must not be able to bypass the blocklist.
-            if check_blocked(&state.db, &destination).await.is_err() {
+            let mut allowed = None;
+            for destination in candidates {
+                match destination_is_refused(&state.db, &destination).await {
+                    Ok(false) => {
+                        allowed = Some(destination);
+                        break;
+                    }
+                    Ok(true) => {}
+                    Err(_) => return link_state_unavailable().into_response(),
+                }
+            }
+            if allowed.is_none() {
                 return dead_link(&headers, StatusCode::GONE, "This link has been disabled");
             }
-            Some(destination)
+            allowed
         } else {
             None
         };
+
+        if to_interstitial {
+            return frontend_interstitial_redirect(&code, active_unlock.as_deref());
+        }
 
         // A HEAD, and a GET from a link unfurler (a chat app drawing a preview
         // card before the recipient has clicked), is not a visit: it must not
@@ -3516,12 +3693,7 @@ pub async fn verify_link_password(
     _headers: HeaderMap,
     Json(payload): Json<VerifyPasswordRequest>,
 ) -> impl IntoResponse {
-    let link = match links::Entity::find()
-        .filter(links::Column::Code.eq(&code))
-        .filter(links::Column::DeletedAt.is_null())
-        .one(&state.db)
-        .await
-    {
+    let link = match live_link_by_code(&state.db, &code).await {
         Ok(Some(link)) => link,
         Ok(None) => {
             return (
@@ -3654,8 +3826,9 @@ pub async fn get_qr_code(
 ) -> impl IntoResponse {
     // Verify authentication
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
 
     let link = match live_link_for(&state.db, id, user_id, LinkAction::Read).await {
@@ -3701,7 +3874,9 @@ pub struct QrOptions {
     pub logo: Option<bool>,
     /// Output format: `png` (default) or `svg`.
     pub format: Option<String>,
-    /// Target PNG size in pixels (clamped to 256..=1024). Ignored for SVG.
+    /// Target PNG size in pixels (clamped to 256..=1024), rounded up to whole
+    /// modules. Ignored for SVG. Without it a plain code has 8 pixels per
+    /// module, and one with a color or logo is at least 512 pixels wide.
     pub size: Option<u32>,
 }
 
@@ -3895,8 +4070,13 @@ fn build_qr_image(url: &str, opts: &QrOptions) -> Option<(Vec<u8>, &'static str)
         img.write_to(&mut buf, image::ImageFormat::Png).ok()?;
         buf.into_inner()
     } else {
-        // Plain path: identical output to the legacy handler.
-        let img = qr.render::<image::Luma<u8>>().build();
+        // Plain path: identical output to the legacy handler unless a size is
+        // asked for.
+        let mut renderer = qr.render::<image::Luma<u8>>();
+        if opts.size.is_some() {
+            renderer.min_dimensions(size, size);
+        }
+        let img = renderer.build();
         let mut buf = Cursor::new(Vec::new());
         img.write_to(&mut buf, image::ImageFormat::Png).ok()?;
         buf.into_inner()
@@ -3947,6 +4127,23 @@ mod qr_render_tests {
         assert!(bytes.starts_with(PNG_MAGIC));
         // Decodes as a real image.
         assert!(image::load_from_memory(&bytes).is_ok());
+    }
+
+    #[test]
+    fn plain_png_honours_an_explicit_size() {
+        let width = |size: Option<u32>| {
+            let opts = QrOptions {
+                size,
+                ..QrOptions::default()
+            };
+            let (bytes, _) = build_qr_image("https://opn.onl/abc123", &opts).unwrap();
+            image::load_from_memory(&bytes).unwrap().width()
+        };
+        // Whole modules, so the picture may be a little larger than asked.
+        assert!(width(Some(1024)) >= 1024, "{}", width(Some(1024)));
+        assert!(width(Some(9_999)) < 1_200, "the size is capped");
+        // 25 modules and a quiet zone of 4 on each side, 8 pixels each.
+        assert_eq!(width(None), 264, "the default picture is unchanged");
     }
 
     #[test]
@@ -4374,6 +4571,7 @@ fn validate_routing_rule(
         (status = 200, description = "Routing rules for the link", body = Vec<RoutingRuleResponse>),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
+        (status = 500, description = "The rules could not be read"),
     ),
     tag = "Links",
     security(("bearer_auth" = []), ("api_key" = []))
@@ -4384,8 +4582,9 @@ pub async fn get_routing_rules(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
     if let Err(denied) = live_link_for(&state.db, id, user_id, LinkAction::Read).await {
         return denied.into_response();
@@ -4397,8 +4596,16 @@ pub async fn get_routing_rules(
         .order_by_asc(crate::entity::routing_rules::Column::Priority)
         .order_by_asc(crate::entity::routing_rules::Column::Id)
         .all(&state.db)
-        .await
-        .unwrap_or_default();
+        .await;
+    // Not an empty list: PUT replaces every stored rule, so an editor that was
+    // told "no rules" would delete the real ones on its next save.
+    let rules = match rules {
+        Ok(rules) => rules,
+        Err(error) => {
+            tracing::error!("Failed to load routing rules of link {id}: {error}");
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error");
+        }
+    };
     let out: Vec<RoutingRuleResponse> = rules
         .into_iter()
         .map(|r| RoutingRuleResponse {
@@ -4437,8 +4644,9 @@ pub async fn replace_routing_rules(
     Json(payload): Json<ReplaceRoutingRulesRequest>,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
     // Viewers can read the rules (get_routing_rules) but must not rewrite where
     // the link redirects.
@@ -4472,11 +4680,15 @@ pub async fn replace_routing_rules(
         if let Err(e) = ensure_public_destination(&url).await {
             return json_error(StatusCode::BAD_REQUEST, e);
         }
-        if check_blocked(&state.db, &url).await.is_err() {
-            return json_error(
-                StatusCode::BAD_REQUEST,
-                "A destination URL is blocked".to_string(),
-            );
+        match destination_is_refused(&state.db, &url).await {
+            Ok(false) => {}
+            Ok(true) => {
+                return json_error(
+                    StatusCode::BAD_REQUEST,
+                    "A destination URL is blocked".to_string(),
+                );
+            }
+            Err(_) => return json_error(StatusCode::SERVICE_UNAVAILABLE, BLOCKLIST_UNREADABLE),
         }
         validated.push((url, fields));
     }
@@ -4591,7 +4803,7 @@ fn tag_name_matches(user_id: i32, pattern: &str) -> sea_orm::sea_query::SimpleEx
             body = Vec<LinkResponse>,
             headers(("X-Total-Count" = u64, description = "How many links match the filters, ignoring `limit` and `offset`"))
         ),
-        (status = 400, description = "A query parameter has an unknown value"),
+        (status = 400, description = "A query parameter has an unknown value, or `search` holds a NUL character"),
         (status = 401, description = "Unauthorized"),
         (status = 500, description = "The links could not be read"),
     ),
@@ -4604,8 +4816,9 @@ pub async fn get_user_links(
     Query(query): Query<LinksQuery>,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(ErrorResponse {
@@ -4634,6 +4847,9 @@ pub async fn get_user_links(
     // (idx_link_tags_link_id) to the tag primary key, so that ILIKE only sees
     // the tags on the candidate link.
     if let Some(search) = query.search {
+        if let Err(e) = check_no_nul("search", &search) {
+            return json_error(StatusCode::BAD_REQUEST, e);
+        }
         let pattern = ilike_pattern(&search);
         link_query = link_query.filter(
             Condition::any()
@@ -4678,13 +4894,16 @@ pub async fn get_user_links(
 
     // A failed read is a 500: an empty 200 would show the dashboard's "no links
     // yet" state for an account that has links.
-    let user_links = match link_query.all(&state.db).await {
+    let mut user_links = match link_query.all(&state.db).await {
         Ok(rows) => rows,
         Err(error) => {
             tracing::error!("Failed to list links: {}", error);
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error");
         }
     };
+    for link in &mut user_links {
+        state.click_buffer.include_pending(link);
+    }
     let page_ids: Vec<i32> = user_links.iter().map(|l| l.id).collect();
     let mut tags_by_link = match get_tags_by_link_ids(&state.db, &page_ids).await {
         Ok(tags) => tags,
@@ -4723,6 +4942,7 @@ pub async fn get_user_links(
         (status = 200, description = "The link", body = LinkResponse),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "No such link, or the caller may not read it"),
+        (status = 500, description = "The link could not be read"),
     ),
     tag = "Links",
     security(("bearer_auth" = []), ("api_key" = []))
@@ -4733,16 +4953,25 @@ pub async fn get_link(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
 
-    let link = match live_link_for(&state.db, id, user_id, LinkAction::Read).await {
+    let mut link = match live_link_for(&state.db, id, user_id, LinkAction::Read).await {
         Ok(link) => link,
         Err(denied) => return denied.into_response(),
     };
+    state.click_buffer.include_pending(&mut link);
 
-    let tags = get_link_tags(&state.db, link.id).await;
+    // An editor that is told "no tags" would save that.
+    let tags = match get_tags_by_link_ids(&state.db, &[link.id]).await {
+        Ok(mut by_link) => by_link.remove(&link.id).unwrap_or_default(),
+        Err(error) => {
+            tracing::error!("Failed to load tags for link {}: {}", link.id, error);
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error");
+        }
+    };
     (
         StatusCode::OK,
         Json(LinkResponse::from_model(
@@ -4776,8 +5005,9 @@ pub async fn delete_link(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(ErrorResponse {
@@ -4853,7 +5083,8 @@ fn set_link_expiry(
 /// after the first visit. The pair therefore changes together:
 ///
 /// * burn on: there is always a cap, the one named in the request, else the
-///   current one, else 1;
+///   current one, else 1 (`update_link` counts that one visit from the
+///   visits the link already had);
 /// * burn turned off, or the cap removed from a burn link: the cap goes too,
 ///   unless the request names a new one;
 /// * a link that was never burn: only an explicit cap or `remove` changes it.
@@ -4998,8 +5229,9 @@ pub async fn update_link(
     Json(payload): Json<UpdateLinkRequest>,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(ErrorResponse {
@@ -5170,7 +5402,14 @@ pub async fn update_link(
     if burn_after_reading != link.burn_after_reading {
         active_link.burn_after_reading = Set(burn_after_reading);
     }
-    if max_clicks != link.max_clicks {
+    // The cap is compared with the lifetime count. When burn is switched on
+    // and nobody named a cap, "one visit" is one more than the visits so far,
+    // which is worked out below, inside the transaction.
+    let one_visit_from_now = burn_after_reading
+        && !link.burn_after_reading
+        && (payload.remove_max_clicks == Some(true)
+            || (payload.max_clicks.is_none() && link.max_clicks.is_none()));
+    if max_clicks != link.max_clicks || one_visit_from_now {
         active_link.max_clicks = Set(max_clicks);
     }
 
@@ -5257,6 +5496,9 @@ pub async fn update_link(
                     }),
                 )
                     .into_response();
+            }
+            if let Err(e) = check_no_nul("Bio label", label) {
+                return json_error(StatusCode::BAD_REQUEST, e);
             }
             // A blank label would hide the title fallback on the public page.
             let trimmed = label.trim();
@@ -5367,17 +5609,34 @@ pub async fn update_link(
     // Add to the stored count in SQL. The row was read before the password
     // hash and the DNS check, so writing `link.click_count + pending` back
     // would undo a buffer flush that landed in between.
-    if pending_to_fold > 0
-        && links::Entity::update_many()
-            .col_expr(
-                links::Column::ClickCount,
-                Expr::col(links::Column::ClickCount).add(pending_to_fold),
-            )
-            .filter(links::Column::Id.eq(link.id))
-            .exec(&txn)
-            .await
-            .is_err()
-    {
+    let folded: Result<(), DbErr> = async {
+        if pending_to_fold > 0 {
+            links::Entity::update_many()
+                .col_expr(
+                    links::Column::ClickCount,
+                    Expr::col(links::Column::ClickCount).add(pending_to_fold),
+                )
+                .filter(links::Column::Id.eq(link.id))
+                .exec(&txn)
+                .await?;
+        }
+        if one_visit_from_now {
+            // Locked, so the count cannot move before the cap is stored.
+            let so_far = links::Entity::find_by_id(link.id)
+                .select_only()
+                .column(links::Column::ClickCount)
+                .lock_exclusive()
+                .into_tuple::<i64>()
+                .one(&txn)
+                .await?
+                .unwrap_or(link.click_count);
+            let cap = i32::try_from(so_far.saturating_add(1)).unwrap_or(i32::MAX);
+            active_link.max_clicks = Set(Some(cap));
+        }
+        Ok(())
+    }
+    .await;
+    if folded.is_err() {
         let _ = txn.rollback().await;
         state
             .click_buffer
@@ -5393,7 +5652,7 @@ pub async fn update_link(
     }
 
     match active_link.update(&txn).await {
-        Ok(updated) => {
+        Ok(mut updated) => {
             if txn.commit().await.is_err() {
                 state
                     .click_buffer
@@ -5420,6 +5679,7 @@ pub async fn update_link(
                     .into_response();
             }
 
+            state.click_buffer.include_pending(&mut updated);
             let tags = get_link_tags(&state.db, updated.id).await;
             let base_url = get_base_url();
             let api_url = get_api_url();
@@ -5480,16 +5740,21 @@ pub async fn update_link(
         (status = 200, description = "Links created", body = BulkCreateLinkResponse),
         (status = 400, description = "Batch too large"),
         (status = 401, description = "Authentication required"),
+        (status = 403, description = "The caller has not verified their email address"),
     ),
     tag = "Links",
     security(("bearer_auth" = []), ("api_key" = []))
 )]
 pub async fn bulk_create_links(
     State(state): State<AppState>,
+    Extension(client): Extension<ClientKey>,
     headers: HeaderMap,
     Json(payload): Json<BulkCreateLinkRequest>,
 ) -> impl IntoResponse {
-    let user_id = get_user_id_from_header(&state.db, &headers).await;
+    let user_id = match get_user_id_from_header(&state.db, &headers).await {
+        Ok(user_id) => user_id,
+        Err(unavailable) => return unavailable.into_response(),
+    };
 
     // Bulk create is authenticated-only. Anonymous single-create is a feature,
     // but a 500-URLs-per-request batch reachable without an account is a
@@ -5521,11 +5786,10 @@ pub async fn bulk_create_links(
 
     // Check email verification for authenticated users
     if let Some(uid) = user_id {
-        let user = users::Entity::find_by_id(uid)
-            .one(&state.db)
-            .await
-            .ok()
-            .flatten();
+        let user = match users::Entity::find_by_id(uid).one(&state.db).await {
+            Ok(user) => user,
+            Err(error) => return CredentialCheckFailed::log(error).into_response(),
+        };
 
         if let Some(u) = user
             && !verification_satisfied(&state, &u)
@@ -5550,16 +5814,17 @@ pub async fn bulk_create_links(
     let base_url = get_base_url();
     // Per-link rate key: charged once per URL below so a bulk request cannot
     // create more links than the single-create budget allows.
-    let ip = crate::utils::rate_limiter::client_ip_from_headers(&headers)
-        .map(|ip| crate::utils::rate_limiter::rate_limit_bucket(&ip))
-        .unwrap_or_else(|| "unknown".to_string());
+    let ip = client.0;
 
     // Per-user link cap (MAX_LINKS_PER_USER), enforced across the whole batch so
     // bulk create can't be used to exceed the limit. `None` = unlimited /
     // anonymous. Tracks the remaining budget as links are created.
     let mut remaining_budget: Option<u64> = None;
     if let (Some(uid), Some(cap)) = (user_id, get_max_links_per_user()) {
-        let existing = count_own_live_links(&state.db, uid).await;
+        let existing = match count_own_live_links(&state.db, uid).await {
+            Ok(existing) => existing,
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
+        };
         remaining_budget = Some(cap.saturating_sub(existing));
     }
 
@@ -5610,11 +5875,14 @@ pub async fn bulk_create_links(
         // Validate URL before creating link. Surface the specific reason
         // (bad format, dangerous file type, raw IP, …) rather than a generic
         // message, so a bulk upload tells the user which links were rejected why.
-        if let Err(e) = validate_url(&url) {
-            record_bulk_failure(&mut errors, &mut failed, &url, format!("{}: {}", url, e));
-            continue;
-        }
-        if destination_host(&url).is_some_and(|host| private_hosts.contains(&host)) {
+        let destination = match validate_url(&url) {
+            Ok(destination) => destination,
+            Err(e) => {
+                record_bulk_failure(&mut errors, &mut failed, &url, format!("{}: {}", url, e));
+                continue;
+            }
+        };
+        if destination_host(&destination).is_some_and(|host| private_hosts.contains(&host)) {
             record_bulk_failure(
                 &mut errors,
                 &mut failed,
@@ -5625,7 +5893,7 @@ pub async fn bulk_create_links(
         }
 
         // Check if URL or domain is blocked
-        if let Err(e) = check_blocked(&state.db, &url).await {
+        if let Err(e) = check_blocked(&state.db, &destination).await {
             record_bulk_failure(&mut errors, &mut failed, &url, format!("{}: {}", url, e));
             continue;
         }
@@ -5707,7 +5975,7 @@ pub async fn bulk_create_links(
             }
 
             let link = links::ActiveModel {
-                original_url: Set(url.clone()),
+                original_url: Set(destination.clone()),
                 code: Set(code.clone()),
                 user_id: Set(user_id),
                 folder_id: Set(payload.folder_id),
@@ -5785,7 +6053,9 @@ fn unique_ids(ids: Vec<i32>) -> Vec<i32> {
     request_body = BulkDeleteRequest,
     responses(
         (status = 200, description = "Links deleted", body = BulkDeleteResponse),
+        (status = 400, description = "Too many link ids"),
         (status = 401, description = "Unauthorized"),
+        (status = 500, description = "Database error, or the cache of short links could not be cleared"),
     ),
     tag = "Links",
     security(("bearer_auth" = []), ("api_key" = []))
@@ -5796,8 +6066,9 @@ pub async fn bulk_delete_links(
     Json(payload): Json<BulkDeleteRequest>,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(ErrorResponse {
@@ -5824,15 +6095,21 @@ pub async fn bulk_delete_links(
     };
 
     let mut deleted = 0u64;
+    let mut failed = false;
     let mut invalidated: Vec<String> = Vec::new();
 
     // Ids the caller may not delete are skipped; `deleted` counts rows changed.
+    // A link that could not be read or written is not one of those: the rest
+    // is still done, and the answer is an error.
     for id in unique_ids(payload.ids) {
-        let link = links::Entity::find_by_id(id)
-            .one(&state.db)
-            .await
-            .ok()
-            .flatten();
+        let link = match links::Entity::find_by_id(id).one(&state.db).await {
+            Ok(link) => link,
+            Err(error) => {
+                tracing::error!("Bulk delete could not read link {id}: {error}");
+                failed = true;
+                continue;
+            }
+        };
 
         if let Some(link) = link
             && access.can(&link, LinkAction::Delete)
@@ -5843,9 +6120,15 @@ pub async fn bulk_delete_links(
             let mut active_link: links::ActiveModel = link.into();
             active_link.deleted_at = Set(Some(chrono::Utc::now().naive_utc()));
 
-            if active_link.update(&state.db).await.is_ok() {
-                deleted += 1;
-                invalidated.push(code);
+            match active_link.update(&state.db).await {
+                Ok(_) => {
+                    deleted += 1;
+                    invalidated.push(code);
+                }
+                Err(error) => {
+                    tracing::error!("Bulk delete could not delete link {id}: {error}");
+                    failed = true;
+                }
             }
         }
     }
@@ -5865,6 +6148,13 @@ pub async fn bulk_delete_links(
             .into_response();
     }
 
+    if failed {
+        return json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Some links could not be deleted. Please try again",
+        );
+    }
+
     (StatusCode::OK, Json(BulkDeleteResponse { deleted })).into_response()
 }
 
@@ -5878,7 +6168,9 @@ pub async fn bulk_delete_links(
     request_body = BulkUpdateRequest,
     responses(
         (status = 200, description = "Links updated", body = BulkUpdateResponse),
+        (status = 400, description = "Too many link ids"),
         (status = 401, description = "Unauthorized"),
+        (status = 500, description = "Database error, or the cache of short links could not be cleared"),
     ),
     tag = "Links",
     security(("bearer_auth" = []), ("api_key" = []))
@@ -5889,8 +6181,9 @@ pub async fn bulk_update_links(
     Json(payload): Json<BulkUpdateRequest>,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(ErrorResponse {
@@ -5917,15 +6210,21 @@ pub async fn bulk_update_links(
     };
 
     let mut updated = 0u64;
+    let mut failed = false;
     let mut invalidated: Vec<String> = Vec::new();
 
     // Ids the caller may not edit are skipped; `updated` counts rows changed.
+    // A link that could not be read or written is not one of those: the rest
+    // is still done, and the answer is an error.
     for id in unique_ids(payload.ids) {
-        let link = links::Entity::find_by_id(id)
-            .one(&state.db)
-            .await
-            .ok()
-            .flatten();
+        let link = match links::Entity::find_by_id(id).one(&state.db).await {
+            Ok(link) => link,
+            Err(error) => {
+                tracing::error!("Bulk update could not read link {id}: {error}");
+                failed = true;
+                continue;
+            }
+        };
 
         if let Some(link) = link
             && access.can(&link, LinkAction::Write)
@@ -5947,7 +6246,10 @@ pub async fn bulk_update_links(
 
             let txn = match state.db.begin().await {
                 Ok(txn) => txn,
-                Err(_) => continue,
+                Err(_) => {
+                    failed = true;
+                    continue;
+                }
             };
             if payload.remove_folder == Some(true) {
                 active_link.folder_id = Set(None);
@@ -5958,8 +6260,14 @@ pub async fn bulk_update_links(
                     Ok(true) => {
                         active_link.folder_id = Set(Some(folder_id));
                     }
-                    _ => {
+                    Ok(false) => {
                         let _ = txn.rollback().await;
+                        continue;
+                    }
+                    Err(error) => {
+                        tracing::error!("Bulk update could not read folder {folder_id}: {error}");
+                        let _ = txn.rollback().await;
+                        failed = true;
                         continue;
                     }
                 }
@@ -5976,10 +6284,13 @@ pub async fn bulk_update_links(
                     if txn.commit().await.is_ok() {
                         updated += 1;
                         invalidated.push(code);
+                    } else {
+                        failed = true;
                     }
                 }
                 Err(_) => {
                     let _ = txn.rollback().await;
+                    failed = true;
                 }
             }
         }
@@ -5998,6 +6309,13 @@ pub async fn bulk_update_links(
             }),
         )
             .into_response();
+    }
+
+    if failed {
+        return json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Some links could not be updated. Please try again",
+        );
     }
 
     (StatusCode::OK, Json(BulkUpdateResponse { updated })).into_response()
@@ -6046,33 +6364,34 @@ pub async fn export_links_csv(
     use futures::StreamExt;
 
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
 
     // An export is what a user keeps as a backup, so a failed read must not
     // come back as a file that holds only the header row: the first page is
     // read before the response starts, and a failure there is a plain 500.
-    let first = match export_page(&state.db, user_id, query.org_id, None).await {
-        Ok(rows) => rows,
+    let base_url = get_base_url();
+    let (first, cursor) = match export_page(&state.db, user_id, query.org_id, None, &base_url).await
+    {
+        Ok(page) => page,
         Err(error) => {
             tracing::error!("Failed to export links: {}", error);
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error");
         }
     };
 
-    let base_url = get_base_url();
     let mut head = String::from(CSV_BOM);
     head.push_str(
-        "ID,Code,Original URL,Short URL,Click Count,Created At,Expires At,Has Password,Notes,Folder ID,Max Clicks,Starts At\n",
+        "ID,Code,Original URL,Short URL,Click Count,Created At,Expires At,Has Password,Notes,Folder ID,Max Clicks,Starts At,Title,Burn After Reading,Safe Link Interstitial,Org ID,Tags\n",
     );
-    head.push_str(&export_rows(&first, &base_url));
+    head.push_str(&first);
 
     // The rest is streamed a page at a time, so an account with a hundred
     // thousand links is never held in memory as rows and as one string. A
     // later page that fails ends the body with an error: the download is
     // reported as failed instead of finishing as a silently shorter file.
-    let cursor = export_cursor(&first);
     let rest = futures::stream::unfold(
         ExportStream {
             db: state.db.clone(),
@@ -6083,11 +6402,17 @@ pub async fn export_links_csv(
         },
         |mut stream| async move {
             let after = stream.cursor?;
-            match export_page(&stream.db, stream.user_id, stream.org_id, Some(after)).await {
-                Ok(rows) if rows.is_empty() => None,
-                Ok(rows) => {
-                    stream.cursor = export_cursor(&rows);
-                    let chunk = export_rows(&rows, &stream.base_url);
+            let page = export_page(
+                &stream.db,
+                stream.user_id,
+                stream.org_id,
+                Some(after),
+                &stream.base_url,
+            );
+            match page.await {
+                Ok((chunk, _)) if chunk.is_empty() => None,
+                Ok((chunk, cursor)) => {
+                    stream.cursor = cursor;
                     Some((Ok(axum::body::Bytes::from(chunk)), stream))
                 }
                 Err(error) => {
@@ -6130,10 +6455,24 @@ struct ExportStream {
     cursor: Option<(chrono::NaiveDateTime, i32)>,
 }
 
+/// One page of CSV rows with the links' tags, and where the next page starts.
+async fn export_page(
+    db: &DatabaseConnection,
+    user_id: i32,
+    org_id: Option<i32>,
+    after: Option<(chrono::NaiveDateTime, i32)>,
+    base_url: &str,
+) -> Result<(String, Option<(chrono::NaiveDateTime, i32)>), DbErr> {
+    let rows = export_links(db, user_id, org_id, after).await?;
+    let ids: Vec<i32> = rows.iter().map(|link| link.id).collect();
+    let tags = get_tags_by_link_ids(db, &ids).await?;
+    Ok((export_rows(&rows, &tags, base_url), export_cursor(&rows)))
+}
+
 /// The listed links, newest first, after `after` in that order. Keyset on
 /// `(created_at, id)`, so pages cannot repeat or skip a row when links are
 /// created or deleted while the export runs.
-async fn export_page(
+async fn export_links(
     db: &DatabaseConnection,
     user_id: i32,
     org_id: Option<i32>,
@@ -6168,11 +6507,19 @@ fn export_cursor(rows: &[links::Model]) -> Option<(chrono::NaiveDateTime, i32)> 
     rows.last().map(|link| (link.created_at, link.id))
 }
 
-fn export_rows(rows: &[links::Model], base_url: &str) -> String {
+/// New columns go at the end, so the positions of the others stay.
+fn export_rows(rows: &[links::Model], tags: &HashMap<i32, Vec<TagInfo>>, base_url: &str) -> String {
     let mut out = String::new();
     for link in rows {
+        let mut tag_names: Vec<&str> = tags
+            .get(&link.id)
+            .into_iter()
+            .flatten()
+            .map(|tag| tag.name.as_str())
+            .collect();
+        tag_names.sort_unstable();
         out.push_str(&format!(
-            "{},{},{},{},{},{},{},{},{},{},{},{}\n",
+            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
             link.id,
             csv_field(&link.code),
             csv_field(&link.original_url),
@@ -6185,6 +6532,11 @@ fn export_rows(rows: &[links::Model], base_url: &str) -> String {
             link.folder_id.map(|f| f.to_string()).unwrap_or_default(),
             link.max_clicks.map(|m| m.to_string()).unwrap_or_default(),
             csv_field(&link.starts_at.map(utc_rfc3339).unwrap_or_default()),
+            csv_field(link.title.as_deref().unwrap_or_default()),
+            link.burn_after_reading,
+            link.safe_link_interstitial,
+            link.org_id.map(|o| o.to_string()).unwrap_or_default(),
+            csv_field(&tag_names.join(", ")),
         ));
     }
     out
@@ -6235,7 +6587,8 @@ pub struct CloneLinkResponse {
 /// The copy is a fresh link with the same settings: password (the stored
 /// hash), schedule, click cap, burn-after-reading, safe-link interstitial,
 /// folder, organization, tags and routing rules. Its clicks start at zero and
-/// it is not pinned. The link, its tags and its rules are written in one
+/// it is not pinned. The copy of a one-time link that is on its last visit, or
+/// used up, opens once. The link, its tags and its rules are written in one
 /// transaction, and the destinations are checked against the blocklist again.
 #[utoipa::path(
     post,
@@ -6247,7 +6600,7 @@ pub struct CloneLinkResponse {
         (status = 201, description = "Link cloned", body = CloneLinkResponse),
         (status = 400, description = "The destination is no longer acceptable"),
         (status = 401, description = "Unauthorized"),
-        (status = 403, description = "Forbidden (also for a link that does not exist), link cap reached, or a destination is blocked"),
+        (status = 403, description = "Forbidden (also for a link that does not exist), email unverified, link cap reached, or a destination is blocked"),
         (status = 500, description = "The link could not be cloned; nothing was created"),
     ),
     tag = "Links",
@@ -6259,8 +6612,9 @@ pub async fn clone_link(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(ErrorResponse {
@@ -6277,6 +6631,21 @@ pub async fn clone_link(
         Ok(link) => link,
         Err(denied) => return denied.into_response(),
     };
+
+    // A clone is a new link, so it needs a verified address as create_link does.
+    match users::Entity::find_by_id(user_id).one(&state.db).await {
+        Ok(Some(user)) if !verification_satisfied(&state, &user) => {
+            return json_error(
+                StatusCode::FORBIDDEN,
+                "Please verify your email address before creating links",
+            );
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::error!("Failed to load the user cloning link {}: {}", id, error);
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error");
+        }
+    }
 
     // Re-check the destination. A link stored before this rule, or written
     // straight into the database, must not be cloned into a fresh code.
@@ -6317,7 +6686,10 @@ pub async fn clone_link(
     // create_link / bulk_create_links. Skipping it lets a user at the
     // advertised MAX_LINKS_PER_USER mint extra active links.
     if let Some(cap) = get_max_links_per_user() {
-        let existing = count_own_live_links(&state.db, user_id).await;
+        let existing = match count_own_live_links(&state.db, user_id).await {
+            Ok(existing) => existing,
+            Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Database error"),
+        };
         if existing >= cap {
             return (
                 StatusCode::FORBIDDEN,
@@ -6345,8 +6717,14 @@ pub async fn clone_link(
     // clicks, so it is a fresh one-time link. The two features follow the
     // same switches as on create.
     let burn_after_reading = link.burn_after_reading && burn_feature_enabled();
+    // Burn switched on for a link that had been opened stores its one visit as
+    // "one more than so far", and the copy starts at zero. Such a cap is always
+    // the count plus one, or the count once it was used. A chosen cap that has
+    // come that close looks the same; one visit is the safe reading of both.
     let max_clicks = if burn_after_reading {
-        link.max_clicks.or(Some(1))
+        link.max_clicks
+            .filter(|cap| i64::from(*cap) > link.click_count.saturating_add(1))
+            .or(Some(1))
     } else {
         link.max_clicks
     };
@@ -6487,8 +6865,9 @@ pub async fn toggle_pin(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(ErrorResponse {
@@ -6627,6 +7006,13 @@ pub struct UrlHealthResponse {
     pub error: Option<String>,
 }
 
+/// Whether a HEAD answer leaves open if the page works. Servers without HEAD
+/// answer 405 or 501, and some answer it with another error, so any error is
+/// asked again with a GET.
+fn head_answer_is_inconclusive(status: StatusCode) -> bool {
+    status.is_client_error() || status.is_server_error()
+}
+
 /// Check if a URL is reachable
 #[utoipa::path(
     post,
@@ -6646,18 +7032,22 @@ pub async fn check_url_health(
     Json(payload): Json<HealthCheckRequest>,
 ) -> impl IntoResponse {
     // Require authentication: this performs a server-side fetch of a user-supplied URL.
-    if get_user_id_from_header(&state.db, &headers).await.is_none() {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(UrlHealthResponse {
-                url: payload.url,
-                reachable: false,
-                status_code: None,
-                response_time_ms: None,
-                error: Some("Unauthorized".to_string()),
-            }),
-        )
-            .into_response();
+    match get_user_id_from_header(&state.db, &headers).await {
+        Ok(Some(_)) => {}
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(UrlHealthResponse {
+                    url: payload.url,
+                    reachable: false,
+                    status_code: None,
+                    response_time_ms: None,
+                    error: Some("Unauthorized".to_string()),
+                }),
+            )
+                .into_response();
+        }
     }
 
     // Validate URL first. Keep the specific reason (raw IP, reserved domain,
@@ -6676,11 +7066,22 @@ pub async fn check_url_health(
             .into_response();
     }
 
-    let start = std::time::Instant::now();
+    let mut start = std::time::Instant::now();
 
-    // SSRF-guarded HEAD: the host and every redirect hop are validated against
-    // private/internal address ranges before any request is sent.
-    match ssrf_guarded_fetch(reqwest::Method::HEAD, &payload.url, None).await {
+    // SSRF-guarded: the host and every redirect hop are validated against
+    // private/internal address ranges before any request is sent. Only the
+    // status counts, so the body of a GET is dropped unread.
+    let mut answer =
+        ssrf_guarded_fetch(reqwest::Method::HEAD, &payload.url, Some(FETCH_USER_AGENT)).await;
+    if answer
+        .as_ref()
+        .is_ok_and(|response| head_answer_is_inconclusive(response.status()))
+    {
+        start = std::time::Instant::now();
+        answer =
+            ssrf_guarded_fetch(reqwest::Method::GET, &payload.url, Some(FETCH_USER_AGENT)).await;
+    }
+    match answer {
         Ok(response) => {
             let elapsed = start.elapsed().as_millis() as u64;
             let status = response.status().as_u16();
@@ -6739,7 +7140,28 @@ pub struct BuildUtmResponse {
     pub utm_params: std::collections::HashMap<String, String>,
 }
 
-/// Build URL with UTM parameters
+/// Take `names` out of the query. The other parameters keep the spelling they
+/// have, which re-encoding the whole query would change.
+fn remove_query_parameters(url: &mut url::Url, names: &[&str]) {
+    let Some(query) = url.query() else {
+        return;
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|piece| {
+            !url::form_urlencoded::parse(piece.as_bytes())
+                .next()
+                .is_some_and(|(name, _)| names.contains(&name.as_ref()))
+        })
+        .collect();
+    let kept = kept.join("&");
+    if kept != query {
+        url.set_query(Some(&kept).filter(|q| !q.is_empty()).map(String::as_str));
+    }
+}
+
+/// Build URL with UTM parameters. A parameter the address already has is
+/// replaced, not added a second time.
 #[utoipa::path(
     post,
     path = "/links/build-utm",
@@ -6784,6 +7206,8 @@ pub async fn build_utm_url(Json(payload): Json<BuildUtmRequest>) -> impl IntoRes
         }
     }
     if !utm_pairs.is_empty() {
+        let names: Vec<&str> = utm_pairs.iter().map(|(name, _)| *name).collect();
+        remove_query_parameters(&mut parsed, &names);
         parsed.query_pairs_mut().extend_pairs(utm_pairs);
     }
 
@@ -6907,8 +7331,9 @@ pub async fn get_sparklines(
     Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
     let user_id = match get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => {
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(serde_json::json!({"error": "Unauthorized"})),
@@ -7111,6 +7536,29 @@ fn canonical_avatar_content_type(raw: &str) -> Option<&'static str> {
     }
 }
 
+/// Largest avatar the proxy passes on.
+const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
+
+/// The whole body, or why it cannot be served. A body over `max` bytes is an
+/// error, never a shortened body: part of a picture is a damaged picture.
+async fn read_whole_body<B: AsRef<[u8]>, E>(
+    body: impl futures::Stream<Item = Result<B, E>>,
+    max: usize,
+) -> Result<Vec<u8>, &'static str> {
+    use futures::StreamExt;
+
+    let mut body = std::pin::pin!(body);
+    let mut buf = Vec::new();
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk.map_err(|_| "Failed to read avatar")?;
+        if buf.len() + chunk.as_ref().len() > max {
+            return Err("Avatar is too large");
+        }
+        buf.extend_from_slice(chunk.as_ref());
+    }
+    Ok(buf)
+}
+
 /// Proxy a public-bio avatar image through the server so a bio VISITOR's browser
 /// only ever connects to this origin — the external avatar host never learns the
 /// visitor's IP (the link-in-bio privacy leak). The fetch is SSRF-guarded
@@ -7128,7 +7576,7 @@ fn canonical_avatar_content_type(raw: &str) -> Option<&'static str> {
         (status = 400, description = "Invalid avatar URL"),
         (status = 404, description = "URL is not the avatar of a public bio"),
         (status = 415, description = "Avatar is not a supported image type"),
-        (status = 502, description = "Could not fetch avatar"),
+        (status = 502, description = "Could not fetch avatar, or it is larger than 2 MiB"),
     ),
     tag = "Bio"
 )]
@@ -7137,7 +7585,6 @@ pub async fn proxy_bio_avatar(
     axum::extract::Query(query): axum::extract::Query<AvatarProxyQuery>,
 ) -> axum::response::Response {
     use axum::http::header;
-    const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
 
     if validate_url(&query.url).is_err() {
         return (StatusCode::BAD_REQUEST, "Invalid avatar URL").into_response();
@@ -7164,10 +7611,11 @@ pub async fn proxy_bio_avatar(
         }
     }
 
-    let response = match ssrf_guarded_fetch(reqwest::Method::GET, &query.url, None).await {
-        Ok(r) if r.status().is_success() => r,
-        _ => return (StatusCode::BAD_GATEWAY, "Could not fetch avatar").into_response(),
-    };
+    let response =
+        match ssrf_guarded_fetch(reqwest::Method::GET, &query.url, Some(FETCH_USER_AGENT)).await {
+            Ok(r) if r.status().is_success() => r,
+            _ => return (StatusCode::BAD_GATEWAY, "Could not fetch avatar").into_response(),
+        };
 
     let raw_content_type = response
         .headers()
@@ -7184,21 +7632,10 @@ pub async fn proxy_bio_avatar(
             .into_response();
     };
 
-    use futures_util::StreamExt;
-    let mut stream = response.bytes_stream();
-    let mut buf: Vec<u8> = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        match chunk {
-            Ok(c) => {
-                buf.extend_from_slice(&c);
-                if buf.len() >= MAX_AVATAR_BYTES {
-                    buf.truncate(MAX_AVATAR_BYTES);
-                    break;
-                }
-            }
-            Err(_) => return (StatusCode::BAD_GATEWAY, "Failed to read avatar").into_response(),
-        }
-    }
+    let buf = match read_whole_body(response.bytes_stream(), MAX_AVATAR_BYTES).await {
+        Ok(buf) => buf,
+        Err(reason) => return (StatusCode::BAD_GATEWAY, reason).into_response(),
+    };
 
     (
         [
@@ -7237,12 +7674,16 @@ pub async fn get_link_preview_metadata(
     Json(payload): Json<PreviewMetadataRequest>,
 ) -> impl IntoResponse {
     // Require authentication: this performs a server-side fetch of a user-supplied URL.
-    if get_user_id_from_header(&state.db, &headers).await.is_none() {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({"error": "Unauthorized"})),
-        )
-            .into_response();
+    match get_user_id_from_header(&state.db, &headers).await {
+        Ok(Some(_)) => {}
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({"error": "Unauthorized"})),
+            )
+                .into_response();
+        }
     }
 
     // Validate URL
@@ -7281,7 +7722,7 @@ pub async fn get_link_preview_metadata(
     let response = match ssrf_guarded_fetch(
         reqwest::Method::GET,
         &payload.url,
-        Some("Mozilla/5.0 (compatible; OPN.ONL LinkPreview/1.0)"),
+        Some(FETCH_USER_AGENT),
     )
     .await
     {
@@ -7376,52 +7817,31 @@ pub async fn get_link_preview_metadata(
 }
 
 // Helper functions for HTML parsing
+
+/// An attribute value up to the quote it started with: an apostrophe inside
+/// double quotes is part of the text. Read it with [`attribute_value`].
+const ATTRIBUTE_VALUE: &str = r#"(?:"([^"]+)"|'([^']+)')"#;
+
+/// What the one [`ATTRIBUTE_VALUE`] in `pattern` matched, by either quote.
+fn attribute_value<'h>(html: &'h str, pattern: &str) -> Option<&'h str> {
+    let captures = regex::Regex::new(pattern).ok()?.captures(html)?;
+    let value = captures.get(1).or_else(|| captures.get(2))?;
+    Some(value.as_str())
+}
+
 fn extract_meta_content(html: &str, property: &str) -> Option<String> {
-    // Try property attribute (og: tags)
-    let property_pattern = format!(
-        r#"<meta[^>]*property=["']{}["'][^>]*content=["']([^"']+)["']"#,
-        regex::escape(property)
-    );
-    if let Ok(re) = regex::Regex::new(&property_pattern)
-        && let Some(caps) = re.captures(html)
-    {
-        return caps.get(1).map(|m| html_decode(m.as_str()));
-    }
-
-    // Try content before property
-    let property_pattern2 = format!(
-        r#"<meta[^>]*content=["']([^"']+)["'][^>]*property=["']{}["']"#,
-        regex::escape(property)
-    );
-    if let Ok(re) = regex::Regex::new(&property_pattern2)
-        && let Some(caps) = re.captures(html)
-    {
-        return caps.get(1).map(|m| html_decode(m.as_str()));
-    }
-
-    // Try name attribute (description, etc.)
-    let name_pattern = format!(
-        r#"<meta[^>]*name=["']{}["'][^>]*content=["']([^"']+)["']"#,
-        regex::escape(property)
-    );
-    if let Ok(re) = regex::Regex::new(&name_pattern)
-        && let Some(caps) = re.captures(html)
-    {
-        return caps.get(1).map(|m| html_decode(m.as_str()));
-    }
-
-    // Try content before name
-    let name_pattern2 = format!(
-        r#"<meta[^>]*content=["']([^"']+)["'][^>]*name=["']{}["']"#,
-        regex::escape(property)
-    );
-    if let Ok(re) = regex::Regex::new(&name_pattern2)
-        && let Some(caps) = re.captures(html)
-    {
-        return caps.get(1).map(|m| html_decode(m.as_str()));
-    }
-
-    None
+    let property = regex::escape(property);
+    [
+        // og: tags use `property`, the description and twitter: tags `name`,
+        // and either may stand after `content`.
+        format!(r#"<meta[^>]*property=["']{property}["'][^>]*content={ATTRIBUTE_VALUE}"#),
+        format!(r#"<meta[^>]*content={ATTRIBUTE_VALUE}[^>]*property=["']{property}["']"#),
+        format!(r#"<meta[^>]*name=["']{property}["'][^>]*content={ATTRIBUTE_VALUE}"#),
+        format!(r#"<meta[^>]*content={ATTRIBUTE_VALUE}[^>]*name=["']{property}["']"#),
+    ]
+    .iter()
+    .find_map(|pattern| attribute_value(html, pattern))
+    .map(html_decode)
 }
 
 fn extract_title_tag(html: &str) -> Option<String> {
@@ -7432,20 +7852,14 @@ fn extract_title_tag(html: &str) -> Option<String> {
 
 fn extract_favicon(html: &str) -> Option<String> {
     // Try various favicon link patterns
-    let patterns = [
-        r#"<link[^>]*rel=["'](?:shortcut )?icon["'][^>]*href=["']([^"']+)["']"#,
-        r#"<link[^>]*href=["']([^"']+)["'][^>]*rel=["'](?:shortcut )?icon["']"#,
-        r#"<link[^>]*rel=["']apple-touch-icon["'][^>]*href=["']([^"']+)["']"#,
-    ];
-
-    for pattern in patterns {
-        if let Ok(re) = regex::Regex::new(pattern)
-            && let Some(caps) = re.captures(html)
-        {
-            return caps.get(1).map(|m| m.as_str().to_string());
-        }
-    }
-    None
+    [
+        format!(r#"<link[^>]*rel=["'](?:shortcut )?icon["'][^>]*href={ATTRIBUTE_VALUE}"#),
+        format!(r#"<link[^>]*href={ATTRIBUTE_VALUE}[^>]*rel=["'](?:shortcut )?icon["']"#),
+        format!(r#"<link[^>]*rel=["']apple-touch-icon["'][^>]*href={ATTRIBUTE_VALUE}"#),
+    ]
+    .iter()
+    .find_map(|pattern| attribute_value(html, pattern))
+    .map(str::to_string)
 }
 
 fn resolve_url(base: &str, relative: &str) -> String {
@@ -7469,6 +7883,103 @@ fn html_decode(s: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&apos;", "'")
+}
+
+#[cfg(test)]
+mod destination_fetch_tests {
+    use super::*;
+
+    #[test]
+    fn a_meta_value_ends_at_the_quote_it_started_with() {
+        for (html, property, expected) in [
+            (
+                r#"<meta property="og:title" content="Don't panic: it's fine">"#,
+                "og:title",
+                "Don't panic: it's fine",
+            ),
+            (
+                r#"<meta content="Don't panic" property="og:title">"#,
+                "og:title",
+                "Don't panic",
+            ),
+            (
+                r#"<meta name="description" content="It's all here">"#,
+                "description",
+                "It's all here",
+            ),
+            (
+                r#"<meta content="It's all here" name="description">"#,
+                "description",
+                "It's all here",
+            ),
+            (
+                r#"<meta property='og:title' content='The "best" page'>"#,
+                "og:title",
+                r#"The "best" page"#,
+            ),
+            (
+                r#"<meta content='The "best" page' name='description'>"#,
+                "description",
+                r#"The "best" page"#,
+            ),
+            (
+                r#"<meta property="og:title" content="Plain">"#,
+                "og:title",
+                "Plain",
+            ),
+        ] {
+            assert_eq!(
+                extract_meta_content(html, property).as_deref(),
+                Some(expected),
+                "{html}"
+            );
+        }
+        let empty = r#"<meta property="og:title" content="">"#;
+        assert_eq!(extract_meta_content(empty, "og:title"), None);
+    }
+
+    #[test]
+    fn a_favicon_address_ends_at_the_quote_it_started_with() {
+        for html in [
+            r#"<link rel="icon" href="/bob's.ico">"#,
+            r#"<link href="/bob's.ico" rel="shortcut icon">"#,
+            r#"<link rel="apple-touch-icon" href="/bob's.ico">"#,
+        ] {
+            assert_eq!(
+                extract_favicon(html).as_deref(),
+                Some("/bob's.ico"),
+                "{html}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_an_error_answer_to_head_is_asked_again() {
+        for status in [400, 403, 404, 405, 429, 500, 501, 503] {
+            let status = StatusCode::from_u16(status).unwrap();
+            assert!(head_answer_is_inconclusive(status), "{status}");
+        }
+        for status in [200, 204, 301, 304, 308] {
+            let status = StatusCode::from_u16(status).unwrap();
+            assert!(!head_answer_is_inconclusive(status), "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_body_over_the_limit_is_refused_not_cut() {
+        let body = |sizes: &[usize]| {
+            let chunks: Vec<Result<Vec<u8>, ()>> =
+                sizes.iter().map(|size| Ok(vec![7; *size])).collect();
+            futures::stream::iter(chunks)
+        };
+        assert_eq!(read_whole_body(body(&[6, 4]), 10).await, Ok(vec![7; 10]));
+        assert_eq!(read_whole_body(body(&[3]), 10).await, Ok(vec![7; 3]));
+        assert!(read_whole_body(body(&[6, 5]), 10).await.is_err());
+        assert!(read_whole_body(body(&[11]), 10).await.is_err());
+
+        let broken = futures::stream::iter([Ok(vec![7; 3]), Err(())]);
+        assert!(read_whole_body(broken, 10).await.is_err());
+    }
 }
 
 #[cfg(test)]

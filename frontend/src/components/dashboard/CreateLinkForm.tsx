@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, ChevronDown, Copy, Lock, Calendar, Flame, ShieldCheck, MousePointer } from 'lucide-react';
 import { API_ENDPOINTS, SessionExpiredError, authFetch, responseError, shortLinkBase, shortLinkHost, type CheckCodeResponse } from '../../config/api';
 import logger from '../../utils/logger';
@@ -57,6 +57,9 @@ export default function CreateLinkForm({
     orgName = null,
 }: CreateLinkFormProps) {
     const [newUrl, setNewUrl] = useState(initialUrl);
+    // The address as it is now, for an answer that comes after a later render.
+    const urlNow = useRef(newUrl);
+    urlNow.current = newUrl;
     const [alias, setAlias] = useState('');
     const [aliasHint, setAliasHint] = useState<AliasHint | null>(null);
     const [title, setTitle] = useState('');
@@ -249,8 +252,11 @@ export default function CreateLinkForm({
         if (burnAfterReading) body.burn_after_reading = true;
         if (safeLinkInterstitial) body.safe_link_interstitial = true;
         if (orgId != null) body.org_id = orgId;
-        if (folderId) body.folder_id = Number(folderId);
-        if (tagIds.length > 0) body.tag_ids = [...tagIds].sort((a, b) => a - b);
+        // One that was deleted since it was picked is no longer on the form, and
+        // the server would refuse the whole link for it.
+        if (folders.some(folder => String(folder.id) === folderId)) body.folder_id = Number(folderId);
+        const liveTagIds = tagIds.filter(id => tags.some(tag => tag.id === id));
+        if (liveTagIds.length > 0) body.tag_ids = liveTagIds.sort((a, b) => a - b);
 
         try {
             const res = await authFetch(API_ENDPOINTS.links, {
@@ -261,20 +267,27 @@ export default function CreateLinkForm({
             if (res.ok) {
                 const link: { code?: string } | null = await res.json().catch(() => null);
                 if (link?.code) setCreated(`${shortLinkBase()}/${link.code}`);
-                setNewUrl('');
-                setAlias('');
-                setTitle('');
-                setNotes('');
-                setPassword('');
-                setExpiresAt('');
-                setExpiresTime('23:59');
-                setStartsAt('');
-                setMaxClicks('');
-                setBurnAfterReading(false);
-                setSafeLinkInterstitial(false);
-                setFolderId('');
-                setTagIds([]);
-                setShowAdvanced(false);
+                // The next address may have been typed while this one was on its
+                // way. It stays, with whatever was set for it since; what was
+                // sent with this link does not pass to the next.
+                const typedNext = urlNow.current !== newUrl;
+                const reset = <T,>(set: (next: (now: T) => T) => void, sent: T, empty: T) => {
+                    set(now => (typedNext && now !== sent ? now : empty));
+                };
+                reset(setNewUrl, newUrl, '');
+                reset(setAlias, alias, '');
+                reset(setTitle, title, '');
+                reset(setNotes, notes, '');
+                reset(setPassword, password, '');
+                reset(setExpiresAt, expiresAt, '');
+                reset(setExpiresTime, expiresTime, '23:59');
+                reset(setStartsAt, startsAt, '');
+                reset(setMaxClicks, maxClicks, '');
+                reset(setBurnAfterReading, burnAfterReading, false);
+                reset(setSafeLinkInterstitial, safeLinkInterstitial, false);
+                reset(setFolderId, folderId, '');
+                reset(setTagIds, tagIds, []);
+                if (!typedNext) setShowAdvanced(false);
                 onCreated();
             } else {
                 const message = await responseError(res, 'Failed to create link');

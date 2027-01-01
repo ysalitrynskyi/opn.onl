@@ -143,6 +143,19 @@ fn detect_browser(ua: &str) -> Option<String> {
     }
 }
 
+/// Whether `word` stands in `text` with no ASCII letter directly before or
+/// after it. "axios" is not iOS and "microsoft" is not CrOS.
+fn contains_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(start, _)| {
+        let before = text[..start].chars().next_back();
+        let after = text[start + word.len()..].chars().next();
+        ![before, after]
+            .into_iter()
+            .flatten()
+            .any(|c| c.is_ascii_alphabetic())
+    })
+}
+
 /// Detect OS from user agent
 fn detect_os(ua: &str) -> Option<String> {
     let ua_lower = ua.to_lowercase();
@@ -151,7 +164,7 @@ fn detect_os(ua: &str) -> Option<String> {
     if ua_lower.contains("iphone")
         || ua_lower.contains("ipad")
         || ua_lower.contains("ipod")
-        || ua_lower.contains("ios")
+        || contains_word(&ua_lower, "ios")
     {
         Some("iOS".to_string())
     } else if ua_lower.contains("android") {
@@ -165,7 +178,7 @@ fn detect_os(ua: &str) -> Option<String> {
         Some("macOS".to_string())
     } else if ua_lower.contains("linux") {
         Some("Linux".to_string())
-    } else if ua_lower.contains("chromeos") || ua_lower.contains("cros") {
+    } else if ua_lower.contains("chromeos") || contains_word(&ua_lower, "cros") {
         Some("Chrome OS".to_string())
     } else {
         None

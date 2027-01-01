@@ -99,9 +99,9 @@ async fn viewer_cannot_rewrite_org_link_routing() {
     );
 
     // The editor (edit rights) and the owner still can.
-    assert_ne!(
+    assert_eq!(
         put_rules(&server, &editor_token, link_id).await,
-        403,
+        200,
         "editor should be allowed to edit routing"
     );
     assert_eq!(

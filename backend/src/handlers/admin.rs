@@ -21,14 +21,16 @@ use crate::entity::{
 use crate::utils::backup::is_automatic_backup;
 use crate::utils::decode_jwt;
 use crate::utils::email_domain_policy::{
-    blocked_email_domain, count_email_case_collisions, email_domain, is_reserved_email_domain,
-    normalize_email,
+    EmailDomainRejection, blocked_email_domain, count_email_case_collisions, email_domain,
+    is_reserved_email_domain, normalize_email,
 };
 use crate::utils::time::utc_rfc3339;
 use crate::utils::url_policy::{
     canonical_blocked_url, domain_matches, normalize_domain_input, normalize_hostname,
 };
-use crate::utils::validation::{MAX_IDS_PER_REQUEST, ilike_pattern, validation_error_message};
+use crate::utils::validation::{
+    MAX_IDS_PER_REQUEST, check_no_nul, ilike_pattern, validation_error_message,
+};
 use validator::{Validate, ValidationError};
 
 /// A failed count or page is a 500. An empty 200 would show the admin an
@@ -65,7 +67,7 @@ fn suspicious_sql_condition() -> Condition {
     // host's first '/'), trailing slashes aside, its dot plain or encoded.
     // Anchoring to the path is essential — otherwise a plain `.com` / `.run`
     // domain in the host would match. Only the last segment counts: a
-    // repository called `next.js` is not a file.
+    // folder called `tools.run` is not a file.
     let ext_re = format!(
         "links.original_url ~* '^https?://[^/?#]+/[^?#]*(\\.|%2e)({})(/|%2f)*([?#]|$)'",
         alt
@@ -201,6 +203,53 @@ async fn require_admin(
     }
 
     Ok(claims.user_id)
+}
+
+/// Lock every live admin row until `txn` ends, disabled admins included.
+///
+/// Whoever takes an admin away has to do this first, before locking any other
+/// user row. The fixed order (by id) makes such requests queue rather than
+/// deadlock, and the one that waited sees what the one before it left.
+pub(crate) async fn lock_live_admins(
+    txn: &DatabaseTransaction,
+) -> Result<Vec<users::Model>, DbErr> {
+    users::Entity::find()
+        .filter(users::Column::IsAdmin.eq(true))
+        .filter(users::Column::DeletedAt.is_null())
+        .order_by_asc(users::Column::Id)
+        .lock_exclusive()
+        .all(txn)
+        .await
+}
+
+/// [`lock_live_admins`] for an admin acting on another one. `require_admin`
+/// ran before the lock, and the caller may have been removed since: two admins
+/// removing each other would leave none. No handler lets an admin remove
+/// themselves this way, so a caller who still is one is the one that is left.
+async fn lock_admins_as(
+    txn: &DatabaseTransaction,
+    caller: i32,
+) -> Result<Vec<users::Model>, (StatusCode, Json<AdminResponse>)> {
+    let refusal = |status: StatusCode, message: &str| {
+        let message = message.to_string();
+        let body = AdminResponse {
+            success: false,
+            message,
+        };
+        (status, Json(body))
+    };
+    let admins = lock_live_admins(txn).await.map_err(|error| {
+        tracing::error!("Failed to lock the admin accounts: {error}");
+        refusal(StatusCode::INTERNAL_SERVER_ERROR, "Database error")
+    })?;
+    if admins
+        .iter()
+        .any(|admin| admin.id == caller && admin.disabled_at.is_none())
+    {
+        Ok(admins)
+    } else {
+        Err(refusal(StatusCode::FORBIDDEN, "Admin access required"))
+    }
 }
 
 /// Purge any cached redirect entries pointing at a now-blocked exact URL, so the
@@ -450,6 +499,7 @@ async fn invalidate_cache_for_owners(state: &AppState, user_ids: &[i32]) {
     ),
     responses(
         (status = 200, description = "User deleted successfully", body = AdminResponse),
+        (status = 400, description = "User is already deleted"),
         (status = 403, description = "Admin access required"),
         (status = 404, description = "User not found"),
         (status = 409, description = "User still owns organizations with other members"),
@@ -527,6 +577,13 @@ pub async fn delete_user(
                 .into_response();
         }
     };
+
+    if user.is_admin
+        && let Err(refused) = lock_admins_as(&txn, admin_id).await
+    {
+        let _ = txn.rollback().await;
+        return refused.into_response();
+    }
 
     let user = match users::Entity::find_by_id(user_id)
         .lock_exclusive()
@@ -876,21 +933,118 @@ pub async fn hard_delete_user(
             .into_response();
     }
 
-    let txn = match state.db.begin().await {
-        Ok(txn) => txn,
-        Err(_) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(AdminResponse {
-                    success: false,
-                    message: "Failed to delete user".to_string(),
-                }),
-            )
-                .into_response();
+    let demoted = match demote_for_hard_delete(&state.db, admin_id, user_id).await {
+        Ok(demoted) => demoted,
+        Err(refused) => return *refused,
+    };
+    let response = hard_delete_ordinary_user(&state.db, user_id).await;
+    if demoted && !response.status().is_success() {
+        // The account is still there, so it is what it was before.
+        let restored = users::Entity::update_many()
+            .col_expr(users::Column::IsAdmin, Expr::value(true))
+            .filter(users::Column::Id.eq(user_id))
+            .exec(&state.db)
+            .await;
+        if let Err(error) = restored {
+            tracing::error!("Failed to make user {user_id} an admin again: {error}");
         }
+    }
+    response
+}
+
+/// First step of the hard delete of an admin: decide it under the admin locks
+/// and leave an ordinary account. Removing a long click history can take
+/// minutes, and holding the locks for that would stall every other admin.
+/// `false` when the target is not a live admin and nothing changed.
+///
+/// If the server stops before the delete is done, the account stays as an
+/// ordinary one, and the next attempt finishes it.
+async fn demote_for_hard_delete(
+    db: &DatabaseConnection,
+    admin_id: i32,
+    user_id: i32,
+) -> Result<bool, Box<Response>> {
+    let failed = |_: DbErr| Box::new(hard_delete_failed());
+    let live_admin = users::Entity::find_by_id(user_id)
+        .filter(users::Column::IsAdmin.eq(true))
+        .filter(users::Column::DeletedAt.is_null())
+        .one(db)
+        .await
+        .map_err(failed)?;
+    if live_admin.is_none() {
+        return Ok(false);
+    }
+
+    // Every early return drops `txn`, which rolls it back.
+    let txn = db.begin().await.map_err(failed)?;
+    let admins = lock_admins_as(&txn, admin_id)
+        .await
+        .map_err(|refused| Box::new(refused.into_response()))?;
+    if !admins.iter().any(|admin| admin.id == user_id) {
+        return Ok(false);
+    }
+    let split = crate::handlers::organizations::split_owned_orgs(&txn, user_id)
+        .await
+        .map_err(failed)?;
+    if !split.blocking.is_empty() {
+        return Err(Box::new(still_owns_organizations(user_id, &split.blocking)));
+    }
+    users::Entity::update_many()
+        .col_expr(users::Column::IsAdmin, Expr::value(false))
+        .filter(users::Column::Id.eq(user_id))
+        .exec(&txn)
+        .await
+        .map_err(failed)?;
+    txn.commit().await.map_err(failed)?;
+    Ok(true)
+}
+
+fn hard_delete_failed() -> Response {
+    admin_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to delete user")
+}
+
+fn still_owns_organizations(user_id: i32, blocking: &[organizations::Model]) -> Response {
+    let slugs: Vec<&str> = blocking.iter().map(|o| o.slug.as_str()).collect();
+    admin_error(
+        StatusCode::CONFLICT,
+        format!(
+            "User {} still owns organizations with other members: {}. Transfer ownership or delete them first.",
+            user_id,
+            slugs.join(", ")
+        ),
+    )
+}
+
+/// Second step: the delete itself, of an account that is not a live admin.
+async fn hard_delete_ordinary_user(db: &DatabaseConnection, user_id: i32) -> Response {
+    let txn = match db.begin().await {
+        Ok(txn) => txn,
+        Err(_) => return hard_delete_failed(),
     };
 
-    match hard_delete_user_in(&state.db, &txn, user_id).await {
+    // The row stays locked until the end, so nobody can make the account an
+    // admin while it is being removed: it could then remove the other admins
+    // and disappear as the last one.
+    match users::Entity::find_by_id(user_id)
+        .lock_exclusive()
+        .one(&txn)
+        .await
+    {
+        Ok(Some(user)) if user.is_admin && user.deleted_at.is_none() => {
+            let _ = txn.rollback().await;
+            return admin_error(
+                StatusCode::CONFLICT,
+                "This user was just made an admin. Please try again",
+            );
+        }
+        Ok(_) => {}
+        Err(_) => {
+            let _ = txn.rollback().await;
+            return hard_delete_failed();
+        }
+    }
+
+    match hard_delete_user_in(db, &txn, user_id).await {
         Ok(()) => {
             if txn.commit().await.is_err() {
                 return (
@@ -927,15 +1081,7 @@ pub async fn hard_delete_user(
         }
         Err(HardDeleteError::OwnsOrganizations(blocking)) => {
             let _ = txn.rollback().await;
-            let slugs: Vec<&str> = blocking.iter().map(|o| o.slug.as_str()).collect();
-            (StatusCode::CONFLICT, Json(AdminResponse {
-                success: false,
-                message: format!(
-                    "User {} still owns organizations with other members: {}. Transfer ownership or delete them first.",
-                    user_id,
-                    slugs.join(", ")
-                ),
-            })).into_response()
+            still_owns_organizations(user_id, &blocking)
         }
         Err(HardDeleteError::Db(_)) => {
             let _ = txn.rollback().await;
@@ -1241,6 +1387,7 @@ pub async fn restore_user(
         (status = 403, description = "Admin access required"),
         (status = 404, description = "User not found"),
         (status = 409, description = "User email domain remains blocked"),
+        (status = 503, description = "The email domain could not be checked; try again", body = AdminResponse),
     ),
     tag = "Admin",
     security(("bearer_auth" = []))
@@ -1300,10 +1447,13 @@ pub async fn enable_user(
             .into_response();
     }
 
-    if crate::utils::email_domain_policy::ensure_email_domain_allowed(&state.db, &user.email)
-        .await
-        .is_err()
-    {
+    let domain =
+        crate::utils::email_domain_policy::ensure_email_domain_allowed(&state.db, &user.email)
+            .await;
+    if let Err(unverified @ EmailDomainRejection::Unverified) = &domain {
+        return admin_error(unverified.status(), unverified.public_message());
+    }
+    if domain.is_err() {
         return (
             StatusCode::CONFLICT,
             Json(AdminResponse {
@@ -1655,6 +1805,7 @@ pub async fn make_admin(
     ),
     responses(
         (status = 200, description = "Admin status removed", body = AdminResponse),
+        (status = 400, description = "User is not an admin"),
         (status = 403, description = "Admin access required or cannot demote self"),
         (status = 404, description = "User not found"),
     ),
@@ -1683,53 +1834,47 @@ pub async fn remove_admin(
             .into_response();
     }
 
-    let user = users::Entity::find_by_id(user_id)
-        .filter(users::Column::DeletedAt.is_null())
-        .one(&state.db)
-        .await
-        .unwrap_or(None);
-
-    if let Some(user) = user {
-        if !user.is_admin {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(AdminResponse {
-                    success: false,
-                    message: "User is not an admin".to_string(),
-                }),
-            )
-                .into_response();
+    let failed = || admin_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to update user");
+    let txn = match state.db.begin().await {
+        Ok(txn) => txn,
+        Err(_) => return failed(),
+    };
+    let admins = match lock_admins_as(&txn, admin_id).await {
+        Ok(admins) => admins,
+        Err(refused) => {
+            let _ = txn.rollback().await;
+            return refused.into_response();
         }
+    };
 
-        let mut active_user: users::ActiveModel = user.into();
-        active_user.is_admin = Set(false);
+    let Some(user) = admins.into_iter().find(|admin| admin.id == user_id) else {
+        let known = users::Entity::find_by_id(user_id)
+            .filter(users::Column::DeletedAt.is_null())
+            .one(&txn)
+            .await;
+        let _ = txn.rollback().await;
+        return match known {
+            Ok(Some(_)) => admin_error(StatusCode::BAD_REQUEST, "User is not an admin"),
+            Ok(None) => admin_error(StatusCode::NOT_FOUND, "User not found"),
+            Err(_) => failed(),
+        };
+    };
 
-        if active_user.update(&state.db).await.is_err() {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(AdminResponse {
-                    success: false,
-                    message: "Failed to update user".to_string(),
-                }),
-            )
-                .into_response();
-        }
-
-        return (
-            StatusCode::OK,
-            Json(AdminResponse {
-                success: true,
-                message: format!("Admin status removed from user {}", user_id),
-            }),
-        )
-            .into_response();
+    let mut active_user: users::ActiveModel = user.into();
+    active_user.is_admin = Set(false);
+    if active_user.update(&txn).await.is_err() {
+        let _ = txn.rollback().await;
+        return failed();
+    }
+    if txn.commit().await.is_err() {
+        return failed();
     }
 
     (
-        StatusCode::NOT_FOUND,
+        StatusCode::OK,
         Json(AdminResponse {
-            success: false,
-            message: "User not found".to_string(),
+            success: true,
+            message: format!("Admin status removed from user {}", user_id),
         }),
     )
         .into_response()
@@ -1771,7 +1916,10 @@ pub struct BlockedDomainResponse {
     pub reason: Option<String>,
     pub blocked_by: Option<i32>,
     pub created_at: String,
-    pub affected_links: u64,
+    /// Links this block deleted. Only in the answer to a new block: the count
+    /// is not stored, so the list leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub affected_links: Option<u64>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1781,7 +1929,10 @@ pub struct BlockedEmailDomainResponse {
     pub reason: Option<String>,
     pub blocked_by: Option<i32>,
     pub created_at: String,
-    pub affected_users: u64,
+    /// Accounts this block disabled. Only in the answer to a new block: the
+    /// count is not stored, so the list leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub affected_users: Option<u64>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -2102,6 +2253,7 @@ pub async fn block_link(
     responses(
         (status = 200, description = "List of blocked links", body = Vec<BlockedLinkResponse>),
         (status = 403, description = "Admin access required"),
+        (status = 500, description = "Database error"),
     ),
     tag = "Admin",
     security(("bearer_auth" = []))
@@ -2114,11 +2266,14 @@ pub async fn get_blocked_links(
         return e.into_response();
     }
 
-    let blocked = blocked_links::Entity::find()
+    let blocked = match blocked_links::Entity::find()
         .order_by_desc(blocked_links::Column::CreatedAt)
         .all(&state.db)
         .await
-        .unwrap_or_default();
+    {
+        Ok(rows) => rows,
+        Err(error) => return list_failed("blocked links", error),
+    };
 
     let responses: Vec<BlockedLinkResponse> = blocked
         .into_iter()
@@ -2318,7 +2473,7 @@ pub async fn block_domain(
             reason: result.reason,
             blocked_by: result.blocked_by,
             created_at: utc_rfc3339(result.created_at),
-            affected_links: affected_codes.len() as u64,
+            affected_links: Some(affected_codes.len() as u64),
         }),
     )
         .into_response()
@@ -2331,6 +2486,7 @@ pub async fn block_domain(
     responses(
         (status = 200, description = "List of blocked domains", body = Vec<BlockedDomainResponse>),
         (status = 403, description = "Admin access required"),
+        (status = 500, description = "Database error"),
     ),
     tag = "Admin",
     security(("bearer_auth" = []))
@@ -2343,11 +2499,14 @@ pub async fn get_blocked_domains(
         return e.into_response();
     }
 
-    let blocked = blocked_domains::Entity::find()
+    let blocked = match blocked_domains::Entity::find()
         .order_by_desc(blocked_domains::Column::CreatedAt)
         .all(&state.db)
         .await
-        .unwrap_or_default();
+    {
+        Ok(rows) => rows,
+        Err(error) => return list_failed("blocked domains", error),
+    };
 
     let responses: Vec<BlockedDomainResponse> = blocked
         .into_iter()
@@ -2357,7 +2516,7 @@ pub async fn get_blocked_domains(
             reason: b.reason,
             blocked_by: b.blocked_by,
             created_at: utc_rfc3339(b.created_at),
-            affected_links: 0,
+            affected_links: None,
         })
         .collect();
 
@@ -2592,7 +2751,7 @@ pub async fn block_email_domain(
             reason: result.reason,
             blocked_by: result.blocked_by,
             created_at: utc_rfc3339(result.created_at),
-            affected_users: disabled_user_ids.len() as u64,
+            affected_users: Some(disabled_user_ids.len() as u64),
         }),
     )
         .into_response()
@@ -2605,6 +2764,7 @@ pub async fn block_email_domain(
     responses(
         (status = 200, description = "List of blocked email domains", body = Vec<BlockedEmailDomainResponse>),
         (status = 403, description = "Admin access required"),
+        (status = 500, description = "Database error"),
     ),
     tag = "Admin",
     security(("bearer_auth" = []))
@@ -2617,11 +2777,14 @@ pub async fn get_blocked_email_domains(
         return e.into_response();
     }
 
-    let blocked = blocked_email_domains::Entity::find()
+    let blocked = match blocked_email_domains::Entity::find()
         .order_by_desc(blocked_email_domains::Column::CreatedAt)
         .all(&state.db)
         .await
-        .unwrap_or_default();
+    {
+        Ok(rows) => rows,
+        Err(error) => return list_failed("blocked email domains", error),
+    };
 
     let responses = blocked
         .into_iter()
@@ -2631,7 +2794,7 @@ pub async fn get_blocked_email_domains(
             reason: b.reason,
             blocked_by: b.blocked_by,
             created_at: utc_rfc3339(b.created_at),
-            affected_users: 0,
+            affected_users: None,
         })
         .collect::<Vec<_>>();
 
@@ -2693,6 +2856,7 @@ pub async fn unblock_email_domain(
     params(AdminUsersQuery),
     responses(
         (status = 200, description = "Paginated list of users with link/click aggregates", body = AdminUsersListResponse),
+        (status = 400, description = "`search` holds a NUL character"),
         (status = 403, description = "Admin access required"),
         (status = 500, description = "Database error"),
     ),
@@ -2743,6 +2907,9 @@ pub async fn get_all_users(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
+        if let Err(e) = check_no_nul("search", search) {
+            return json_error(StatusCode::BAD_REQUEST, e);
+        }
         let pattern = ilike_pattern(search);
         finder = finder.filter(
             Condition::any()
@@ -2783,7 +2950,7 @@ pub async fn get_all_users(
     let mut orgs_owned_counts: HashMap<i32, i64> = HashMap::new();
 
     if !user_ids.is_empty() {
-        let rows: Vec<(Option<i32>, i64, Option<i64>)> = links::Entity::find()
+        let rows: Vec<(Option<i32>, i64, Option<i64>)> = match links::Entity::find()
             .select_only()
             .column(links::Column::UserId)
             .column_as(links::Column::Id.count(), "links_count")
@@ -2794,14 +2961,17 @@ pub async fn get_all_users(
             .into_tuple()
             .all(&state.db)
             .await
-            .unwrap_or_default();
+        {
+            Ok(rows) => rows,
+            Err(error) => return list_failed("admin users", error),
+        };
         for (user_id, count, clicks) in rows {
             if let Some(user_id) = user_id {
                 link_stats.insert(user_id, (count, clicks.unwrap_or(0)));
             }
         }
 
-        let rows: Vec<(i32, i64)> = api_keys::Entity::find()
+        let rows: Vec<(i32, i64)> = match api_keys::Entity::find()
             .select_only()
             .column(api_keys::Column::UserId)
             .column_as(api_keys::Column::Id.count(), "count")
@@ -2810,10 +2980,13 @@ pub async fn get_all_users(
             .into_tuple()
             .all(&state.db)
             .await
-            .unwrap_or_default();
+        {
+            Ok(rows) => rows,
+            Err(error) => return list_failed("admin users", error),
+        };
         api_key_counts.extend(rows);
 
-        let rows: Vec<(i32, i64)> = passkeys::Entity::find()
+        let rows: Vec<(i32, i64)> = match passkeys::Entity::find()
             .select_only()
             .column(passkeys::Column::UserId)
             .column_as(passkeys::Column::Id.count(), "count")
@@ -2822,10 +2995,13 @@ pub async fn get_all_users(
             .into_tuple()
             .all(&state.db)
             .await
-            .unwrap_or_default();
+        {
+            Ok(rows) => rows,
+            Err(error) => return list_failed("admin users", error),
+        };
         passkey_counts.extend(rows);
 
-        let rows: Vec<(i32, i64)> = organizations::Entity::find()
+        let rows: Vec<(i32, i64)> = match organizations::Entity::find()
             .select_only()
             .column(organizations::Column::OwnerId)
             .column_as(organizations::Column::Id.count(), "count")
@@ -2834,7 +3010,10 @@ pub async fn get_all_users(
             .into_tuple()
             .all(&state.db)
             .await
-            .unwrap_or_default();
+        {
+            Ok(rows) => rows,
+            Err(error) => return list_failed("admin users", error),
+        };
         orgs_owned_counts.extend(rows);
     }
 
@@ -2927,10 +3106,12 @@ pub struct AdminLinkResponse {
     pub safe_link_interstitial: bool,
     pub bio_visible: bool,
     pub has_password: bool,
+    /// Whether the short link is served: also false when its owner is disabled
+    /// or deleted, or its destination is blocked.
     pub is_active: bool,
     pub inactive_reason: Option<String>,
-    /// True when the destination trips an abuse heuristic (dangerous file type
-    /// or raw-IP host). Computed live, independent of the creation-time guard.
+    /// True when the destination trips an abuse heuristic (dangerous file type,
+    /// raw-IP host, or a name reserved for tests and examples). Computed live, independent of the creation-time guard.
     pub suspicious: bool,
     /// Human-readable reason the link is flagged, when `suspicious`.
     pub suspicion_reason: Option<String>,
@@ -2951,6 +3132,7 @@ pub struct AdminLinksListResponse {
     params(AdminLinksQuery),
     responses(
         (status = 200, description = "Paginated list of all links with owner info", body = AdminLinksListResponse),
+        (status = 400, description = "`search` holds a NUL character"),
         (status = 403, description = "Admin access required"),
         (status = 500, description = "Database error"),
     ),
@@ -2992,6 +3174,9 @@ pub async fn get_all_links(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
+        if let Err(e) = check_no_nul("search", search) {
+            return json_error(StatusCode::BAD_REQUEST, e);
+        }
         let pattern = ilike_pattern(search);
         finder = finder.filter(
             Condition::any()
@@ -3031,11 +3216,39 @@ pub async fn get_all_links(
         Err(error) => return list_failed("admin links", error),
     };
 
+    // What else stops a link: the redirect also refuses one whose owner is
+    // disabled or deleted, and one whose destination is on the blocklist.
+    let stopped_by_owner = match crate::utils::link_owner::stopped_by_owner(
+        &state.db,
+        rows.iter().map(|(link, _)| link),
+    )
+    .await
+    {
+        Ok(stopped) => stopped,
+        Err(error) => return list_failed("admin links", error),
+    };
+    let mut blocked_cache: HashMap<String, bool> = HashMap::new();
+    let mut stopped: HashMap<i32, &'static str> = HashMap::new();
+    for (link, _) in rows.iter().filter(|(link, _)| link.is_active()) {
+        if let Some(reason) = stopped_by_owner.get(&link.id) {
+            stopped.insert(link.id, reason);
+            continue;
+        }
+        match cached_destination_blocked(&state.db, &link.original_url, &mut blocked_cache).await {
+            Ok(true) => {
+                stopped.insert(link.id, "Destination is blocked");
+            }
+            Ok(false) => {}
+            Err(error) => return list_failed("admin links", error),
+        }
+    }
+
     let responses: Vec<AdminLinkResponse> = rows
         .into_iter()
         .map(|(link, owner)| {
-            let is_active = link.is_active();
-            let inactive_reason = link.inactive_reason().map(str::to_string);
+            let stopped = stopped.get(&link.id).copied();
+            let is_active = link.is_active() && stopped.is_none();
+            let inactive_reason = link.inactive_reason().or(stopped).map(str::to_string);
             let suspicion_reason = crate::utils::url_policy::suspicion_reason(&link.original_url);
             AdminLinkResponse {
                 id: link.id,
@@ -3686,6 +3899,7 @@ pub struct AdminOrgsListResponse {
     params(AdminOrgsQuery),
     responses(
         (status = 200, description = "Paginated list of all organizations", body = AdminOrgsListResponse),
+        (status = 400, description = "`search` holds a NUL character"),
         (status = 403, description = "Admin access required"),
         (status = 500, description = "Database error"),
     ),
@@ -3711,6 +3925,9 @@ pub async fn get_all_orgs(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
+        if let Err(e) = check_no_nul("search", search) {
+            return json_error(StatusCode::BAD_REQUEST, e);
+        }
         let pattern = ilike_pattern(search);
         finder = finder.filter(
             Condition::any()
@@ -3745,7 +3962,7 @@ pub async fn get_all_orgs(
     let mut owner_emails: HashMap<i32, String> = HashMap::new();
 
     if !org_ids.is_empty() {
-        let rows: Vec<(i32, i64)> = org_members::Entity::find()
+        let rows: Vec<(i32, i64)> = match org_members::Entity::find()
             .select_only()
             .column(org_members::Column::OrgId)
             .column_as(org_members::Column::Id.count(), "count")
@@ -3756,10 +3973,13 @@ pub async fn get_all_orgs(
             .into_tuple()
             .all(&state.db)
             .await
-            .unwrap_or_default();
+        {
+            Ok(rows) => rows,
+            Err(error) => return list_failed("admin orgs", error),
+        };
         member_counts.extend(rows);
 
-        let rows: Vec<(Option<i32>, i64)> = links::Entity::find()
+        let rows: Vec<(Option<i32>, i64)> = match links::Entity::find()
             .select_only()
             .column(links::Column::OrgId)
             .column_as(links::Column::Id.count(), "count")
@@ -3769,18 +3989,24 @@ pub async fn get_all_orgs(
             .into_tuple()
             .all(&state.db)
             .await
-            .unwrap_or_default();
+        {
+            Ok(rows) => rows,
+            Err(error) => return list_failed("admin orgs", error),
+        };
         for (org_id, count) in rows {
             if let Some(org_id) = org_id {
                 link_counts.insert(org_id, count);
             }
         }
 
-        let owners = users::Entity::find()
+        let owners = match users::Entity::find()
             .filter(users::Column::Id.is_in(owner_ids))
             .all(&state.db)
             .await
-            .unwrap_or_default();
+        {
+            Ok(rows) => rows,
+            Err(error) => return list_failed("admin orgs", error),
+        };
         for owner in owners {
             owner_emails.insert(owner.id, owner.email);
         }
@@ -3839,7 +4065,7 @@ async fn day_counts(
     db: &DatabaseConnection,
     table: &str,
     cutoff: chrono::NaiveDateTime,
-) -> HashMap<String, i64> {
+) -> Result<HashMap<String, i64>, DbErr> {
     let sql = format!(
         "SELECT to_char(created_at::date, 'YYYY-MM-DD') AS day, COUNT(*)::bigint AS cnt \
          FROM {} WHERE created_at >= $1 GROUP BY 1",
@@ -3851,19 +4077,11 @@ async fn day_counts(
             &sql,
             [cutoff.into()],
         ))
-        .await
-        .unwrap_or_default();
+        .await?;
 
-    let mut map = HashMap::new();
-    for row in rows {
-        if let (Ok(day), Ok(cnt)) = (
-            row.try_get::<String>("", "day"),
-            row.try_get::<i64>("", "cnt"),
-        ) {
-            map.insert(day, cnt);
-        }
-    }
-    map
+    rows.iter()
+        .map(|row| Ok((row.try_get("", "day")?, row.try_get("", "cnt")?)))
+        .collect()
 }
 
 /// Daily signups, link creations, and clicks for the admin overview chart
@@ -3874,6 +4092,7 @@ async fn day_counts(
     responses(
         (status = 200, description = "Per-day activity for the requested window", body = AdminActivityResponse),
         (status = 403, description = "Admin access required"),
+        (status = 500, description = "Database error"),
     ),
     tag = "Admin",
     security(("bearer_auth" = []))
@@ -3894,9 +4113,17 @@ pub async fn get_admin_activity(
         .and_hms_opt(0, 0, 0)
         .unwrap_or_else(|| Utc::now().naive_utc());
 
-    let users_by_day = day_counts(&state.db, "users", cutoff).await;
-    let links_by_day = day_counts(&state.db, "links", cutoff).await;
-    let clicks_by_day = day_counts(&state.db, "click_events", cutoff).await;
+    let counts = async {
+        Ok::<_, DbErr>((
+            day_counts(&state.db, "users", cutoff).await?,
+            day_counts(&state.db, "links", cutoff).await?,
+            day_counts(&state.db, "click_events", cutoff).await?,
+        ))
+    };
+    let (users_by_day, links_by_day, clicks_by_day) = match counts.await {
+        Ok(counts) => counts,
+        Err(error) => return list_failed("admin activity", error),
+    };
 
     // Emit every day in the window, zero-filled, so charts don't skip days.
     let mut out = Vec::with_capacity(days as usize);
@@ -3975,7 +4202,7 @@ pub struct AdminReportResponse {
     pub resolved_at: Option<String>,
     pub resolved_by: Option<i32>,
     pub link_id: Option<i32>,
-    /// active, blocked, or deleted.
+    /// active, blocked, disabled (its owner is disabled or deleted), or deleted.
     pub link_status: String,
     /// Destination stored when the report was filed. Blocking uses this URL.
     pub destination_url: String,
@@ -4013,6 +4240,7 @@ fn report_link_fields(
     link: Option<&links::Model>,
     owners: &HashMap<i32, String>,
     blocked: Option<bool>,
+    owner_stopped: bool,
 ) -> (String, Option<String>, Option<String>) {
     let Some(link) = link else {
         return ("deleted".to_string(), None, None);
@@ -4024,6 +4252,8 @@ fn report_link_fields(
     }
     let link_status = if blocked.unwrap_or(false) {
         "blocked"
+    } else if owner_stopped {
+        "disabled"
     } else {
         "active"
     };
@@ -4154,6 +4384,15 @@ pub async fn list_reports(
         }
     };
 
+    let stopped_by_owner =
+        match crate::utils::link_owner::stopped_by_owner(&state.db, links_by_id.values()).await {
+            Ok(stopped) => stopped,
+            Err(error) => {
+                tracing::error!("abuse report owner standing failed: {error}");
+                return admin_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load reports");
+            }
+        };
+
     let mut blocked_cache: HashMap<String, bool> = HashMap::new();
     let mut reports = Vec::with_capacity(rows.len());
     for row in rows {
@@ -4175,8 +4414,9 @@ pub async fn list_reports(
             }
             _ => None,
         };
+        let owner_stopped = link.is_some_and(|link| stopped_by_owner.contains_key(&link.id));
         let (link_status, current_destination_url, owner_email) =
-            report_link_fields(link, &owners, blocked);
+            report_link_fields(link, &owners, blocked, owner_stopped);
         reports.push(AdminReportResponse {
             id: row.id,
             code: row.code,

@@ -244,7 +244,6 @@ describe('Admin Page', () => {
             reason: 'Malware',
             blocked_by: 1,
             created_at: '2024-01-01T00:00:00Z',
-            affected_links: 2,
         },
     ];
 
@@ -255,7 +254,6 @@ describe('Admin Page', () => {
             reason: 'Disposable mail',
             blocked_by: 1,
             created_at: '2024-01-01T00:00:00Z',
-            affected_users: 1,
         },
     ];
 
@@ -494,6 +492,8 @@ describe('Admin Page', () => {
             render(<Admin />);
 
             const banner = await screen.findByRole('link', { name: /suspicious link/i });
+            // The count covers three rules; the sentence has to name all three.
+            expect(screen.getByText(/they point at program files, bare IP addresses or test addresses such as example\.com/i)).toBeInTheDocument();
             fireEvent.click(banner);
 
             await waitFor(() => {
@@ -998,6 +998,45 @@ describe('Admin Page', () => {
             expect(await screen.findByText(/malicious\.com/)).toBeInTheDocument();
         });
 
+        it('prints no affected or disabled count on the rows of the lists', async () => {
+            // The list answers carry no counts. A server that still sent a zero
+            // must not make the page claim that nothing was hit.
+            const served = global.fetch as unknown as (url: string, init?: RequestInit) => Promise<unknown>;
+            global.fetch = vi.fn((url: string, init?: RequestInit) => {
+                const rows = url.includes('/admin/blocked/domains')
+                    ? mockBlockedDomains.map((row) => ({ ...row, affected_links: 0 }))
+                    : url.includes('/admin/blocked/email-domains')
+                        ? mockBlockedEmailDomains.map((row) => ({ ...row, affected_users: 0 }))
+                        : null;
+                return rows ? Promise.resolve({ ok: true, json: () => Promise.resolve(rows) }) : served(url, init);
+            }) as any;
+            render(<Admin />);
+            await openBlockedTab();
+
+            expect(await screen.findByText('spam.com')).toBeInTheDocument();
+            expect(screen.getByText('throwaway.testmail')).toBeInTheDocument();
+            expect(screen.queryByText(/\d+ (links? affected|accounts? disabled)/i)).not.toBeInTheDocument();
+        });
+
+        it('says before a domain block that its links can be restored only until they are permanently removed', async () => {
+            render(<Admin />);
+            await openBlockedTab();
+
+            fireEvent.change(await screen.findByPlaceholderText(/malicious-domain/i), { target: { value: 'evil.com' } });
+            fireEvent.click(screen.getAllByRole('button', { name: /^block$/i })[1]);
+
+            expect(await confirmDialog()).toMatch(/permanently removed/i);
+        });
+
+        it('says after a domain unblock that the deleted links can be permanently removed', async () => {
+            render(<Admin />);
+            await openBlockedTab();
+
+            fireEvent.click(await screen.findByRole('button', { name: /unblock spam\.com/i }));
+
+            expect(await screen.findByText(/domain unblocked.*permanently removed/i)).toBeInTheDocument();
+        });
+
         it('can unblock URL', async () => {
             render(<Admin />);
             await openBlockedTab();
@@ -1113,6 +1152,20 @@ describe('Admin Page', () => {
                     expect.objectContaining({ method: 'DELETE' }),
                 );
             });
+        });
+
+        it('shows what the server says when a restored account stays disabled', async () => {
+            const said = 'User 3 restored but left disabled: the email domain throwaway.testmail is blocked. Enable the user once the block is removed';
+            const served = global.fetch as unknown as (url: string, init?: RequestInit) => Promise<unknown>;
+            global.fetch = vi.fn((url: string, init?: RequestInit) => url.endsWith('/restore')
+                ? Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, message: said }) })
+                : served(url, init)) as any;
+            render(<Admin />);
+            await openUsersTab();
+
+            fireEvent.click(await screen.findByRole('button', { name: /restore/i }));
+
+            expect(await screen.findByText(said)).toBeInTheDocument();
         });
 
         it('can restore deleted user', async () => {
@@ -1265,6 +1318,36 @@ describe('Admin Page', () => {
                     expect.objectContaining({ method: 'DELETE' })
                 );
             });
+        });
+
+        it('says before a link is deleted until when it can be restored', async () => {
+            render(<Admin />);
+            await openLinksTab();
+
+            await screen.findByText('/abc123');
+            fireEvent.click(rowAction('Delete link abc123'));
+
+            expect(await confirmDialog()).toMatch(/restore it until it is permanently removed/i);
+        });
+
+        it('says before a domain is blocked from a link that the links can be permanently removed', async () => {
+            render(<Admin />);
+            await openLinksTab();
+
+            await screen.findByText('/abc123');
+            fireEvent.click(rowAction('Block domain of abc123'));
+
+            expect(await confirmDialog()).toMatch(/permanently removed/i);
+        });
+
+        it('says before a bulk delete until when the links can be restored', async () => {
+            render(<Admin />);
+            await openLinksTab();
+
+            fireEvent.click(await screen.findByRole('checkbox', { name: 'Select link abc123' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+
+            expect(await confirmDialog()).toMatch(/until they are permanently removed/i);
         });
 
         it('can restore a deleted link', async () => {

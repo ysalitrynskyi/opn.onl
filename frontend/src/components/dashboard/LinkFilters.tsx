@@ -22,6 +22,7 @@ interface LinkFiltersProps {
     onTagChange: (id: number | null) => void;
     /** False for a team viewer: the API refuses their folder and tag changes. */
     canManage?: boolean;
+    onOrganizeOpened: () => void;
     /** A folder or tag was created, renamed or recoloured. */
     onOrganizeChanged: (kind: 'folder' | 'tag') => void;
     onFolderDeleted: (id: number) => void;
@@ -55,6 +56,7 @@ export default function LinkFilters({
     tagId,
     onTagChange,
     canManage = true,
+    onOrganizeOpened,
     onOrganizeChanged,
     onFolderDeleted,
     onTagDeleted,
@@ -184,6 +186,7 @@ export default function LinkFilters({
                             orgId={orgId}
                             folders={folders}
                             tags={tags}
+                            onOpened={onOrganizeOpened}
                             onChanged={onOrganizeChanged}
                             onFolderDeleted={onFolderDeleted}
                             onTagDeleted={onTagDeleted}

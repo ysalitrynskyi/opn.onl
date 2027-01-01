@@ -79,8 +79,13 @@ function CopyBlock({ text, name, thing, primary = false, onCopied }: {
     );
 }
 
-export default function ApiKeysPart({ initialKeys, onError, onSuccess }: Pick<PartProps, 'onError' | 'onSuccess'> & { initialKeys: ApiKeyRow[] }) {
-    const [apiKeys, setApiKeys] = useState(initialKeys);
+interface ApiKeysPartProps extends Pick<PartProps, 'onError' | 'onSuccess'> {
+    /** Null when the list could not be loaded, which the page says above this part. */
+    apiKeys: ApiKeyRow[] | null;
+    onKeys: (change: (keys: ApiKeyRow[] | null) => ApiKeyRow[] | null) => void;
+}
+
+export default function ApiKeysPart({ apiKeys, onKeys, onError, onSuccess }: ApiKeysPartProps) {
     const [newKeyName, setNewKeyName] = useState('');
     const [keyScope, setKeyScope] = useState<ApiKeyScopeChoice>('full');
     const [keyExpiry, setKeyExpiry] = useState<ApiKeyExpiryChoice>('never');
@@ -114,7 +119,8 @@ export default function ApiKeysPart({ initialKeys, onError, onSuccess }: Pick<Pa
             // No reload here: one that fails can take the page away, and the
             // key with it. The plaintext secret is shown once.
             if (data.id != null) {
-                setApiKeys(prev => [{
+                // Not onto a list that did not load: one key would look like all of them.
+                onKeys(prev => prev && [{
                     id: data.id,
                     name: data.name || 'API key',
                     key_prefix: data.key_prefix || String(data.key).slice(0, 12),
@@ -142,7 +148,7 @@ export default function ApiKeysPart({ initialKeys, onError, onSuccess }: Pick<Pa
             if (!res.ok) {
                 throw new Error(await responseError(res, 'Failed to revoke API key'));
             }
-            setApiKeys(prev => prev.filter(k => k.id !== id));
+            onKeys(prev => prev && prev.filter(k => k.id !== id));
             onSuccess('API key revoked');
         } catch (err) {
             onError(errorMessage(err));
@@ -165,7 +171,7 @@ export default function ApiKeysPart({ initialKeys, onError, onSuccess }: Pick<Pa
                 </section>
             )}
 
-            {apiKeys.length > 0 && (
+            {apiKeys && apiKeys.length > 0 && (
                 <ul aria-label="API keys" className="mt-6 divide-y divide-line2 border-y border-line2">
                     {apiKeys.map(k => (
                         <li key={k.id} className="flex items-start justify-between gap-3 py-3">

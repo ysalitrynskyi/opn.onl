@@ -13,7 +13,7 @@ import EditModal from '../components/dashboard/EditModal';
 import QRModal from '../components/dashboard/QRModal';
 import PreviewModal from '../components/dashboard/PreviewModal';
 import BulkImportModal, { type BulkReport } from '../components/dashboard/BulkImportModal';
-import { parseBulkUrls, readBulkErrors } from '../components/dashboard/bulkImport';
+import { readBulkErrors, splitBulkLines } from '../components/dashboard/bulkImport';
 import Skeleton from '../components/dashboard/Skeleton';
 import CreateLinkForm from '../components/dashboard/CreateLinkForm';
 import LinkFilters from '../components/dashboard/LinkFilters';
@@ -58,6 +58,15 @@ const LINK_GONE_MESSAGE = 'This link no longer exists or you no longer have acce
 function updateFailureMessage(status: number, message: string) {
     if (status === 403 && message === EDIT_DENIED_MESSAGE) return LINK_GONE_MESSAGE;
     return message;
+}
+
+/** The link's team (null: personal) when it is not the one that is open, else undefined. */
+function otherTeam(link: LinkData, openOrg: number | null): number | null | undefined {
+    return link.org_id === undefined || link.org_id === openOrg ? undefined : link.org_id;
+}
+
+function pickLabel(item: CatalogItem | undefined) {
+    return item && { name: item.name, color: item.color };
 }
 
 export default function Dashboard() {
@@ -190,7 +199,7 @@ export default function Dashboard() {
                 // One modal per press, topmost first: the bulk-import modal
                 // renders after the rest, so it paints over any of them.
                 if (showBulkImport) {
-                    setShowBulkImport(false);
+                    if (!bulkImporting) setShowBulkImport(false);
                 } else if (previewLink) {
                     setPreviewLink(null);
                 } else if (shareLink) {
@@ -209,12 +218,12 @@ export default function Dashboard() {
 
     // Bulk import handler
     const handleBulkImport = async () => {
-        const urls = parseBulkUrls(bulkUrls);
+        const { urls, rejected } = splitBulkLines(bulkUrls);
 
         if (urls.length === 0) {
             setBulkReport({
-                message: 'No valid URLs found. Each line should contain a valid URL starting with http:// or https://',
-                failures: [],
+                message: 'No web address found. Put one on each line, like example.org/page.',
+                failures: rejected,
             });
             return;
         }
@@ -235,7 +244,7 @@ export default function Dashboard() {
                 fetchLinks();
 
                 const errors: string[] = Array.isArray(data.errors) ? data.errors : [];
-                if (errors.length === 0) {
+                if (errors.length === 0 && rejected.length === 0) {
                     setShowBulkImport(false);
                     setBulkUrls('');
                     return;
@@ -249,10 +258,11 @@ export default function Dashboard() {
                     errors,
                     Array.isArray(data.failed) ? data.failed : undefined,
                 );
-                setBulkUrls(remaining.join('\n'));
+                const failed = [...failures, ...rejected];
+                setBulkUrls([...remaining, ...rejected.map(line => line.url)].join('\n'));
                 setBulkReport({
-                    message: `Created ${created} ${pluralize(created, 'link')}. ${failures.length} failed.`,
-                    failures,
+                    message: `Created ${created} ${pluralize(created, 'link')}. ${failed.length} failed.`,
+                    failures: failed,
                 });
             } else {
                 const data = await res.json().catch(() => null);
@@ -272,9 +282,20 @@ export default function Dashboard() {
     // filter below must too or the two would disagree on what matches.
     const searchTerm = searchQuery.trim();
 
+    // The rows came with their tags' names and colours at the time. A tag
+    // renamed in Manage since then is drawn, and found, by its current ones.
+    const taggedLinks = useMemo(() => {
+        const current = new Map(tags.map(tag => [tag.id, tag]));
+        return links.map(link => (
+            link.tags?.some(tag => current.has(tag.id))
+                ? { ...link, tags: link.tags.map(tag => ({ ...tag, ...pickLabel(current.get(tag.id)) })) }
+                : link
+        ));
+    }, [links, tags]);
+
     // Filter and sort links
     const filteredLinks = useMemo(() => {
-        let result = [...links];
+        let result = [...taggedLinks];
 
         // Search filter
         if (searchTerm) {
@@ -304,7 +325,7 @@ export default function Dashboard() {
         });
 
         return result;
-    }, [links, searchTerm, sortBy, sortOrder]);
+    }, [taggedLinks, searchTerm, sortBy, sortOrder]);
 
     // Pagination
     const totalPages = Math.ceil(filteredLinks.length / LINKS_PER_PAGE);
@@ -381,6 +402,9 @@ export default function Dashboard() {
                     return;
                 }
                 const count = totalCount(res) ?? data.length;
+                // A bulk delete can leave some of its links in place. One that
+                // the server still lists must not be held back later.
+                for (const link of data) droppedLinkIds.current.delete(link.id);
                 setLinks(data);
                 setListLoaded(true);
                 setTotal(count);
@@ -414,13 +438,15 @@ export default function Dashboard() {
         try {
             const res = await authFetch(`${API_ENDPOINTS.links}?${linksQuery(scope, PAGE_SIZE, links.length)}`);
             if (!res.ok) {
-                setError('Failed to load more links. Please try again.');
+                setError(await responseError(res, 'Failed to load more links. Please try again.'));
                 return;
             }
             const data: LinkData[] = await res.json();
             // A reload, delete or pin that ran meanwhile changed the list this
-            // page was cut for; appending it could repeat or skip links.
-            if (requestId !== linksFetchId.current) return;
+            // page was cut for; appending it could repeat or skip links. The
+            // id alone does not tell: a new filter's request may have been on
+            // its way when this one left, and its list is the one shown now.
+            if (requestId !== linksFetchId.current || !sameScope(scope, listRef.current.scope)) return;
             setLinks(prev => {
                 // Links created since the first page push the later ones down,
                 // so the page can start with rows that are already here.
@@ -541,6 +567,9 @@ export default function Dashboard() {
     // one Settings shows, and "active" is unknown, so it is left out.
     const shownTotal = Math.max(total, links.length);
     const hasMore = links.length < shownTotal;
+    // For a pin that is answered after a later render.
+    const wantedRef = useRef({ searchTerm, hasMore });
+    wantedRef.current = { searchTerm, hasMore };
     // A folder, tag or team is not the whole account. Its count is the
     // filtered total, and the account's click total must not stand in for it.
     const scopeFiltered = listedFilters.orgId != null || listedFilters.folderId != null || listedFilters.tagId != null;
@@ -588,9 +617,13 @@ export default function Dashboard() {
     // What the bar counts and a bulk action sends: the ticked rows on this
     // page, read at this render. The effect above trims the rest a render
     // later; an action must never reach a link whose box is out of sight.
-    const pageIdSet = new Set(pageIds);
-    const selectedOnPage = [...selectedIds].filter(id => pageIdSet.has(id));
-    const allOnPage = pageIds.length > 0 && selectedOnPage.length === pageIds.length;
+    // A link of a team where the caller only views has no box to tick.
+    const viewOnlyIds = new Set(paginatedLinks
+        .filter(link => link.org_id != null && readOnlyIn(orgs.find(org => org.id === link.org_id)))
+        .map(link => link.id));
+    const selectableIds = pageIds.filter(id => !viewOnlyIds.has(id));
+    const selectedOnPage = [...selectedIds].filter(id => selectableIds.includes(id));
+    const allOnPage = selectableIds.length > 0 && selectedOnPage.length === selectableIds.length;
 
     const toggleSelected = (id: number) => {
         setSelectedIds(prev => {
@@ -605,9 +638,9 @@ export default function Dashboard() {
         setSelectedIds(prev => {
             const next = new Set(prev);
             if (allOnPage) {
-                for (const id of pageIds) next.delete(id);
+                for (const id of selectableIds) next.delete(id);
             } else {
-                for (const id of pageIds) next.add(id);
+                for (const id of selectableIds) next.add(id);
             }
             return next;
         });
@@ -722,7 +755,7 @@ export default function Dashboard() {
                 setTotal(t => Math.max(0, t - 1));
                 setAccountTotal(t => t === null ? null : Math.max(0, t - 1));
             } else {
-                setError('Failed to delete link');
+                setError(await responseError(res, 'Failed to delete link'));
             }
         } catch (error) {
             logger.error('Failed to delete link', error);
@@ -746,7 +779,7 @@ export default function Dashboard() {
             const updateError = error instanceof Error
                 ? error
                 : new Error('Network error. Please try again.');
-            setError(updateError.message);
+            // The dialog stays open and shows it.
             throw updateError;
         }
     };
@@ -789,9 +822,16 @@ export default function Dashboard() {
                 // out of that first stretch, so while links are left on the
                 // server the list is read again; otherwise the next page skips
                 // a link and the count is never reached.
-                if (hasMore) void fetchLinks();
+                // The new number also drops a request for another folder, tag,
+                // team or search that is still on its way; it is made again.
+                const { searchTerm: search, hasMore: more } = wantedRef.current;
+                const { scope } = listRef.current;
+                const wanted = urlScopeRef.current;
+                const otherList = scope.orgId !== wanted.orgId || scope.folderId !== wanted.folderId || scope.tagId !== wanted.tagId
+                    || (scope.search !== '' && scope.search !== search);
+                if (more || otherList) void fetchLinks(search);
             } else {
-                toast('Failed to update pin status', 'error');
+                toast(await responseError(res, 'Failed to update pin status'), 'error');
             }
         } catch {
             toast('Network error', 'error');
@@ -831,7 +871,7 @@ export default function Dashboard() {
                 : API_ENDPOINTS.exportLinks;
             const response = await authFetch(exportUrl);
 
-            if (!response.ok) throw new Error('Failed to export links');
+            if (!response.ok) throw new Error(await responseError(response, 'Failed to export links'));
 
             const blob = await response.blob();
             const url = window.URL.createObjectURL(blob);
@@ -854,8 +894,9 @@ export default function Dashboard() {
             navigator.share({
                 title: link.title || 'Check out this link',
                 url: mainUrl,
-            }).catch(() => {
-                // If native share fails, show modal
+            }).catch((error: unknown) => {
+                // Closing the phone's own sheet is an answer, not a failure.
+                if (error instanceof DOMException && error.name === 'AbortError') return;
                 setShareLink(link);
             });
         } else {
@@ -884,26 +925,39 @@ export default function Dashboard() {
         }
     }, []);
 
-    const loadScopedList = useCallback(async (kind: 'folder' | 'tag', org: number | null) => {
+    // What each list's last failed load told the page, until that list is read.
+    const listErrors = useRef({ folder: '', tag: '' });
+
+    // A refresh that fails keeps the list it was to replace. A load that works
+    // takes back what the last failure said, and nothing else: the other list
+    // may still be missing, and the alert may be about something different.
+    const loadScopedList = useCallback(async (kind: 'folder' | 'tag', org: number | null, refresh = false) => {
         const req = kind === 'folder' ? folderReq : tagReq;
         const requestId = ++req.current;
         const query = org != null ? `?${new URLSearchParams({ org_id: String(org) })}` : '';
         const setItems = kind === 'folder' ? setFolders : setTags;
         const failed = kind === 'folder' ? 'Failed to load folders' : 'Failed to load tags';
+        const report = (message: string) => {
+            const before = listErrors.current[kind];
+            const other = listErrors.current[kind === 'folder' ? 'tag' : 'folder'];
+            listErrors.current[kind] = message;
+            if (message) setError(message);
+            else if (before) setError(shown => (shown === before ? other : shown));
+        };
         try {
             const res = await authFetch(`${kind === 'folder' ? API_ENDPOINTS.folders : API_ENDPOINTS.tags}${query}`);
             const items = res.ok ? catalogItems(await res.json()) : [];
             const message = res.ok ? '' : await responseError(res, failed);
             // Checked after the body is read: a team switch meanwhile owns the list now.
             if (requestId !== req.current) return;
-            setItems(items);
-            if (message) setError(message);
+            if (res.ok || !refresh) setItems(items);
+            report(message);
         } catch (error) {
             if (requestId !== req.current) return;
             if (error instanceof SessionExpiredError) return;
             logger.error(failed, error);
-            setItems([]);
-            setError(failed);
+            if (!refresh) setItems([]);
+            report(failed);
         }
     }, []);
 
@@ -963,6 +1017,10 @@ export default function Dashboard() {
     // answer 403, so they are not offered. Until GET /orgs says the role, the
     // controls stay and the server decides.
     const readOnly = readOnlyIn(activeOrg);
+    // Links the caller made in a team are in the personal list as well.
+    const editingTeam = editingLink ? otherTeam(editingLink, orgId) : undefined;
+    const selectedTeams = new Set(links.filter(link => selectedOnPage.includes(link.id)).map(link => otherTeam(link, orgId)));
+    const moveTeam = selectedTeams.size > 1 ? 'mixed' : [...selectedTeams][0];
     // Nothing here to search, sort, filter or export.
     const firstRun = links.length === 0 && accountTotal === 0 && !scopeFiltered && !searchQuery
         && orgs.length === 0 && folders.length === 0 && tags.length === 0;
@@ -1017,6 +1075,7 @@ export default function Dashboard() {
                     bioEnabled={appSettings.link_in_bio_enabled}
                     folders={folders}
                     tags={tags}
+                    otherTeam={editingTeam}
                 />
             )}
             {qrLink && (
@@ -1153,18 +1212,28 @@ export default function Dashboard() {
                             });
                         }}
                         canManage={!readOnly}
-                        onOrganizeChanged={(kind) => { void loadScopedList(kind, orgId); }}
+                        onOrganizeOpened={() => {
+                            void loadScopedList('folder', orgId, true);
+                            void loadScopedList('tag', orgId, true);
+                        }}
+                        onOrganizeChanged={(kind) => { void loadScopedList(kind, orgId, true); }}
                         onFolderDeleted={(id) => {
                             if (folderId === id) {
                                 replaceParams((next) => { next.delete('folder'); });
                             }
-                            void loadScopedList('folder', orgId);
+                            setLinks(prev => prev.map(link => (link.folder_id === id ? { ...link, folder_id: null } : link)));
+                            setFolders(prev => prev.filter(folder => folder.id !== id));
+                            void loadScopedList('folder', orgId, true);
                         }}
                         onTagDeleted={(id) => {
                             if (tagId === id) {
                                 replaceParams((next) => { next.delete('tag'); });
                             }
-                            void loadScopedList('tag', orgId);
+                            setLinks(prev => prev.map(link => (
+                                link.tags?.some(tag => tag.id === id) ? { ...link, tags: link.tags.filter(tag => tag.id !== id) } : link
+                            )));
+                            setTags(prev => prev.filter(tag => tag.id !== id));
+                            void loadScopedList('tag', orgId, true);
                         }}
                     />
                 </>
@@ -1174,7 +1243,7 @@ export default function Dashboard() {
             <div className={showBulkBar ? 'pb-24 sm:pb-0' : undefined}>
                 {paginatedLinks.length > 0 && (
                     <div className="mt-4 flex min-h-11 items-center justify-between gap-4 text-muted">
-                        {!readOnly && (
+                        {!readOnly && selectableIds.length > 0 && (
                             <SelectAllCheckbox
                                 checked={allOnPage}
                                 indeterminate={selectedOnPage.length > 0 && !allOnPage}
@@ -1196,6 +1265,7 @@ export default function Dashboard() {
                         onRemoveExpiry={() => applyBulk('update', { remove_expiration: true })}
                         onMoveToFolder={(id) => applyBulk('update', id == null ? { remove_folder: true } : { folder_id: id })}
                         folders={folders}
+                        otherTeam={moveTeam}
                     />
                 )}
                 <div className={paginatedLinks.length > 0 ? 'divide-y divide-line2 border-y border-faint' : undefined}>
@@ -1209,7 +1279,7 @@ export default function Dashboard() {
                                 copied={copiedId === link.id}
                                 sourceCopied={copiedSourceId === link.id}
                                 cloning={cloningIds.has(link.id)}
-                                selected={selectedIds.has(link.id)}
+                                selected={selectedIds.has(link.id) && !viewOnlyIds.has(link.id)}
                                 clickFlash={live.flashNonce(link.id)}
                                 onToggleSelect={toggleSelected}
                                 onCopy={handleCopy}
@@ -1222,7 +1292,7 @@ export default function Dashboard() {
                                 onEdit={setEditingLink}
                                 onDelete={handleDelete}
                                 folder={link.folder_id != null ? folderById.get(link.folder_id) ?? null : null}
-                                readOnly={readOnly}
+                                readOnly={readOnly || viewOnlyIds.has(link.id)}
                             />
                         );
                     })}

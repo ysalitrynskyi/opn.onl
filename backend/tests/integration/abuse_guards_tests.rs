@@ -298,6 +298,13 @@ async fn admin_suspicious_filter_agrees_with_the_label_on_every_row() {
         ("https://iana.org/a.exe?download=1", true),
         ("http://user@93.184.216.34/", true),
         ("https://github.com/vercel/next.js/issues", false),
+        ("https://github.com/vercel/next.js", false),
+        ("https://www.trustpilot.com/review/amazon.com", false),
+        (
+            "https://web.archive.org/web/2020/https://nytimes.com",
+            false,
+        ),
+        ("https://iana.org/tool.jse", true),
         (
             "https://web.archive.org/web/2020/https://iana.com/page",
             false,

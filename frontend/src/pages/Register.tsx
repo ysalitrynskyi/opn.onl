@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, Check, CheckCircle, Circle } from 'lucide-react';
-import { API_ENDPOINTS, authFetch, emailVerificationRequired, responseError } from '../config/api';
+import { AlertCircle, Check, Circle } from 'lucide-react';
+import { ADMIN_VERIFIES_SELF, API_ENDPOINTS, authFetch, responseError, verificationSettings } from '../config/api';
 import SEO from '../components/SEO';
 import { peekPendingUrl } from '../utils/pendingUrl';
 import { SIGN_IN_NEEDS_STORAGE, safeLocalStorage } from '../utils/storage';
@@ -19,8 +19,10 @@ export default function Register() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [registrationComplete, setRegistrationComplete] = useState(false);
+    const [canSendEmail, setCanSendEmail] = useState(true);
+    const [isAdmin, setIsAdmin] = useState(false);
     const [resendLoading, setResendLoading] = useState(false);
-    const [resendSuccess, setResendSuccess] = useState(false);
+    const [resendAnswer, setResendAnswer] = useState('');
     const [resendError, setResendError] = useState('');
     const navigate = useNavigate();
     const [waiting] = useState(peekPendingUrl);
@@ -54,7 +56,10 @@ export default function Register() {
 
             // Unverified accounts see the check-your-email screen only when this
             // instance requires verification. A settings read that fails still shows it.
-            if (data.email_verified === false && await emailVerificationRequired()) {
+            const verification = data.email_verified === false ? await verificationSettings() : null;
+            if (verification?.required) {
+                setCanSendEmail(verification.canSendEmail);
+                setIsAdmin(data.is_admin === true);
                 setRegistrationComplete(true);
             } else {
                 navigate('/dashboard');
@@ -68,7 +73,7 @@ export default function Register() {
 
     const handleResendVerification = async () => {
         setResendLoading(true);
-        setResendSuccess(false);
+        setResendAnswer('');
         setResendError('');
 
         try {
@@ -81,8 +86,9 @@ export default function Register() {
             });
 
             if (res.ok) {
-                setResendSuccess(true);
-                setTimeout(() => setResendSuccess(false), 5000);
+                // Also a 200 when nothing was sent, because the address is verified by now.
+                const body = await res.json().catch(() => null) as { message?: string } | null;
+                setResendAnswer(body?.message || 'Verification email sent');
             } else {
                 setResendError(await responseError(res, 'Could not resend the verification email'));
             }
@@ -106,22 +112,32 @@ export default function Register() {
         return (
             <section className="page-frame min-h-[60vh] py-12 lg:py-24">
                 {seo}
-                <h1 ref={focusOnShow} tabIndex={-1} className="section-title focus:outline-none focus-visible:shadow-none">Check your email</h1>
+                <h1 ref={focusOnShow} tabIndex={-1} className="section-title focus:outline-none focus-visible:shadow-none">{canSendEmail ? 'Check your email' : 'Your account is created'}</h1>
                 <p className="mt-4 max-w-[34em] text-lg lg:text-xl">
-                    We sent a verification link to{' '}
-                    <strong className="[overflow-wrap:anywhere]">{email}</strong>.{' '}
-                    Open it to confirm that the address is yours. No email? Look in the spam folder.
+                    {canSendEmail ? (
+                        <>
+                            We sent a verification link to{' '}
+                            <strong className="[overflow-wrap:anywhere]">{email}</strong>.{' '}
+                            Open it to confirm that the address is yours. No email? Look in the spam folder.
+                        </>
+                    ) : isAdmin ? (
+                        ADMIN_VERIFIES_SELF
+                    ) : (
+                        'This site cannot send email, so an administrator has to verify your account. Some features stay limited until then.'
+                    )}
                 </p>
                 <button type="button" onClick={() => navigate('/dashboard')} className="button-main mt-8">
                     Continue to dashboard
                 </button>
-                <div className="mt-3">
-                    <button type="button" onClick={handleResendVerification} disabled={resendLoading || resendSuccess} className={quietButton}>
-                        {resendSuccess && <CheckCircle className="mr-2 h-5 w-5" aria-hidden="true" />}
-                        {resendLoading ? 'Sending…' : resendSuccess ? 'Email sent' : 'Resend email'}
-                    </button>
-                </div>
-                {resendError && <p role="alert" className="mt-2 text-lg font-semibold text-danger">{resendError}</p>}
+                {canSendEmail && (
+                    <div className="mt-3">
+                        <button type="button" onClick={handleResendVerification} disabled={resendLoading} className={quietButton}>
+                            {resendLoading ? 'Sending…' : 'Resend email'}
+                        </button>
+                        <p role="status" className={resendAnswer ? 'mt-2 text-lg font-semibold' : undefined}>{resendAnswer}</p>
+                        {resendError && <p role="alert" className="mt-2 text-lg font-semibold text-danger">{resendError}</p>}
+                    </div>
+                )}
             </section>
         );
     }

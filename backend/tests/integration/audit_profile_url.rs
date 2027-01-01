@@ -99,3 +99,22 @@ async fn create_link_rejects_localhost_destination() {
         res.text()
     );
 }
+
+/// `https:/host` in an `href` is a path on the page's own site.
+#[tokio::test]
+async fn profile_completes_an_address_with_one_slash() {
+    let (server, _db) = spawn_real_app().await;
+    let token = register(&server, &unique_email()).await;
+
+    let res = server
+        .put("/auth/profile")
+        .authorization_bearer(&token)
+        .json(&json!({ "website": "https:/iana.org/me", "avatar_url": "https:/iana.org/a.png" }))
+        .await;
+    assert_eq!(res.status_code(), 200, "body: {}", res.text());
+
+    let res = server.get("/auth/me").authorization_bearer(&token).await;
+    let me: Value = res.json();
+    assert_eq!(me["website"], "https://iana.org/me", "{me}");
+    assert_eq!(me["avatar_url"], "https://iana.org/a.png", "{me}");
+}

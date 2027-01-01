@@ -151,18 +151,18 @@ pub async fn update_bio_settings(
         );
     }
     let user_id = match crate::handlers::links::get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
     let user = match users::Entity::find_by_id(user_id)
         .filter(users::Column::DeletedAt.is_null())
         .one(&state.db)
         .await
-        .ok()
-        .flatten()
     {
-        Some(u) => u,
-        None => return json_error(StatusCode::NOT_FOUND, "User not found"),
+        Ok(Some(u)) => u,
+        Ok(None) => return json_error(StatusCode::NOT_FOUND, "User not found"),
+        Err(error) => return read_failed(error),
     };
 
     let mut active: users::ActiveModel = user.clone().into();
@@ -279,18 +279,18 @@ pub async fn update_bio_order(
         );
     }
     let user_id = match crate::handlers::links::get_user_id_from_header(&state.db, &headers).await {
-        Some(id) => id,
-        None => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Ok(Some(id)) => id,
+        Err(unavailable) => return unavailable.into_response(),
+        Ok(None) => return json_error(StatusCode::UNAUTHORIZED, "Unauthorized"),
     };
-    if users::Entity::find_by_id(user_id)
+    match users::Entity::find_by_id(user_id)
         .filter(users::Column::DeletedAt.is_null())
         .one(&state.db)
         .await
-        .ok()
-        .flatten()
-        .is_none()
     {
-        return json_error(StatusCode::NOT_FOUND, "User not found");
+        Ok(Some(_)) => {}
+        Ok(None) => return json_error(StatusCode::NOT_FOUND, "User not found"),
+        Err(error) => return read_failed(error),
     }
     if payload.link_ids.len() > MAX_IDS_PER_REQUEST {
         return json_error(
@@ -393,6 +393,16 @@ pub async fn update_bio_order(
         .into_response()
 }
 
+/// The answer when the database did not give one. "Not found" or an empty page
+/// would be a statement about the account.
+fn read_failed(error: sea_orm::DbErr) -> axum::response::Response {
+    tracing::error!("Failed to read bio data: {error}");
+    json_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Temporarily unavailable. Please try again.",
+    )
+}
+
 /// Public bio page data. Returns 404 unless the instance flag AND the user's
 /// `bio_enabled` are both on (and the user is neither deleted nor disabled by an
 /// admin) — 404 rather than 403 so a disabled page never reveals whether a
@@ -404,6 +414,7 @@ pub async fn update_bio_order(
     responses(
         (status = 200, description = "Public bio profile and visible active links (click counts are omitted)", body = BioProfileResponse),
         (status = 404, description = "No public bio for this username"),
+        (status = 503, description = "The page could not be read (database unavailable). Never reported as a missing or empty page"),
     ),
     tag = "Bio"
 )]
@@ -415,17 +426,20 @@ pub async fn get_public_bio(
         return json_error(StatusCode::NOT_FOUND, "Not found");
     }
     let uname = username.trim().to_lowercase();
+    // The database refuses a NUL in a text value, and no username holds one.
+    if uname.contains('\0') {
+        return json_error(StatusCode::NOT_FOUND, "Not found");
+    }
     let user = match users::Entity::find()
         .filter(users::Column::BioUsername.eq(uname))
         .filter(users::Column::DeletedAt.is_null())
         .filter(users::Column::DisabledAt.is_null())
         .one(&state.db)
         .await
-        .ok()
-        .flatten()
     {
-        Some(u) if u.bio_enabled => u,
-        _ => return json_error(StatusCode::NOT_FOUND, "Not found"),
+        Ok(Some(u)) if u.bio_enabled => u,
+        Ok(_) => return json_error(StatusCode::NOT_FOUND, "Not found"),
+        Err(error) => return read_failed(error),
     };
 
     let base_url = crate::handlers::links::get_base_url();
@@ -435,7 +449,7 @@ pub async fn get_public_bio(
     // Position ascending (nulls last), then newest, then highest id. The id
     // matches Settings: two links from one instant, or a fractional second a
     // string sort would swap, stay in this order on the public page too.
-    let link_models = links::Entity::find()
+    let link_models = match links::Entity::find()
         .filter(crate::handlers::link_access::own_links(user.id))
         .filter(links::Column::DeletedAt.is_null())
         .filter(links::Column::BioVisible.eq(true))
@@ -444,17 +458,22 @@ pub async fn get_public_bio(
         .order_by_desc(links::Column::Id)
         .all(&state.db)
         .await
-        .unwrap_or_default();
+    {
+        Ok(links) => links,
+        Err(error) => return read_failed(error),
+    };
 
     let links_out: Vec<BioLink> = link_models
         .into_iter()
         .filter(|l| l.is_active())
         .map(|l| {
-            let label = l
-                .bio_label
-                .clone()
-                .or_else(|| l.title.clone())
-                .unwrap_or_else(|| l.code.clone());
+            // A blank text would leave an entry without a name.
+            let label = [&l.bio_label, &l.title]
+                .into_iter()
+                .flatten()
+                .find(|text| !text.trim().is_empty())
+                .unwrap_or(&l.code)
+                .clone();
             BioLink {
                 short_url: format!("{}/{}", base_url, l.code),
                 code: l.code,

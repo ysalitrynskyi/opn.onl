@@ -730,9 +730,9 @@ fn location_of(res: &axum_test::TestResponse) -> String {
         .to_string()
 }
 
-/// `GET` and `HEAD /report` are the short code, not the intake. They must
-/// keep redirecting, and they must miss the 10-per-second API gate (the
-/// 11th call inside one second would be 429 if they were classified as API).
+/// `GET` and `HEAD /report` are the short code, not the intake, and must keep
+/// redirecting. That they miss the API budgets is tested with small limits in
+/// `utils::rate_limiter`.
 /// `POST /report` stays the intake, and a new alias `report` stays reserved.
 #[tokio::test]
 async fn get_and_head_report_redirect_an_existing_code() {
@@ -740,20 +740,11 @@ async fn get_and_head_report_redirect_an_existing_code() {
     let url = format!("https://iana.org/code-report-{}", unique_code());
     upsert_report_code(&db, &url).await;
 
-    for _ in 0..12 {
-        let res = server.get("/report").await;
-        assert_ne!(
-            res.status_code(),
-            429,
-            "GET /report was charged the API per-second budget: {}",
-            res.text()
-        );
-        assert_eq!(res.status_code(), 307, "{}", res.text());
-        assert_eq!(location_of(&res), url);
-    }
+    let res = server.get("/report").await;
+    assert_eq!(res.status_code(), 307, "{}", res.text());
+    assert_eq!(location_of(&res), url);
 
     let head = server.method(Method::HEAD, "/report").await;
-    assert_ne!(head.status_code(), 429, "{}", head.text());
     assert_eq!(head.status_code(), 307, "{}", head.text());
     assert_eq!(location_of(&head), url);
 

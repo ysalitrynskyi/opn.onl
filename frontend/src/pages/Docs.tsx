@@ -4,7 +4,7 @@ import { Check, Copy } from 'lucide-react';
 import PageHead from '../components/PageHead';
 import SEO from '../components/SEO';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'https://l.opn.onl';
+const API_BASE = (import.meta.env.VITE_API_URL || 'https://l.opn.onl').replace(/\/+$/, '');
 // short_url is built from the frontend origin, api_url from the API origin.
 const SHORT_BASE = (import.meta.env.VITE_FRONTEND_URL || 'https://opn.onl').replace(/\/+$/, '');
 const GITHUB = 'https://github.com/ysalitrynskyi/opn.onl';
@@ -25,14 +25,14 @@ const SECTIONS = [
 const FIRST_LINK = `curl -X POST ${API_BASE}/links \\
   -H "Authorization: Bearer opn_your_api_key" \\
   -H "Content-Type: application/json" \\
-  -d '{"original_url": "https://example.com/very-long-url"}'`;
+  -d '{"original_url": "https://en.wikipedia.org/wiki/URL_shortening"}'`;
 
 const LOGIN = `curl -X POST ${API_BASE}/auth/login \\
   -H "Content-Type: application/json" \\
   -d '{"email": "you@example.com", "password": "your password"}'`;
 
 const CREATE_REQUEST = `{
-  "original_url": "https://example.com/page",
+  "original_url": "https://en.wikipedia.org/wiki/URL_shortening",
   "custom_alias": "my-link",
   "title": "My link title",
   "password": "secret123",
@@ -45,7 +45,7 @@ const CREATE_RESPONSE = `{
   "code": "my-link",
   "short_url": "${SHORT_BASE}/my-link",
   "api_url": "${API_BASE}/my-link",
-  "original_url": "https://example.com/page",
+  "original_url": "https://en.wikipedia.org/wiki/URL_shortening",
   "click_count": 0,
   "created_at": "2026-01-01T00:00:00Z",
   "expires_at": "2099-12-31T23:59:59Z",
@@ -83,6 +83,8 @@ const VARIABLES = [
     ['JWT_SECRET', 'Secret that signs the login tokens, at least 32 bytes', 'Required'],
     ['BASE_URL', 'Public URL of this instance. Set this to your own host', 'https://opn.onl'],
     ['FRONTEND_URL', "Public URL of this instance's site. Set this to your own host", 'https://opn.onl'],
+    ['VITE_API_URL', "Address of this instance's API, built into the site. Set this to your own host", 'https://api.opn.onl'],
+    ['VITE_FRONTEND_URL', "Address of this instance's site, built into the site. Set this to your own host", 'https://opn.onl'],
     ['REDIS_URL', 'Address of Redis, which is optional', 'Set by Compose'],
     ['SMTP_HOST', 'Mail server', 'None'],
     ['MIN_ALIAS_LENGTH', 'Shortest custom alias', '5'],
@@ -302,8 +304,9 @@ export default function Docs() {
 
                     <Section index={7}>
                         <p>
-                            You must set <C>BASE_URL</C> and <C>FRONTEND_URL</C> to your own hosts. Left unset, Compose
-                            uses <C>https://opn.onl</C> for both, which is the hosted site. Compose
+                            You must set <C>BASE_URL</C>, <C>FRONTEND_URL</C>, <C>VITE_API_URL</C> and <C>VITE_FRONTEND_URL</C> to your own hosts. Left unset, Compose
+                            uses the hosted site's addresses, <C>https://opn.onl</C> and, for the API, <C>https://api.opn.onl</C>. The
+                            two <C>VITE_</C> addresses are read when the site image is built, so rebuild after a change with <C>docker compose up -d --build</C>. Compose
                             requires <C>POSTGRES_PASSWORD</C> and <C>JWT_SECRET</C>. It passes <C>POSTGRES_USER</C>, <C>POSTGRES_PASSWORD</C>,{' '}
                             <C>POSTGRES_DB</C>, <C>POSTGRES_HOST</C> (<C>db</C>) and <C>POSTGRES_PORT</C> (<C>5432</C>) to the
                             backend, not <C>DATABASE_URL</C>.

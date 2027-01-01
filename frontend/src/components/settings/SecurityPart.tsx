@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { API_ENDPOINTS, authFetch, responseError } from '../../config/api';
 import { formatDate } from '../../utils';
+import { passkeysSupported } from '../../utils/passkeys';
 import { safeLocalStorage } from '../../utils/storage';
 import { field, iconButton, label, mainButton, quietButton } from '../dashboard/controls';
 import { errorMessage, verificationRequired, type Passkey, type PartProps } from './types';
 
 interface SecurityPartProps extends PartProps {
-    passkeys: Passkey[];
+    /** Null when the list could not be loaded, which the page says above this part. */
+    passkeys: Passkey[] | null;
     onReload: () => void;
 }
 
@@ -92,7 +94,11 @@ export default function SecurityPart({ profile, appSettings, passkeys, onReload,
             onSuccess('Passkey registered successfully!');
             onReload();
         } catch (err) {
-            onError(errorMessage(err, 'Failed to register passkey'));
+            // The browser's answer when a passkey from the server's list is on this device.
+            const already = (err as { name?: unknown } | null)?.name === 'InvalidStateError';
+            onError(already
+                ? 'This device already has a passkey for your account.'
+                : errorMessage(err, 'Failed to register passkey'));
         } finally {
             setRegisteringPasskey(false);
         }
@@ -101,6 +107,8 @@ export default function SecurityPart({ profile, appSettings, passkeys, onReload,
     const handleDeletePasskey = async (passkeyId: number) => {
         if (!confirm('Are you sure you want to delete this passkey?')) return;
 
+        onError('');
+        onSuccess('');
         try {
             const res = await authFetch(API_ENDPOINTS.passkeyDelete, {
                 method: 'POST',
@@ -108,8 +116,7 @@ export default function SecurityPart({ profile, appSettings, passkeys, onReload,
             });
 
             if (!res.ok) {
-                const data = await res.json();
-                throw new Error(data.error || 'Failed to delete passkey');
+                throw new Error(await responseError(res, 'Failed to delete passkey'));
             }
 
             // Deleting a passkey revokes every older session, this one
@@ -130,13 +137,15 @@ export default function SecurityPart({ profile, appSettings, passkeys, onReload,
     const handleRenamePasskey = async (passkeyId: number) => {
         if (!newPasskeyName.trim()) return;
 
+        onError('');
+        onSuccess('');
         try {
             const res = await authFetch(API_ENDPOINTS.passkeyRename, {
                 method: 'POST',
                 body: JSON.stringify({ passkey_id: passkeyId, name: newPasskeyName }),
             });
 
-            if (!res.ok) throw new Error('Failed to rename passkey');
+            if (!res.ok) throw new Error(await responseError(res, 'Failed to rename passkey'));
 
             setRenamingPasskeyId(null);
             setNewPasskeyName('');
@@ -169,10 +178,10 @@ export default function SecurityPart({ profile, appSettings, passkeys, onReload,
                 }),
             });
 
-            const data = await res.json();
             if (!res.ok) {
-                throw new Error(data.error || 'Failed to change password');
+                throw new Error(await responseError(res, 'Failed to change password'));
             }
+            const data = await res.json();
 
             // The backend rotates our JWT on password change (revoking the old
             // one). Store the fresh token so we stay logged in instead of 401-ing
@@ -193,6 +202,7 @@ export default function SecurityPart({ profile, appSettings, passkeys, onReload,
         }
     };
 
+    const supported = passkeysSupported();
     const needsVerification = !profile.email_verified && verificationRequired(appSettings);
 
     return (
@@ -263,7 +273,7 @@ export default function SecurityPart({ profile, appSettings, passkeys, onReload,
                     <p className="mt-1 max-w-prose text-muted">
                         Sign in with your fingerprint, face or device PIN instead of a password.
                     </p>
-                    {passkeys.length === 0 ? (
+                    {passkeys && (passkeys.length === 0 ? (
                         <p className="mt-3 text-ink">No passkeys registered</p>
                     ) : (
                         <ul className="mt-3 divide-y divide-line2 border-y border-line2">
@@ -327,12 +337,12 @@ export default function SecurityPart({ profile, appSettings, passkeys, onReload,
                                 </li>
                             ))}
                         </ul>
-                    )}
+                    ))}
                     <button
                         type="button"
                         onClick={handleRegisterPasskey}
-                        disabled={registeringPasskey || needsVerification}
-                        aria-describedby={needsVerification ? 'passkey-verify-hint' : undefined}
+                        disabled={registeringPasskey || needsVerification || !supported}
+                        aria-describedby={!supported ? 'passkey-support-hint' : needsVerification ? 'passkey-verify-hint' : undefined}
                         className={`${quietButton} mt-4`}
                     >
                         {registeringPasskey
@@ -340,7 +350,12 @@ export default function SecurityPart({ profile, appSettings, passkeys, onReload,
                             : <Plus className="h-5 w-5" aria-hidden="true" />}
                         Add passkey
                     </button>
-                    {needsVerification && (
+                    {!supported && (
+                        <p id="passkey-support-hint" className="mt-2 text-muted">
+                            This browser cannot create passkeys, or the page was opened over plain http.
+                        </p>
+                    )}
+                    {supported && needsVerification && (
                         <p id="passkey-verify-hint" className="mt-2 font-medium text-danger">Verify your email to add a passkey.</p>
                     )}
                 </section>

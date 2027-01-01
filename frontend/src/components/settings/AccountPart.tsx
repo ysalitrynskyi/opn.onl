@@ -45,8 +45,7 @@ export default function AccountPart({ profile, appSettings, onProfile, onError, 
             });
 
             if (!res.ok) {
-                const data = await res.json();
-                throw new Error(data.error || 'Failed to update profile');
+                throw new Error(await responseError(res, 'Failed to update profile'));
             }
 
             const data = await res.json();

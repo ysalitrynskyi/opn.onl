@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
-import { API_ENDPOINTS } from '../config/api';
+import { API_ENDPOINTS, responseError } from '../config/api';
 
 /** The form is gone once this heading appears, so focus moves to it. */
 const focusOnShow = (heading: HTMLHeadingElement | null) => heading?.focus();
@@ -31,7 +31,7 @@ export default function ForgotPassword() {
         setMessage(
           response.status === 429
             ? 'Too many attempts. Please wait a few minutes and try again.'
-            : 'We could not process your request. Please try again later.'
+            : await responseError(response, 'We could not process your request. Please try again later.')
         );
         return;
       }

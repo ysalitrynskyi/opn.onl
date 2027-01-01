@@ -46,9 +46,15 @@ export default function Home() {
         setError(problem);
         setShortUrl('');
         if (problem) return;
-        setLoading(true);
 
         const token = safeLocalStorage.getItem('token');
+        if (!token) {
+            // Nothing asks the server before sign-up, and an address it would
+            // refuse is not carried over. Say why here, in the server's words.
+            if (!/^https?:/i.test(address)) return setError('URL must use http or https protocol');
+            if (address.length > 2048) return setError('URL is too long (max 2048 characters)');
+        }
+        setLoading(true);
         if (!token) {
             savePendingUrl(address);
             navigate('/register');

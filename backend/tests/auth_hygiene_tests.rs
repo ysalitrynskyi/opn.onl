@@ -153,7 +153,7 @@ struct ScratchDb {
 
 impl ScratchDb {
     async fn migrated() -> Self {
-        dotenvy::dotenv().ok();
+        common::load_database_url();
         let admin_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
         let name = format!("opn_scratch_{}", uuid::Uuid::new_v4().simple());
         let admin = Database::connect(&admin_url).await.expect("connect");
@@ -388,4 +388,48 @@ async fn two_admins_deleting_at_once_cannot_remove_the_last_admins() {
         .await
         .expect("count admins");
     assert_eq!(live_admins, 1, "an admin is left");
+}
+
+// ----------------------------------------------------- the organization log
+
+/// A change that is missing from the team's activity log must at least show
+/// up in the server log, without anybody's address.
+#[tokio::test(flavor = "current_thread")]
+async fn an_organization_log_entry_that_was_lost_is_reported() {
+    pin_environment();
+    let captured = LogCapture::default();
+    let subscriber = tracing_subscriber::registry()
+        .with(tracing_subscriber::filter::LevelFilter::ERROR)
+        .with(captured.clone());
+    let _guard = tracing::subscriber::set_default(subscriber);
+    tracing::callsite::rebuild_interest_cache();
+
+    let scratch = ScratchDb::migrated().await;
+    let owner = account(&scratch.db).await;
+    let token = opn_onl_backend::utils::create_jwt(owner.id, &owner.email, owner.token_version)
+        .expect("mint token");
+    scratch
+        .db
+        .execute_unprepared("ALTER TABLE audit_log RENAME TO audit_log_gone")
+        .await
+        .expect("break the log");
+
+    let res = scratch
+        .app()
+        .await
+        .post("/orgs")
+        .authorization_bearer(&token)
+        .json(&json!({ "name": "Unlogged", "slug": "unlogged" }))
+        .await;
+    assert_eq!(res.status_code(), 201, "{}", res.text());
+    let org_id = res.json::<Value>()["id"].as_i64().unwrap();
+
+    let lines = captured.0.lock().unwrap().clone();
+    let line = lines
+        .iter()
+        .find(|line| line.contains("audit"))
+        .unwrap_or_else(|| panic!("the lost entry was not reported: {lines:#?}"));
+    assert!(line.contains(&format!("org_id={org_id}")), "{line}");
+    assert!(line.contains("create"), "{line}");
+    assert!(!line.contains(&owner.email), "{line}");
 }

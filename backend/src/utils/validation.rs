@@ -53,15 +53,35 @@ fn describe(field: &str, err: &ValidationError) -> String {
     format!("{field}: {detail}")
 }
 
+/// Refuse an address that no mail can be sent to, such as `john.@example.com`:
+/// the `email` rule follows the HTML form pattern, which allows it, and the
+/// mail library does not. Pass the address exactly as it will be mailed.
+pub fn check_mailable(field: &str, address: &str) -> Result<(), String> {
+    address
+        .parse::<lettre::message::Mailbox>()
+        .map(|_| ())
+        .map_err(|_| format!("{field}: must be a valid email address"))
+}
+
 /// Longest name a folder, tag or organization may have.
 pub const MAX_NAME_CHARS: usize = 100;
 
-/// A folder, tag or organization name: not blank and at most
+/// PostgreSQL text cannot hold U+0000, so a value with one would only fail in
+/// the query, as a database error.
+pub fn check_no_nul(field: &str, value: &str) -> Result<(), String> {
+    if value.contains('\0') {
+        return Err(format!("{field} must not contain a NUL character"));
+    }
+    Ok(())
+}
+
+/// A folder, tag or organization name: not blank, free of NUL and at most
 /// `MAX_NAME_CHARS` characters.
 pub fn check_name(label: &str, name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err(format!("{label} must not be empty"));
     }
+    check_no_nul(label, name)?;
     if name.chars().count() > MAX_NAME_CHARS {
         return Err(format!(
             "{label} must be at most {MAX_NAME_CHARS} characters"
@@ -75,6 +95,7 @@ pub fn check_name(label: &str, name: &str) -> Result<(), String> {
 /// Characters, not bytes: a Cyrillic or CJK text takes two to four bytes per
 /// character, and the forms count what the person typed.
 pub fn check_max_chars(field: &str, value: &str, max: usize) -> Result<(), String> {
+    check_no_nul(&format!("{field}:"), value)?;
     if value.chars().count() > max {
         return Err(format!("{field}: must be at most {max} characters"));
     }

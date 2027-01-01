@@ -389,7 +389,10 @@ async fn export_links_csv_for_owner_only() {
         json!({
             "original_url": dest_a,
             "custom_alias": alias_a,
-            "notes": "=1+1, \"quoted\""
+            "notes": "=1+1, \"quoted\"",
+            "title": "=2+2, \"named\"",
+            "burn_after_reading": true,
+            "safe_link_interstitial": true
         }),
     )
     .await;
@@ -428,7 +431,7 @@ async fn export_links_csv_for_owner_only() {
     let csv = csv.strip_prefix('\u{feff}').unwrap_or(&csv);
     assert!(
         csv.starts_with(
-            "ID,Code,Original URL,Short URL,Click Count,Created At,Expires At,Has Password,Notes,Folder ID,Max Clicks,Starts At\n"
+            "ID,Code,Original URL,Short URL,Click Count,Created At,Expires At,Has Password,Notes,Folder ID,Max Clicks,Starts At,Title,Burn After Reading,Safe Link Interstitial,Org ID,Tags\n"
         ),
         "unexpected header: {csv}"
     );
@@ -444,6 +447,14 @@ async fn export_links_csv_for_owner_only() {
     assert!(
         csv.contains("'=1+1, \"\"quoted\"\"\""),
         "formula-injection notes must be quoted and neutralized: {csv}"
+    );
+    let row = csv
+        .lines()
+        .find(|line| line.contains(&alias_a))
+        .expect("owner row");
+    assert!(
+        row.ends_with(",\"'=2+2, \"\"named\"\"\",true,true,,\"\""),
+        "title, burn and interstitial close the row: {row}"
     );
 }
 

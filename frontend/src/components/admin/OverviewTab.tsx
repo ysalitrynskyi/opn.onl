@@ -97,7 +97,7 @@ export default function OverviewTab({ stats, activity, backupState, onCreateBack
                                 <Link to="?tab=links&status=live&suspicious=1" className={`${wordLink} inline-flex min-h-11 items-center`}>
                                     {stats.suspicious_links_count.toLocaleString()} suspicious {pluralize(stats.suspicious_links_count, 'link is', 'links are')} live
                                 </Link>
-                                <p className="text-base text-muted">They point at program files or bare IP addresses. Look at each and take down what is harmful.</p>
+                                <p className="text-base text-muted">They point at program files, bare IP addresses or test addresses such as example.com. Look at each and take down what is harmful.</p>
                             </li>
                         )}
                         {collisions > 0 && (

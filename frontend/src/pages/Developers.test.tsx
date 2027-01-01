@@ -26,6 +26,16 @@ describe('Developers quickstart', () => {
         expect(sent).not.toHaveProperty('custom_code');
     });
 
+    it('shortens an address the server accepts, and says to choose an ending of your own', () => {
+        const body = quickstart().match(/-d '(\{[\s\S]*?\})'/)![1];
+        // The server refuses the reserved example and test names (url_policy.rs).
+        expect(new URL(JSON.parse(body).original_url).hostname).not.toMatch(
+            /(^|\.)example\.(com|net|org)$|\.(example|test|invalid)$/,
+        );
+        // An ending works once on a server, so the reader cannot keep this one.
+        expect(document.body).toHaveTextContent(/choose your own ending/i);
+    });
+
     it('shows the short link on the address the API returns it on', () => {
         expect(quickstart()).toContain('"short_url": "https://opn.onl/launch"');
     });

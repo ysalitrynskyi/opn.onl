@@ -27,7 +27,7 @@ A privacy-focused, open-source URL shortener built with Rust and React. Self-hos
 - **Folders** - Organize links into folders with color coding, on the dashboard
 - **Tags** - Add colored tags to categorize and filter links, on the dashboard
 - **Bulk Operations** - Create, update, delete links in batches
-- **CSV Export** - Export all your link data
+- **CSV Export** - Export your links with their titles, notes, tags and click counts
 
 ### Security & Authentication
 - **Email Verification** - Secure account verification flow
@@ -133,7 +133,7 @@ nano .env
 POSTGRES_PASSWORD=your-secure-password-here
 
 # Security — generate a unique value (placeholders are rejected at boot):
-#   openssl rand -base64 64
+#   openssl rand -hex 32
 JWT_SECRET=
 
 # URLs
@@ -157,7 +157,7 @@ docker-compose logs -f
 
 ```bash
 curl https://api.opn.onl/health
-# {"status":"healthy","version":"1.10.0","database":"connected","redis":"connected",...}
+# {"status":"healthy","version":"1.11.0","database":"connected","redis":"connected",...}
 ```
 
 `status` is `healthy`, `degraded` or `unhealthy`. Only the database can fail the check (503, `unhealthy`).
@@ -172,7 +172,7 @@ Docker images are automatically built by GitHub Actions on every push to `releas
 2. Choose the appropriate file for your architecture:
    - `docker-compose.portainer.amd64.yml` - Intel/AMD servers
    - `docker-compose.portainer.arm64.yml` - ARM servers (Raspberry Pi, Apple Silicon, etc.)
-3. Add environment variables (rolling `:latest`, or pin a release tag such as `:1.10.0`):
+3. Add environment variables (rolling `:latest`, or pin a release tag such as `:1.11.0`):
    ```
    BACKEND_IMAGE=ghcr.io/ysalitrynskyi/opn-backend:latest
    FRONTEND_IMAGE=ghcr.io/ysalitrynskyi/opn-frontend:latest
@@ -197,7 +197,7 @@ the frontend yourself (`docker compose up -d --build` from Option 1, or
 | Variable | Description |
 |----------|-------------|
 | `POSTGRES_PASSWORD` | Database password |
-| `JWT_SECRET` | Unique signing secret (≥32 bytes; known placeholders rejected). Generate with `openssl rand -base64 64` |
+| `JWT_SECRET` | Unique signing secret (≥32 bytes; known placeholders rejected). Generate with `openssl rand -hex 32` |
 | `BASE_URL` | Public API URL (e.g., https://api.opn.onl) |
 | `FRONTEND_URL` | Public frontend URL (e.g., https://opn.onl) |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Cloudflare tunnel token |
@@ -220,13 +220,14 @@ the frontend yourself (`docker compose up -d --build` from Option 1, or
 | `LINK_EXPIRY_REMINDERS` | true | Once a day, email each owner the personal links that expire within the next 3 days, soonest first, at most 20 per email (organization links are not included). A link is mentioned once per expiry date; changing the date makes it due again. Users turn the reminders off in Settings. Not sent to unverified accounts while `REQUIRE_EMAIL_VERIFICATION` is on. When the reminders' share of `EMAIL_RATE_LIMIT_PER_HOUR` runs out, the rest go out an hour later |
 
 Without SMTP, verification, password-reset, password-changed and expiry reminder emails are not sent.
-`POST /auth/resend-verification` then answers `503` (`Email is not configured on this instance`) for every caller, except a signed-in user whose own address is already verified. That refusal does not say whether the address has an account. `REQUIRE_EMAIL_VERIFICATION` stays on unless you set it false: missing SMTP does not turn it off, and accounts stay unable to create links, API keys or passkeys until you do. The contact form answers `503` ("not delivered") instead of accepting a message it has nowhere to send.
+`POST /auth/resend-verification` then answers `503` (`Email is not configured on this instance`) for every caller, except a signed-in user whose own address is already verified. That refusal does not say whether the address has an account. `REQUIRE_EMAIL_VERIFICATION` stays on unless you set it false: missing SMTP does not turn it off, and accounts stay unable to create links, API keys or passkeys, or to be added to a team, until you do. The contact form answers `503` ("not delivered") instead of accepting a message it has nowhere to send.
 Every email carries a plain-text part alongside the HTML.
 
 Mail that a request can trigger (`register`, `forgot-password`, `resend-verification`) is limited
 per address and per client, on top of the hourly total. An address is sent at most one verification
 email and one password-reset email every 5 minutes, and five of each a day. One client IP can
-trigger at most 20 of these emails an hour. When email is configured, a request past a limit gets the same answer as one that
+trigger at most 20 of these emails an hour. An email that could not be sent does not count for the
+address, and the link mailed before it stays valid. When email is configured, a request past a limit gets the same answer as one that
 sent mail, sends nothing, and leaves the link already mailed valid, so the answers never reveal
 whether an address has an account. A signed-in user asking for their own verification email is told
 instead: `429` with `Retry-After`, or `503` when the server cannot send email. Client IPs follow
@@ -254,7 +255,7 @@ is ignored with a warning in the log and the default applies.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ANALYTICS_PII_RETENTION_DAYS` | 396 | Days before per-visitor click identifiers (truncated IP, user agent) and the truncated IP on organization audit entries are anonymized by a daily sweep; aggregate stats and the audit entries themselves are kept. `0` disables the sweep |
-| `ACCOUNT_PURGE_DAYS` | 30 | Days a deleted account (deleted by its owner or an admin) is kept before a daily sweep removes it for good: the user, their links with URLs, titles and notes, click history, passkeys and API keys. An admin can restore the account until then, not after. Team links stay with their organization. An account that still owns an organization with other members is kept until ownership moves. A link deleted on its own (by its owner, or by an admin) is removed for good after the same window, with its click history, tags and routing rules; its short code stays reserved. `0` disables both |
+| `ACCOUNT_PURGE_DAYS` | 30 | Days a deleted account (deleted by its owner or an admin) is kept before a daily sweep removes it for good: the user, their links with URLs, titles and notes, click history, passkeys and API keys. An admin can restore the account until then, not after. Team links stay with their organization while it has other members; links of an organization where this was the only member stop with the account. An account that still owns an organization with other members is kept until ownership moves. A link deleted on its own (by its owner, or by an admin) is removed for good after the same window, with its click history, tags and routing rules; its short code stays reserved. `0` disables both |
 
 Click analytics never store the full visitor IP: addresses are truncated at
 collection (IPv4 to /24, IPv6 to /48) after an in-memory, local GeoIP city
@@ -306,8 +307,8 @@ privacy policy in sync — the bundled one describes whichever mode is active.
 | `LOG_MAX_FILES` | 14 | Daily log files kept in the backend's logs volume; older ones are deleted. `0` keeps all of them. Docker's own container logs are rotated by the compose files (10 MB x 5 per service) |
 | `WS_MAX_CONNECTIONS_PER_USER` | 5 | Open `/ws` and `/sse` connections one account may hold at once, together; more are refused with `429`. `0` lifts the limit |
 | `TRUST_PROXY_HEADERS` | true (compose) | Take the client IP from proxy headers. Leave on behind Cloudflare or a proxy you control; off, every visitor behind a proxy shares one rate-limit bucket |
-| `REAL_IP_HEADER` | cf-connecting-ip | Header the trusted edge sets to the real client IP. **Not behind Cloudflare? Set `REAL_IP_HEADER=none`**, or name the header your own proxy overwrites (for example `x-real-ip`). An empty value does not disable it in the compose files: they substitute the default, and any client can forge `CF-Connecting-IP` when Cloudflare is not in front |
-| `TRUSTED_PROXY_HOPS` | 0 | `X-Forwarded-For` fallback when `REAL_IP_HEADER` is `none` or absent from the request: trusted proxies in front of the app (0 uses the right-most entry) |
+| `REAL_IP_HEADER` | cf-connecting-ip | Header the trusted edge sets to the real client IP. **Not behind Cloudflare? Change it.** Behind your own proxy (Caddy, Traefik, nginx), have it put the visitor's address in a header of its own, for example `X-Client-IP`, on both the site and the API, replacing whatever the client sent, and set `REAL_IP_HEADER` to that name. `x-real-ip` does not work there: the bundled nginx overwrites it with your proxy's address. Without such a header set `none`. An empty value does not disable it in the compose files: they substitute the default, and any client can forge `CF-Connecting-IP` when Cloudflare is not in front |
+| `TRUSTED_PROXY_HOPS` | 0 | `X-Forwarded-For` fallback when `REAL_IP_HEADER` is `none` or absent from the request: trusted proxies beyond the one directly in front of the backend (0, right for a single proxy, uses the right-most entry). The site's short links pass through the bundled nginx and the API does not, so behind your own proxy one number cannot fit both; use a header |
 | `POSTGRES_HOST_PORT` | 5433 | Host port for the loopback-published postgres in the arm64 Portainer compose. 5432 is often already taken on a host running more than one postgres. Bound to 127.0.0.1 only |
 | `FORCE_HTTPS` | true | Redirect plain HTTP to HTTPS, going by `X-Forwarded-Proto`. The Compose files default it to `true`; a backend started without the variable does not redirect. `/health` is exempt: the container health check asks over plain HTTP and must see the real answer |
 | `WEBAUTHN_RP_ID` | (from FRONTEND_URL) | WebAuthn Relying Party ID |
@@ -342,7 +343,7 @@ Errors come in a few shapes, so a generic client should look at the status code 
 | POST | `/auth/forgot-password` | Request password reset |
 | POST | `/auth/reset-password` | Reset password with token |
 | POST | `/auth/change-password` | Change password (authenticated). Signs out every session, so the response carries a fresh `token` to keep using |
-| POST | `/auth/delete-account` | Delete own account (if enabled; refused with 409 while you own orgs with other members). The account closes at once and is removed for good after `ACCOUNT_PURGE_DAYS` |
+| POST | `/auth/delete-account` | Delete own account (if enabled; refused with 409 while you own orgs with other members). Links of an organization where you are the only member stop too. The account closes at once and is removed for good after `ACCOUNT_PURGE_DAYS` |
 | GET / POST | `/auth/api-keys` | List / create personal API keys |
 | DELETE | `/auth/api-keys/{id}` | Revoke an API key |
 | POST | `/auth/passkey/register/start` · `/finish` | Enroll a passkey for the authenticated account (WebAuthn; requires `ENABLE_PASSKEYS`). An account holds at most 10; one more is a `403` |
@@ -360,7 +361,7 @@ Authenticate any request with `Authorization: Bearer <token>` — either a **JWT
 | POST | `/links` | Create new link (`custom_alias` sets the code). Needs a sign-in token or API key: without an `Authorization` header the answer is a 401, unless `ALLOW_ANONYMOUS_LINKS` is on, which creates an anonymous link; a header that does not authenticate (expired, revoked or unknown token) is a 401 either way |
 | GET | `/links/{id}` | Get one link, in the same shape as an item of `GET /links`. Organization links: any current member. A missing, deleted or someone else's link is a `403` |
 | PUT | `/links/{id}` | Update link. The short code cannot be changed. Only the fields you send change; `null` counts as not sent, so clear a field with its flag: `remove_expiration`, `remove_starts_at`, `remove_max_clicks`, `remove_password`, `remove_folder`. An empty `title` or `notes` clears it. A burn-after-reading link always has a click cap (1 unless you set another): turning burn off removes the cap it implied, and `remove_max_clicks` on a burn link turns burn off |
-| POST | `/links/{id}/clone` | Copy a link under a new code: destination, password, schedule, click cap, burn-after-reading, interstitial, folder, tags and routing rules. Clicks start at zero and the copy is not pinned |
+| POST | `/links/{id}/clone` | Copy a link under a new code: destination, password, schedule, click cap, burn-after-reading, interstitial, folder, tags and routing rules. Clicks start at zero and the copy is not pinned. The copy of a one-time link on its last visit, or used up, opens once |
 | DELETE | `/links/{id}` | Delete link (organization links: org admins and above, or the creator while still an editor) |
 | GET | `/links/{id}/qr` | Get QR code image. Optional query: `color` (hex), `bg` (hex), `logo` (`true`), `format` (`png`\|`svg`), `size` (256–1024) |
 | GET / PUT | `/links/{id}/rules` | List or replace smart-routing rules (requires `ENABLE_CONDITIONAL_ROUTING`) |
@@ -385,7 +386,7 @@ Authenticate any request with `Authorization: Bearer <token>` — either a **JWT
 |--------|----------|-------------|
 | PUT | `/auth/bio` | Update your link-in-bio settings (username, enabled, theme) — requires `ENABLE_LINK_IN_BIO` |
 | GET | `/api/bio/{username}` | Public bio profile (only when the feature and the user's page are enabled) |
-| GET | `/api/bio/avatar?url=…` | Server-side image proxy for bio avatars, so a visitor's browser never hits the external avatar host (SSRF-guarded, inert-raster images only) |
+| GET | `/api/bio/avatar?url=…` | Server-side image proxy for bio avatars, so a visitor's browser never hits the external avatar host (SSRF-guarded, inert-raster images up to 2 MiB only) |
 
 ### Organizations
 
@@ -575,11 +576,65 @@ Enable country/city detection for click analytics:
 ### Manual Backup
 
 ```bash
-# Backup
-docker exec opn_onl_db pg_dump -U postgres opn_onl > backup.sql
+docker exec opn_onl_db pg_dump -U postgres opn_onl > "opn_onl-$(date +%Y%m%d-%H%M%S).sql"
+```
 
-# Restore
-docker exec -i opn_onl_db psql -U postgres opn_onl < backup.sql
+### Restore
+
+A dump only loads into an empty database. On top of one the app has used it fails table by table, and `psql` still exits as if all went well. So load it into a new database beside the old one, look at it, and then swap the two. Nothing is deleted until the last step. Use your own names if you changed `POSTGRES_USER` or `POSTGRES_DB`, and run one step at a time: go on only when a step printed no error.
+
+**1.** Stop the backend, so that nothing writes in the meantime.
+
+```bash
+docker stop opn_onl_backend
+```
+
+**2.** Make an empty database.
+
+```bash
+docker exec opn_onl_db createdb -U postgres opn_onl_restore
+```
+
+**3.** Load your file. For a manual backup:
+
+```bash
+docker exec -i opn_onl_db psql -U postgres -v ON_ERROR_STOP=1 --single-transaction -q opn_onl_restore < YOUR_FILE.sql
+```
+
+For a `.sql.gz` made by the app, check the file first, then load it:
+
+```bash
+gunzip -t YOUR_FILE.sql.gz
+```
+
+```bash
+gunzip -c YOUR_FILE.sql.gz | sed '1,30{/^SET transaction_timeout = 0;$/d;}' | docker exec -i opn_onl_db psql -U postgres -v ON_ERROR_STOP=1 --single-transaction -q opn_onl_restore
+```
+
+The `sed` part drops one setting that the newer `pg_dump` inside the backend image writes and PostgreSQL 15 does not know. If the error is `invalid command \restrict`, update the `postgres:15-alpine` image. To try this step again, first remove the half-made copy with `docker exec opn_onl_db dropdb -U postgres opn_onl_restore` and repeat step 2.
+
+**4.** See that your accounts and links are there.
+
+```bash
+docker exec opn_onl_db psql -U postgres opn_onl_restore -c "SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM links) AS links"
+```
+
+**5.** Swap the databases. The old one stays as `opn_onl_before_restore`.
+
+```bash
+docker exec opn_onl_db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE opn_onl RENAME TO opn_onl_before_restore" -c "ALTER DATABASE opn_onl_restore RENAME TO opn_onl"
+```
+
+**6.** Start the backend.
+
+```bash
+docker start opn_onl_backend
+```
+
+Never start it on an empty database: the first person to register there becomes admin. When everything works, remove the old data:
+
+```bash
+docker exec opn_onl_db dropdb -U postgres opn_onl_before_restore
 ```
 
 ### Automated Backups
@@ -602,7 +657,7 @@ Backups are not encrypted by the application. They travel to the storage endpoin
 ## Security Features
 
 ### Rate Limiting
-- **Per-second:** 10 requests/second per IP
+- **Per-second:** 20 requests/second per IP
 - **General:** 100 requests/minute per IP
 - **Link creation:** 100 links/hour per IP (`POST /links` and clone; a bulk create spends one per URL)
 - **Sign-in and other auth writes:** 10/minute per IP (`POST /auth/*`; reads such as `/auth/me`
@@ -709,7 +764,7 @@ docker pull --platform linux/amd64 ghcr.io/ysalitrynskyi/opn-backend:latest
 - Check backend logs for SMTP errors
 
 ### Rate Limited
-- Default: 10 requests/second, 100/minute
+- Default: 20 requests/second, 100/minute
 - Adjust in code or wait for cooldown
 
 ## Contributing

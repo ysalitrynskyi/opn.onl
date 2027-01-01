@@ -24,6 +24,9 @@ token it accepts:
 tags, organizations, analytics, and the profile accept it. Account security (password, account \
 deletion, passkeys, API keys) and `/admin` require the session JWT.
 
+When the database cannot be reached to check a token, the answer is `503` with `Unable to verify \
+credentials`: retry with the same token. `401` always means that the token is missing or no good.
+
 Operations without a security requirement are public. `POST /links` needs a token unless the \
 instance sets `ALLOW_ANONYMOUS_LINKS=true`; then a request without one creates an anonymous link.
 
@@ -103,8 +106,8 @@ pub struct TooManyRequests(pub RateLimitResponse);
         )
     ),
     servers(
-        (url = "http://localhost:3000", description = "Local development server"),
-        (url = "https://l.opn.onl", description = "Hosted opn.onl API")
+        // Relative, so "Try it out" reaches whichever instance serves the page.
+        (url = "/", description = "This instance")
     ),
     tags(
         (name = "Authentication", description = "User registration, login, and passkey management"),

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { API_ENDPOINTS } from '../config/api';
+import { API_ENDPOINTS, responseError } from '../config/api';
 import { stripQueryFromAddressBar } from '../utils/addressBar';
 import { safeLocalStorage } from '../utils/storage';
 
@@ -40,9 +40,8 @@ export default function VerifyEmail() {
           setStatus('success');
           setMessage('Your email has been verified successfully!');
         } else {
-          const data = await response.json();
+          setMessage(await responseError(response, 'Failed to verify email. The link may have expired.'));
           setStatus('error');
-          setMessage(data.error || 'Failed to verify email. The link may have expired.');
         }
       } catch {
         setStatus('error');

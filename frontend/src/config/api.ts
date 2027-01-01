@@ -3,7 +3,9 @@
 
 import { safeLocalStorage } from '../utils/storage';
 
-export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+// Trailing slashes are stripped: every path below starts with one, and the server
+// has no route that starts with two.
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
 // Short links are served from the frontend origin (its nginx proxies /{code} to
 // the backend), so that origin is what belongs in front of a code: the
@@ -257,19 +259,24 @@ export async function responseError(response: Response, fallback: string): Promi
     return errorText(response.status, body, fallback);
 }
 
-// `REQUIRE_EMAIL_VERIFICATION`, from GET /auth/settings. Missing, or a read
-// that fails, stays required: that is the default, and an old server does not
-// send the field.
-export async function emailVerificationRequired(): Promise<boolean> {
-    try {
-        const res = await fetch(API_ENDPOINTS.appSettings);
-        if (!res.ok) return true;
-        const settings = await res.json();
-        return settings?.require_email_verification !== false;
-    } catch {
-        return true;
-    }
+// `REQUIRE_EMAIL_VERIFICATION`, and whether the server can send mail at all,
+// from GET /auth/settings. Missing, or a read that fails, counts as required and
+// able: those are the usual case, and an old server does not send the fields.
+export async function verificationSettings(): Promise<{ required: boolean; canSendEmail: boolean }> {
+    const settings = await fetch(API_ENDPOINTS.appSettings)
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null);
+    return {
+        required: settings?.require_email_verification !== false,
+        canSendEmail: settings?.email_configured !== false,
+    };
 }
+
+// Shown after sign-up and sign-in when the server cannot send mail and the
+// account, usually the first on the instance, is itself the administrator.
+export const ADMIN_VERIFIES_SELF =
+    'This site cannot send email, but this account is an administrator, so you can verify it yourself: '
+    + 'open Admin, under Users find your address, and choose "Mark email as verified". Some features stay limited until then.';
 
 // Helper for API calls with error handling
 export async function apiCall<T>(

@@ -40,13 +40,13 @@ async fn app() -> TestServer {
     spawn_real_app().await.0
 }
 
-struct Person {
-    id: i32,
-    token: String,
+pub(crate) struct Person {
+    pub(crate) id: i32,
+    pub(crate) token: String,
 }
 
 /// A verified user and a valid JWT, inserted directly (no HTTP, no bcrypt).
-async fn person(db: &DatabaseConnection) -> Person {
+pub(crate) async fn person(db: &DatabaseConnection) -> Person {
     let email = unique_email();
     let user = users::ActiveModel {
         email: Set(email.clone()),
@@ -68,7 +68,7 @@ fn unique_url() -> String {
 
 /// A live personal link with nothing special about it; tests change the fields
 /// they care about before inserting.
-fn new_link(user_id: i32) -> links::ActiveModel {
+pub(crate) fn new_link(user_id: i32) -> links::ActiveModel {
     links::ActiveModel {
         code: Set(unique_code()),
         original_url: Set(unique_url()),
@@ -77,11 +77,11 @@ fn new_link(user_id: i32) -> links::ActiveModel {
     }
 }
 
-async fn insert(db: &DatabaseConnection, link: links::ActiveModel) -> links::Model {
+pub(crate) async fn insert(db: &DatabaseConnection, link: links::ActiveModel) -> links::Model {
     link.insert(db).await.expect("insert link")
 }
 
-async fn row(db: &DatabaseConnection, id: i32) -> links::Model {
+pub(crate) async fn row(db: &DatabaseConnection, id: i32) -> links::Model {
     links::Entity::find_by_id(id)
         .one(db)
         .await
@@ -283,6 +283,93 @@ async fn ticking_burn_gives_the_link_a_one_time_cap_that_is_enforced() {
         410,
         "second visit finds it burned"
     );
+}
+
+/// "Opens once" counts from the moment burn is switched on. The cap is
+/// compared with the lifetime count, so a cap of 1 on a link that was opened
+/// before (its owner trying it out) was used up as soon as it was saved.
+#[tokio::test]
+async fn ticking_burn_on_a_link_that_was_already_opened_leaves_one_visit() {
+    let (_, db) = spawn_real_app().await;
+    let user = person(&db).await;
+    // Clicks in the database, and clicks still waiting in the buffer.
+    for (stored, buffered, body) in [
+        (3, 0, json!({ "burn_after_reading": true })),
+        (0, 2, json!({ "burn_after_reading": true })),
+        (3, 2, json!({ "burn_after_reading": true })),
+        // A cap removed in the same request is no cap either.
+        (
+            3,
+            0,
+            json!({ "burn_after_reading": true, "remove_max_clicks": true }),
+        ),
+    ] {
+        let case = format!("{stored} stored, {buffered} buffered, {body}");
+        let mut opened = new_link(user.id);
+        opened.click_count = Set(stored);
+        if body.get("remove_max_clicks").is_some() {
+            opened.max_clicks = Set(Some(1));
+        }
+        let opened = insert(&db, opened).await;
+        let (server, buffer) = app_with_buffer(&db).await;
+        buffer.add_pending_count(opened.id, buffered).await;
+
+        let res = server
+            .put(&format!("/links/{}", opened.id))
+            .authorization_bearer(&user.token)
+            .json(&body)
+            .await;
+        assert_eq!(res.status_code(), 200, "{case}: {}", res.text());
+        let saved: Value = res.json();
+        assert_eq!(saved["max_clicks"], stored + buffered + 1, "{case}");
+        assert_eq!(saved["click_count"], stored + buffered, "{case}");
+        assert_eq!(saved["is_active"], true, "{case}");
+
+        let path = format!("/{}", opened.code);
+        assert_eq!(server.get(&path).await.status_code(), 307, "{case}");
+        assert_eq!(server.get(&path).await.status_code(), 410, "{case}");
+    }
+}
+
+/// The copy of such a link starts at zero clicks, so copying its cap as it is
+/// would let a one-time link open several times.
+#[tokio::test]
+async fn a_clone_of_a_link_that_was_opened_before_burn_opens_once() {
+    let (_, db) = spawn_real_app().await;
+    let user = person(&db).await;
+    let mut opened = new_link(user.id);
+    opened.click_count = Set(3);
+    let opened = insert(&db, opened).await;
+    let res = put_link(
+        &user.token,
+        opened.id,
+        json!({ "burn_after_reading": true }),
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "update: {}", res.text());
+
+    // Cloned before its one visit, and after it.
+    for used in [false, true] {
+        if used {
+            assert_eq!(visit(&opened.code).await, 307);
+        }
+        let res = clone_of(&user.token, opened.id).await;
+        assert_eq!(res.status_code(), 201, "clone: {}", res.text());
+        let clone = row(&db, res.json::<Value>()["id"].as_i64().unwrap() as i32).await;
+        assert_eq!(clone.max_clicks, Some(1), "used: {used}");
+        assert_eq!(visit(&clone.code).await, 307);
+        assert_eq!(visit(&clone.code).await, 410);
+    }
+
+    // Control: a cap somebody chose, with visits left, is copied as it is.
+    let mut chosen = new_link(user.id);
+    chosen.burn_after_reading = Set(true);
+    chosen.max_clicks = Set(Some(5));
+    chosen.click_count = Set(2);
+    let chosen = insert(&db, chosen).await;
+    let res = clone_of(&user.token, chosen.id).await;
+    let clone = row(&db, res.json::<Value>()["id"].as_i64().unwrap() as i32).await;
+    assert_eq!(clone.max_clicks, Some(5));
 }
 
 #[tokio::test]
@@ -867,14 +954,14 @@ async fn link_search_matches_an_in_scope_tag_and_not_someone_elses() {
 /// A database of its own, created for one test, whose tables a test can break
 /// after the user and links exist. Sign-in keeps working (it only reads
 /// `users`), so what is left to fail is the read the endpoint under test does.
-struct Scratch {
-    base: DatabaseConnection,
-    db: DatabaseConnection,
+/// The database goes with the value, after a failed assertion too.
+pub(crate) struct Scratch {
+    pub(crate) db: DatabaseConnection,
     name: String,
 }
 
 impl Scratch {
-    async fn new() -> Scratch {
+    pub(crate) async fn new() -> Scratch {
         common::set_env("FORCE_HTTPS", "false");
         common::set_env("TRUST_PROXY_HEADERS", "false");
         if std::env::var("JWT_SECRET").is_err() {
@@ -891,38 +978,60 @@ impl Scratch {
         let db = Database::connect(url.as_str())
             .await
             .expect("connect to scratch database");
+        let scratch = Scratch { db, name };
         {
             use migration::{Migrator, MigratorTrait};
-            Migrator::up(&db, None)
+            Migrator::up(&scratch.db, None)
                 .await
                 .expect("migrate scratch database");
         }
-        Scratch { base, db, name }
+        scratch
     }
 
     /// A new app over the scratch database (own rate limiters).
-    async fn app(&self) -> TestServer {
+    pub(crate) async fn app(&self) -> TestServer {
         let state = AppState::for_tests(self.db.clone()).await;
         TestServer::new(opn_onl_backend::build_router(state)).expect("start test server")
     }
 
-    async fn exec(&self, sql: &str) {
+    pub(crate) async fn exec(&self, sql: &str) {
         self.db
             .execute_unprepared(sql)
             .await
             .unwrap_or_else(|e| panic!("{sql}: {e}"));
     }
 
-    async fn drop_database(self) {
-        let Scratch { base, db, name } = self;
-        let _ = db.close().await;
-        base.execute_unprepared(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
-            .await
-            .expect("drop scratch database");
+    pub(crate) async fn drop_database(self) {
+        let _ = self.db.close_by_ref().await;
     }
 }
 
-fn is_json_error(res: &axum_test::TestResponse) -> bool {
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let name = self.name.clone();
+        // A fresh runtime on its own thread: Drop cannot await, and the test's
+        // runtime may be the one running us.
+        let _ = std::thread::spawn(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                return;
+            };
+            runtime.block_on(async {
+                let url = std::env::var("DATABASE_URL").unwrap_or_default();
+                if let Ok(base) = Database::connect(&url).await {
+                    let _ = base
+                        .execute_unprepared(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+                        .await;
+                }
+            });
+        })
+        .join();
+    }
+}
+
+pub(crate) fn is_json_error(res: &axum_test::TestResponse) -> bool {
     res.maybe_content_type()
         .is_some_and(|t| t.starts_with("application/json"))
         && res.json::<Value>()["error"].is_string()
@@ -1718,6 +1827,39 @@ async fn the_export_is_safe_to_open_in_a_spreadsheet() {
     assert_eq!(cell_of(&codes[1], 6), "", "no expiry stays empty");
 }
 
+/// The file is what somebody keeps before deleting an account, so it holds
+/// the names and labels a link had, each in the row of its own link.
+#[tokio::test]
+async fn the_export_holds_titles_tags_and_the_organization() {
+    let (_, db) = spawn_real_app().await;
+    let user = person(&db).await;
+    let mut named = new_link(user.id);
+    named.title = Set(Some("Spring, sale".to_string()));
+    let named = insert(&db, named).await;
+    let bare = insert(&db, new_link(user.id)).await;
+    for name in ["zeta", "alpha"] {
+        let tag = add_tag(&db, user.id, name).await;
+        attach(&db, named.id, tag.id).await;
+    }
+
+    let res = send(&user.token, "GET", "/links/export", None).await;
+    assert_eq!(res.status_code(), 200, "export: {}", res.text());
+    let text = res.text();
+    let rows = csv_rows(text.strip_prefix('\u{feff}').expect("BOM"));
+    let tail = |code: &str| {
+        rows.iter()
+            .find(|r| r.get(1).map(String::as_str) == Some(code))
+            .unwrap_or_else(|| panic!("no row for {code}"))[12..]
+            .to_vec()
+    };
+    assert_eq!(tail("Code").len(), 5, "{:?}", rows[0]);
+    assert_eq!(
+        tail(&named.code),
+        ["Spring, sale", "false", "false", "", "alpha, zeta"]
+    );
+    assert_eq!(tail(&bare.code), ["", "false", "false", "", ""]);
+}
+
 // ------------------------------------------------------------- click counting
 
 /// The app plus a handle on its click buffer, for tests that put clicks in it.
@@ -1791,4 +1933,102 @@ async fn adding_a_cap_does_not_undo_a_flush_that_lands_mid_request() {
         110,
         "100 stored + 7 flushed meanwhile + 3 that were buffered"
     );
+}
+
+/// A live event counts a click the moment it happens; the row is written at
+/// the next flush. Reading the link in between used to take the click back.
+#[tokio::test]
+async fn a_click_still_in_the_buffer_is_in_every_count_and_only_once() {
+    let (_, db) = spawn_real_app().await;
+    let user = person(&db).await;
+    let folder = {
+        let res = send(
+            &user.token,
+            "POST",
+            "/folders",
+            Some(json!({ "name": "live" })),
+        )
+        .await;
+        res.json::<Value>()["id"].as_i64().unwrap() as i32
+    };
+    let mut open = new_link(user.id);
+    open.folder_id = Set(Some(folder));
+    let open = insert(&db, open).await;
+    // A capped click is written at once; only its event row waits.
+    let mut capped = new_link(user.id);
+    capped.folder_id = Set(Some(folder));
+    capped.max_clicks = Set(Some(5));
+    let capped = insert(&db, capped).await;
+    let tag = tags::ActiveModel {
+        name: Set("live".to_string()),
+        user_id: Set(Some(user.id)),
+        ..Default::default()
+    }
+    .insert(&db)
+    .await
+    .expect("insert tag");
+    for link_id in [open.id, capped.id] {
+        link_tags::ActiveModel {
+            link_id: Set(link_id),
+            tag_id: Set(tag.id),
+            ..Default::default()
+        }
+        .insert(&db)
+        .await
+        .expect("attach tag");
+    }
+
+    let (server, buffer) = app_with_buffer(&db).await;
+    for code in [&open.code, &capped.code] {
+        let res = server.get(&format!("/{code}")).await;
+        assert_eq!(res.status_code(), 307, "{}", res.text());
+    }
+    assert_eq!(row(&db, open.id).await.click_count, 0, "not flushed yet");
+
+    let mut wrong = Vec::new();
+    for moment in ["before the flush", "after the flush"] {
+        for path in [
+            "/links".to_string(),
+            format!("/folders/{folder}/links"),
+            format!("/tags/{}/links", tag.id),
+        ] {
+            let res = server.get(&path).authorization_bearer(&user.token).await;
+            assert_eq!(res.status_code(), 200, "{path}: {}", res.text());
+            for link in res.json::<Value>().as_array().unwrap() {
+                if link["click_count"] != 1 {
+                    wrong.push(format!("{path} {moment}: {}", link["click_count"]));
+                }
+            }
+        }
+        for id in [open.id, capped.id] {
+            for path in [
+                format!("/links/{id}"),
+                format!("/links/{id}/clicks/realtime"),
+            ] {
+                let res = server.get(&path).authorization_bearer(&user.token).await;
+                let body: Value = res.json();
+                if body["click_count"] != 1 {
+                    wrong.push(format!("{path} {moment}: {body}"));
+                }
+            }
+            let res = server
+                .put(&format!("/links/{id}"))
+                .authorization_bearer(&user.token)
+                .json(&json!({ "notes": moment }))
+                .await;
+            let body: Value = res.json();
+            if body["click_count"] != 1 {
+                wrong.push(format!("PUT /links/{id} {moment}: {body}"));
+            }
+        }
+        for code in [&open.code, &capped.code] {
+            let res = server.get(&format!("/{code}/preview")).await;
+            let body: Value = res.json();
+            if body["click_count"] != 1 {
+                wrong.push(format!("/{code}/preview {moment}: {body}"));
+            }
+        }
+        assert!(!buffer.flush(&db).await, "nothing is requeued");
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

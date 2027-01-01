@@ -11,7 +11,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use opn_onl_backend::handlers::websocket::WsState;
 use opn_onl_backend::utils::backup::spawn_backup_task;
 use opn_onl_backend::utils::cache::RedisCache;
-use opn_onl_backend::utils::env::{env_flag, env_parse};
+use opn_onl_backend::utils::env::{dotenv_problem, env_flag, env_parse};
 use opn_onl_backend::utils::logging::{DEFAULT_LOG_MAX_FILES, daily_log_appender};
 use opn_onl_backend::utils::{self, BackupService, ClickBuffer, EmailService};
 use opn_onl_backend::{AppState, build_router, ensure_admin_exists, warn_on_email_case_collisions};
@@ -19,7 +19,12 @@ use opn_onl_backend::{AppState, build_router, ensure_admin_exists, warn_on_email
 #[tokio::main]
 async fn main() {
     // Load environment variables
-    dotenvy::dotenv().ok();
+    if let Err(error) = dotenvy::dotenv()
+        && let Some(problem) = dotenv_problem(&error)
+    {
+        // Logging is set up further down, from settings this file may hold.
+        eprintln!("{problem}");
+    }
 
     // Fail fast if the JWT secret is missing or too weak. Closes the previous
     // hardcoded-fallback hole where an unset JWT_SECRET let anyone forge admin tokens.
@@ -79,7 +84,7 @@ async fn main() {
     if redis_cache.is_some() {
         tracing::info!("Redis cache enabled");
     } else {
-        tracing::info!("Redis cache disabled (REDIS_URL not set or connection failed)");
+        tracing::info!("Redis cache disabled (REDIS_URL not set or not valid)");
     }
 
     // Initialize email service

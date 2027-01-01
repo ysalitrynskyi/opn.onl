@@ -39,29 +39,20 @@ describe('ShareModal Component', () => {
     });
 
     describe('Interactions', () => {
-        it('calls onClose when close button is clicked', async () => {
+        it('calls onClose when close button is clicked', () => {
             const onClose = vi.fn();
             render(<ShareModal {...defaultProps} onClose={onClose} />);
-            
-            const closeButton = screen.getByRole('button', { name: /close/i }) || 
-                               screen.getByLabelText(/close/i);
-            
-            if (closeButton) {
-                fireEvent.click(closeButton);
-                expect(onClose).toHaveBeenCalledTimes(1);
-            }
+
+            fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+            expect(onClose).toHaveBeenCalledTimes(1);
         });
 
-        it('calls onClose when backdrop is clicked', async () => {
+        it('calls onClose when backdrop is clicked', () => {
             const onClose = vi.fn();
-            const { container } = render(<ShareModal {...defaultProps} onClose={onClose} />);
-            
-            // Click the backdrop (outer div)
-            const backdrop = container.querySelector('.fixed.inset-0');
-            if (backdrop) {
-                fireEvent.click(backdrop);
-                expect(onClose).toHaveBeenCalled();
-            }
+            render(<ShareModal {...defaultProps} onClose={onClose} />);
+
+            fireEvent.click(screen.getByRole('dialog').parentElement!);
+            expect(onClose).toHaveBeenCalledTimes(1);
         });
 
         it('copies URL to clipboard when copy button is clicked', async () => {
@@ -96,49 +87,21 @@ describe('ShareModal Component', () => {
     });
 
     describe('Share Links', () => {
-        it('generates correct Twitter share link', () => {
-            render(<ShareModal {...defaultProps} />);
-            
-            const twitterLink = document.querySelector('a[href*="twitter.com"]') || 
-                               document.querySelector('a[href*="x.com"]');
-            
-            if (twitterLink) {
-                const href = twitterLink.getAttribute('href');
-                expect(href).toContain(encodeURIComponent(defaultProps.url));
-            }
-        });
-
-        it('generates correct Facebook share link', () => {
-            render(<ShareModal {...defaultProps} />);
-            
-            const facebookLink = document.querySelector('a[href*="facebook.com"]');
-            
-            if (facebookLink) {
-                const href = facebookLink.getAttribute('href');
-                expect(href).toContain(encodeURIComponent(defaultProps.url));
-            }
-        });
-
-        it('generates correct LinkedIn share link', () => {
-            render(<ShareModal {...defaultProps} />);
-            
-            const linkedinLink = document.querySelector('a[href*="linkedin.com"]');
-            
-            if (linkedinLink) {
-                const href = linkedinLink.getAttribute('href');
-                expect(href).toContain(encodeURIComponent(defaultProps.url));
-            }
-        });
-
-        it('share buttons open social sharers in a new tab', () => {
+        it.each([
+            ['Twitter', 'https://twitter.com/intent/tweet?url='],
+            ['Facebook', 'https://www.facebook.com/sharer/sharer.php?u='],
+            ['LinkedIn', 'https://www.linkedin.com/sharing/share-offsite/?url='],
+            ['WhatsApp', 'https://wa.me/?text=Check%20out%20this%20link%20'],
+            ['Email', 'mailto:?subject=Check%20out%20this%20link&body='],
+        ])('hands the short link to %s in a new tab', (name, start) => {
             const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
             render(<ShareModal {...defaultProps} />);
 
             // Sharing is handled by buttons that isolate the new browsing context.
-            fireEvent.click(screen.getByRole('button', { name: /twitter/i }));
+            fireEvent.click(screen.getByRole('button', { name }));
 
             expect(openSpy).toHaveBeenCalledWith(
-                expect.stringContaining('twitter.com'),
+                expect.stringContaining(start + encodeURIComponent(defaultProps.url)),
                 '_blank',
                 'noopener,noreferrer'
             );

@@ -141,6 +141,59 @@ describe('Register Page', () => {
     expect(screen.queryByRole('heading', { name: 'Check your email' })).not.toBeInTheDocument();
   });
 
+  describe('after an unverified account signs up', () => {
+    async function arrive(settings: object, resendAnswer?: () => unknown, account: object = {}) {
+      vi.mocked(global.fetch).mockImplementation(((url: string) => {
+        if (String(url).includes('/auth/resend-verification')) return resendAnswer?.();
+        if (String(url).includes('/auth/register')) return mockFetchResponse({ token: mockToken, email_verified: false, ...account });
+        return mockFetchResponse(settings);
+      }) as any);
+      const { user } = render(<Register />, { route: '/register' });
+      await user.type(screen.getByLabelText(/email address/i), 'test@example.com');
+      await user.type(screen.getByLabelText(/password/i), 'password123');
+      await user.click(screen.getByRole('button', { name: /create account/i }));
+      await screen.findByRole('button', { name: 'Continue to dashboard' });
+      return user;
+    }
+
+    it('does not claim that a link was sent on an instance that cannot send mail', async () => {
+      await arrive({ require_email_verification: true, email_configured: false });
+
+      expect(screen.getByText(/this site cannot send email/i)).toHaveTextContent(/an administrator has to verify/i);
+      expect(screen.queryByText(/we sent a verification link/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/spam folder|check your email/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /resend/i })).not.toBeInTheDocument();
+    });
+
+    it('tells an administrator where to verify the account, instead of to wait for one', async () => {
+      await arrive({ require_email_verification: true, email_configured: false }, undefined, { is_admin: true });
+
+      expect(screen.getByText(/this site cannot send email/i)).toHaveTextContent(/Admin, under Users.*Mark email as verified/);
+      expect(screen.queryByText(/an administrator has to verify/i)).not.toBeInTheDocument();
+    });
+
+    it.each([[{ require_email_verification: true, email_configured: true }], [{ require_email_verification: true }]])(
+      'says where the link is when mail works or the server does not say: %o',
+      async (settings) => {
+        await arrive(settings);
+
+        expect(screen.getByText(/we sent a verification link/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /resend/i })).toBeInTheDocument();
+      },
+    );
+
+    it.each([['Your email address is already verified'], ['Verification email sent']])(
+      'shows what the server says about a resend: %s',
+      async (message) => {
+        const user = await arrive({ require_email_verification: true }, () => mockFetchResponse({ message }));
+        await user.click(screen.getByRole('button', { name: /resend/i }));
+
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(message));
+        expect(screen.queryByText('Email sent')).not.toBeInTheDocument();
+      },
+    );
+  });
+
   it('shows the server error when a verification email cannot be sent', async () => {
     vi.mocked(global.fetch).mockImplementation(((url: string) => {
       if (String(url).includes('/auth/resend-verification')) {

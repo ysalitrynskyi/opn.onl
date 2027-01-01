@@ -102,3 +102,26 @@ describe('API reference', () => {
         }
     });
 });
+
+describe('copyable examples', () => {
+    it('shortens only addresses the server accepts', () => {
+        const { container } = render(<Docs />);
+        const sent = [...container.textContent!.matchAll(/"original_url":\s*"([^"]+)"/g)].map((found) => new URL(found[1]).hostname);
+        expect(sent.length).toBeGreaterThanOrEqual(3);
+        // The server refuses the reserved example and test names (url_policy.rs).
+        for (const host of sent) {
+            expect(host).not.toMatch(/(^|\.)example\.(com|net|org)$|\.(example|test|invalid)$/);
+        }
+    });
+});
+
+describe('server settings', () => {
+    it('names the two addresses the site is built with', () => {
+        render(<Docs />);
+        const section = screen.getByText(/to your own hosts\. Left unset/i).closest('section')!;
+        for (const name of ['VITE_API_URL', 'VITE_FRONTEND_URL']) {
+            expect(section).toHaveTextContent(name);
+        }
+        expect(section).toHaveTextContent(/docker compose up -d --build/);
+    });
+});

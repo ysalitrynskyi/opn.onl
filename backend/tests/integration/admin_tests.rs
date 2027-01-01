@@ -5,7 +5,8 @@
 
 use crate::common;
 
-use common::{mark_email_verified, spawn_real_app, unique_email};
+use common::{mark_email_verified, spawn_real_app, unique_code, unique_email};
+use opn_onl_backend::entity::links;
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, DatabaseConnection, EntityTrait};
 use serde_json::{Value, json};
 
@@ -424,4 +425,193 @@ async fn admin_orgs_list_shows_owner_and_member_count() {
     assert_eq!(org["slug"].as_str(), Some(slug.as_str()));
     assert_eq!(org["owner_email"].as_str(), Some(user_email.as_str()));
     assert!(org["member_count"].as_i64().unwrap() >= 1);
+}
+
+/// How many links or accounts a block took down is known when it is made, not
+/// afterwards. The lists used to say 0 for every block.
+#[tokio::test]
+async fn only_the_answer_to_a_new_block_counts_what_it_took_down() {
+    let (server, db) = spawn_real_app().await;
+    let (admin_token, _) = register_admin(&server, &db).await;
+    let (user_token, _, _) = register_verified(&server, &db).await;
+    let domain = format!("listed-{}.iana.org", unique_code().to_lowercase());
+    create_link(&server, &user_token, &format!("https://{domain}/a")).await;
+    let mail_domain = format!("mail-{}.iana.org", unique_code().to_lowercase());
+    register(&server, &format!("someone@{mail_domain}")).await;
+
+    for (path, domain, count) in [
+        ("/admin/blocked/domains", &domain, "affected_links"),
+        (
+            "/admin/blocked/email-domains",
+            &mail_domain,
+            "affected_users",
+        ),
+    ] {
+        let block = server
+            .post(path)
+            .authorization_bearer(&admin_token)
+            .json(&json!({ "domain": domain }))
+            .await;
+        assert_eq!(block.status_code(), 201, "{path}: {}", block.text());
+        assert_eq!(block.json::<Value>()[count], 1, "{path}");
+
+        let list = server.get(path).authorization_bearer(&admin_token).await;
+        assert_eq!(list.status_code(), 200, "{path}: {}", list.text());
+        let rows: Value = list.json();
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["domain"] == domain.as_str())
+            .unwrap_or_else(|| panic!("{path}: {domain} is not listed"));
+        assert!(row.get(count).is_none(), "{path}: {row}");
+    }
+}
+
+/// A link that answers 410 because of its owner or its destination is not
+/// "Active" for the admin either, in the list and in the reports.
+#[tokio::test]
+async fn links_stopped_by_a_block_or_their_owner_are_not_shown_as_active() {
+    let (setup, db) = spawn_real_app().await;
+    let (admin_token, _) = register_admin(&setup, &db).await;
+    let (user_token, user_id, _) = register_verified(&setup, &db).await;
+    let (owner_token, owner_id, _) = register_verified(&setup, &db).await;
+    let url = |label: &str| format!("https://iana.org/{label}-{}", unique_code());
+
+    let blocked_url = url("blocked");
+    let (_, blocked) = create_link(&setup, &user_token, &blocked_url).await;
+    let (_, personal) = create_link(&setup, &user_token, &url("personal")).await;
+    // The disabled person created a link of somebody else's team. It answers
+    // to the team's owner, so it stays up.
+    let org = setup
+        .post("/orgs")
+        .authorization_bearer(&owner_token)
+        .json(&json!({
+            "name": "Standing",
+            "slug": format!("standing-{}", uuid::Uuid::new_v4().simple()),
+        }))
+        .await;
+    assert_eq!(org.status_code(), 201, "{}", org.text());
+    let org_id = org.json::<Value>()["id"].as_i64().unwrap();
+    let team_link = setup
+        .post("/links")
+        .authorization_bearer(&owner_token)
+        .json(&json!({ "original_url": url("team"), "org_id": org_id }))
+        .await;
+    assert_eq!(team_link.status_code(), 201, "{}", team_link.text());
+    let team_link = team_link.json::<Value>();
+    let team = team_link["code"].as_str().unwrap().to_string();
+    let mut created_by_member: links::ActiveModel =
+        links::Entity::find_by_id(team_link["id"].as_i64().unwrap() as i32)
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap()
+            .into();
+    created_by_member.user_id = Set(Some(user_id));
+    created_by_member.update(&db).await.expect("creator");
+
+    let block = setup
+        .post("/admin/blocked/links")
+        .authorization_bearer(&admin_token)
+        .json(&json!({ "url": blocked_url }))
+        .await;
+    assert_eq!(block.status_code(), 201, "{}", block.text());
+
+    // A fresh app per step: the per-second gate is not what this tests.
+    let shown = |code: String| {
+        let (db, admin_token) = (db.clone(), admin_token.clone());
+        async move {
+            let state = opn_onl_backend::AppState::for_tests(db).await;
+            let app = axum_test::TestServer::new(opn_onl_backend::build_router(state)).unwrap();
+            let served = app.get(&format!("/{code}")).await.status_code().as_u16();
+            let report = app
+                .post("/report")
+                .json(&json!({ "code": code, "reason": "phishing" }))
+                .await;
+            assert_eq!(report.status_code(), 201, "{}", report.text());
+            let list: Value = app
+                .get("/admin/links")
+                .add_query_param("search", &code)
+                .authorization_bearer(&admin_token)
+                .await
+                .json();
+            let link = &list["links"][0];
+            let reports: Value = app
+                .get("/admin/reports")
+                .add_query_param("code", &code)
+                .authorization_bearer(&admin_token)
+                .await
+                .json();
+            let status = reports["reports"][0]["link_status"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            (
+                served,
+                link["is_active"].as_bool().unwrap(),
+                link["inactive_reason"].as_str().map(str::to_string),
+                status,
+            )
+        }
+    };
+    let active = (307, true, None, "active".to_string());
+    assert_eq!(shown(personal.clone()).await, active);
+    assert_eq!(shown(team.clone()).await, active);
+    assert_eq!(
+        shown(blocked).await,
+        (
+            410,
+            false,
+            Some("Destination is blocked".to_string()),
+            "blocked".to_string()
+        )
+    );
+
+    let disable = |id: i32| {
+        let db = db.clone();
+        async move {
+            use opn_onl_backend::entity::users;
+            let mut user: users::ActiveModel = users::Entity::find_by_id(id)
+                .one(&db)
+                .await
+                .unwrap()
+                .unwrap()
+                .into();
+            user.disabled_at = Set(Some(chrono::Utc::now().naive_utc()));
+            user.update(&db).await.expect("disable");
+        }
+    };
+    let stopped = (
+        410,
+        false,
+        Some("Owner is disabled".to_string()),
+        "disabled".to_string(),
+    );
+    disable(user_id).await;
+    assert_eq!(shown(personal).await, stopped);
+    assert_eq!(
+        shown(team.clone()).await,
+        active,
+        "a disabled member does not take the team's link down"
+    );
+    disable(owner_id).await;
+    assert_eq!(shown(team).await, stopped);
+}
+
+#[tokio::test]
+async fn an_admin_search_with_a_nul_character_is_a_400() {
+    let (server, db) = spawn_real_app().await;
+    let (token, _) = register_admin(&server, &db).await;
+    let mut wrong = Vec::new();
+    for path in ["/admin/users", "/admin/links", "/admin/orgs"] {
+        let res = server
+            .get(&format!("{path}?search=a%00b"))
+            .authorization_bearer(&token)
+            .await;
+        if res.status_code() != 400 || !res.text().contains("NUL") {
+            wrong.push(format!("{path}: {} {}", res.status_code(), res.text()));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

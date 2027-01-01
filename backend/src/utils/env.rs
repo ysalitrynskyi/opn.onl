@@ -17,6 +17,32 @@ pub fn env_nonempty(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
+/// What to tell the operator about a `.env` that was not loaded in full, or
+/// `None` when there simply is no such file. Loading stops at the first line it
+/// cannot read, so every setting below that line is missing. The line itself is
+/// never quoted, nor is the error (it quotes the line): it may hold a secret.
+pub fn dotenv_problem(error: &dotenvy::Error) -> Option<String> {
+    if error.not_found() {
+        return None;
+    }
+    let what = match error {
+        dotenvy::Error::LineParse(..) => {
+            "a line of the .env file is not NAME=value, so that line and EVERY SETTING BELOW IT \
+             were ignored. A value pasted over two lines does this (a long base64 secret, for \
+             example): put it on one line"
+                .to_string()
+        }
+        dotenvy::Error::Io(io) => {
+            format!(
+                "the .env file could not be read ({}), so its settings were ignored",
+                io.kind()
+            )
+        }
+        _ => "the .env file could not be loaded, so its settings may be ignored".to_string(),
+    };
+    Some(format!("WARNING: {what}."))
+}
+
 /// Parse an on/off spelling: `true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`,
 /// in any case, with surrounding whitespace ignored.
 pub fn parse_flag(raw: &str) -> Option<bool> {
@@ -106,8 +132,8 @@ fn first_report(name: &str, value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        env_flag, env_nonempty, env_parse, first_report, normalize_public_base, parse_flag,
-        public_base_or,
+        dotenv_problem, env_flag, env_nonempty, env_parse, first_report, normalize_public_base,
+        parse_flag, public_base_or,
     };
     use crate::utils::test_env::{remove_env, set_env};
 
@@ -199,6 +225,24 @@ mod tests {
             set_env("OPN_TEST_FLAG_ON", on);
             assert!(env_flag("OPN_TEST_FLAG_ON", false), "{on}");
         }
+    }
+
+    #[test]
+    fn a_broken_env_file_is_reported_without_a_word_of_it_and_a_missing_one_is_not() {
+        // What `openssl rand -base64 64` leaves when pasted: two lines.
+        let file = "JWT_SECRET=firsthalf0123\naB3+cd/secondhalf==\nBASE_URL=https://later\n";
+        let error = dotenvy::from_read_iter(file.as_bytes())
+            .find_map(Result::err)
+            .expect("the stray line must not parse");
+        let problem = dotenv_problem(&error).expect("a broken file is reported");
+        assert!(problem.contains("EVERY SETTING BELOW IT"), "{problem}");
+        for part in ["firsthalf", "aB3", "secondhalf", "later"] {
+            assert!(!problem.contains(part), "{part} was printed: {problem}");
+        }
+
+        let io = |kind: std::io::ErrorKind| dotenvy::Error::Io(kind.into());
+        assert_eq!(dotenv_problem(&io(std::io::ErrorKind::NotFound)), None);
+        assert!(dotenv_problem(&io(std::io::ErrorKind::PermissionDenied)).is_some());
     }
 
     #[test]

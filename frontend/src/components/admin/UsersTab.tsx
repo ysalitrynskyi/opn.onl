@@ -33,7 +33,10 @@ export default function UsersTab({ tools }: { tools: AdminTools }) {
     if (status !== 'all') query.set('status', status);
     const list = usePagedList<AdminUser>(`${API_ENDPOINTS.adminUsers}?${query}`, 'users', 'Failed to load users', tools);
 
-    const post = (url: string, done: string) => run(() => authFetch(url, { method: 'POST' }), done, list.load);
+    const post = (url: string, done: Parameters<AdminTools['run']>[1]) => run(() => authFetch(url, { method: 'POST' }), done, list.load);
+
+    // An account can come back still disabled; only the server's answer says so.
+    const restored = (data: Record<string, unknown>) => (typeof data.message === 'string' && data.message) || 'User restored';
 
     const remove = (user: AdminUser) => confirm({
         title: `Delete ${user.email}?`,
@@ -135,7 +138,7 @@ export default function UsersTab({ tools }: { tools: AdminTools }) {
                             </ul>
                             <div className="flex items-start justify-end gap-1 [grid-area:act]">
                                 {user.deleted_at ? (
-                                    <button type="button" onClick={() => post(API_ENDPOINTS.adminUserRestore(user.id), 'User restored')} aria-label={`Restore ${user.email}`} className={plainButton}>
+                                    <button type="button" onClick={() => post(API_ENDPOINTS.adminUserRestore(user.id), restored)} aria-label={`Restore ${user.email}`} className={plainButton}>
                                         <RotateCcw className="h-5 w-5" aria-hidden="true" />
                                         Restore
                                     </button>

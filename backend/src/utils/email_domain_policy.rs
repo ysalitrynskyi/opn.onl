@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use axum::http::StatusCode;
 use sea_orm::sea_query::{Expr, Func};
 use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, DbBackend, DbErr, EntityTrait, QueryFilter,
@@ -16,14 +17,27 @@ pub enum EmailDomainRejection {
     Invalid,
     Reserved,
     Blocked(String),
+    /// The blocklist could not be read. Refused like a block, but nobody may
+    /// be told that the domain is one.
+    Unverified,
 }
 
 impl EmailDomainRejection {
+    /// 400 for an address that is refused, 503 for one that could not be
+    /// checked and may be fine.
+    pub fn status(&self) -> StatusCode {
+        match self {
+            Self::Invalid | Self::Reserved | Self::Blocked(_) => StatusCode::BAD_REQUEST,
+            Self::Unverified => StatusCode::SERVICE_UNAVAILABLE,
+        }
+    }
+
     pub fn public_message(&self) -> &'static str {
         match self {
             Self::Invalid => "Invalid email domain",
             Self::Reserved => "This email domain cannot be used",
             Self::Blocked(_) => "This email domain is blocked",
+            Self::Unverified => "This email domain could not be checked. Please try again",
         }
     }
 }
@@ -75,6 +89,11 @@ pub fn normalize_email(email: &str) -> String {
 /// also matches: a Unicode-domain address that stayed unfolded because it
 /// collides is otherwise unreachable by its owner.
 pub fn live_users_by_email(email: &str) -> Select<users::Entity> {
+    // The database refuses a NUL in a text value. No stored address holds one,
+    // so this is an address nobody has, not a lookup that failed.
+    if email.contains('\0') {
+        return users::Entity::find().filter(Expr::cust("FALSE"));
+    }
     let as_typed = email.trim().to_string();
     let typed = trim_email(email);
     users::Entity::find()
@@ -199,41 +218,79 @@ pub async fn ensure_email_domain_allowed<C: ConnectionTrait>(
     match blocked_email_domain(db, &domain).await {
         Ok(Some(blocked)) => Err(EmailDomainRejection::Blocked(blocked.domain)),
         Ok(None) => Ok(()),
-        Err(_) => Err(EmailDomainRejection::Blocked(domain)),
+        Err(error) => {
+            tracing::error!("Failed to read the blocked email domains: {error}");
+            Err(EmailDomainRejection::Unverified)
+        }
     }
 }
 
 /// `ensure_email_domain_allowed` for the paths that let an existing account
-/// back in: login, password reset and passkey login.
+/// back in. Login and the other endpoints anyone may ask about any address use
+/// [`ensure_sign_in_domain_allowed_unnamed`]; this one is for a caller who holds
+/// a password-reset token.
 ///
 /// Blocking a domain disables its non-admin accounts and leaves admins alone
 /// (`disable_users_for_email_domain` in `handlers/admin.rs`), because an admin
 /// has to stay able to unblock the domain. The same exemption applies here.
 /// Without it an admin on the domain keeps working only until the session
 /// token expires, and then can neither sign in, reset the password nor use a
-/// passkey. Only the "blocked" verdict is waived; a reserved or malformed
-/// domain still fails. Registration keeps the plain check.
+/// passkey. Only the "blocked" verdict (or a blocklist nobody could read) is
+/// waived; a reserved or malformed domain still fails. Registration keeps the
+/// plain check. When it is the admin lookup that fails, the verdict is
+/// `Unverified`: refused, without claiming a block.
 pub async fn ensure_sign_in_domain_allowed<C: ConnectionTrait>(
     db: &C,
     email: &str,
 ) -> Result<(), EmailDomainRejection> {
     let verdict = ensure_email_domain_allowed(db, email).await;
-    if matches!(verdict, Err(EmailDomainRejection::Blocked(_))) && is_live_admin(db, email).await {
-        return Ok(());
-    }
-    verdict
+    waive_block_for_admin(db, email, verdict).await
 }
 
-/// A failed lookup counts as "not an admin": the block then stands.
-async fn is_live_admin<C: ConnectionTrait>(db: &C, email: &str) -> bool {
-    live_users_by_email(email)
+/// [`ensure_sign_in_domain_allowed`] for the endpoints that anyone may ask
+/// about any address and that must not say whether it has an account (login,
+/// password reset, passkey sign-in). A blocklist nobody could read is not waived for an
+/// admin here: every other address is told to try again then, so the exception
+/// would name the admins.
+pub async fn ensure_sign_in_domain_allowed_unnamed<C: ConnectionTrait>(
+    db: &C,
+    email: &str,
+) -> Result<(), EmailDomainRejection> {
+    let verdict = ensure_email_domain_allowed(db, email).await;
+    if verdict == Err(EmailDomainRejection::Unverified) {
+        return verdict;
+    }
+    waive_block_for_admin(db, email, verdict).await
+}
+
+async fn waive_block_for_admin<C: ConnectionTrait>(
+    db: &C,
+    email: &str,
+    verdict: Result<(), EmailDomainRejection>,
+) -> Result<(), EmailDomainRejection> {
+    if !matches!(
+        verdict,
+        Err(EmailDomainRejection::Blocked(_) | EmailDomainRejection::Unverified)
+    ) {
+        return verdict;
+    }
+    match is_live_admin(db, email).await {
+        Ok(true) => Ok(()),
+        Ok(false) => verdict,
+        Err(error) => {
+            tracing::error!("Failed to look up an admin signing in: {error}");
+            Err(EmailDomainRejection::Unverified)
+        }
+    }
+}
+
+async fn is_live_admin<C: ConnectionTrait>(db: &C, email: &str) -> Result<bool, DbErr> {
+    Ok(live_users_by_email(email)
         .filter(users::Column::IsAdmin.eq(true))
         .filter(users::Column::DisabledAt.is_null())
         .one(db)
-        .await
-        .ok()
-        .flatten()
-        .is_some()
+        .await?
+        .is_some())
 }
 
 pub async fn user_email_domain_blocked<C: ConnectionTrait>(

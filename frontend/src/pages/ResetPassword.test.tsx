@@ -38,6 +38,24 @@ describe('ResetPassword', () => {
         expect(await screen.findByRole('heading', { name: /password reset!/i })).toBeInTheDocument();
     });
 
+    it.each([
+        ['how long to wait on a 429', 429, () => Promise.resolve({
+            error: 'Too many requests',
+            message: 'Rate limit exceeded. Please try again in 42 seconds.',
+        }), 'Rate limit exceeded. Please try again in 42 seconds.'],
+        ['its own message when the answer is not JSON', 502, () => Promise.reject(new SyntaxError('Unexpected token <')),
+            'Failed to reset password. The link may have expired.'],
+    ])('says %s', async (_what, status, json, text) => {
+        vi.mocked(global.fetch).mockResolvedValue({ ok: false, status, json } as unknown as Response);
+        const { user } = render(<ResetPassword />, { route: '/reset-password?token=t' });
+
+        await user.type(screen.getByLabelText('New password'), 'correct horse battery');
+        await user.type(screen.getByLabelText('Confirm password'), 'correct horse battery');
+        await user.click(screen.getByRole('button', { name: 'Reset password' }));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    });
+
     it('shows the invalid-link card when there is no token', () => {
         render(<ResetPassword />, { route: '/reset-password' });
 

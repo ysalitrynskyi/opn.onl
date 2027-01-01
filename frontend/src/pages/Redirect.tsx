@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, Link as RouterLink } from 'react-router-dom';
 import { ShieldAlert, ShieldQuestion } from 'lucide-react';
-import { API_ENDPOINTS, shortLinkHost } from '../config/api';
+import { API_BASE_URL, API_ENDPOINTS, shortLinkHost } from '../config/api';
 import SEO from '../components/SEO';
 import ReportLinkDialog from '../components/ReportLinkDialog';
 
@@ -15,7 +15,6 @@ interface Interstitial {
     oneTime: boolean;
 }
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 const LOAD_FAILED = 'Failed to load link';
 
 /**
@@ -77,7 +76,7 @@ export default function Redirect() {
                     }
 
                     // Redirect via the backend (records the click, then 302s).
-                    const redirectUrl = new URL(`${API_URL}/${encodeURIComponent(code)}`);
+                    const redirectUrl = new URL(`${API_BASE_URL}/${encodeURIComponent(code)}`);
                     if (unlock) redirectUrl.searchParams.set('unlock', unlock);
                     window.location.assign(redirectUrl.toString());
                 } else if (previewRes.status === 404) {
@@ -88,10 +87,10 @@ export default function Redirect() {
                 }
             } catch (err) {
                 console.error('Redirect error:', err);
-                // On network error, still try to redirect via API (might work)
-                const redirectUrl = new URL(`${API_URL}/${encodeURIComponent(code)}`);
-                if (unlock) redirectUrl.searchParams.set('unlock', unlock);
-                window.location.assign(redirectUrl.toString());
+                // Not on to the API: for a link with this page in between it
+                // answers with a redirect back here, and that could go round.
+                setError(LOAD_FAILED);
+                setChecking(false);
             }
         };
 
@@ -116,7 +115,7 @@ export default function Redirect() {
     }
 
     if (interstitial) {
-        const continueUrl = new URL(`${API_URL}/${encodeURIComponent(code || '')}`);
+        const continueUrl = new URL(`${API_BASE_URL}/${encodeURIComponent(code || '')}`);
         continueUrl.searchParams.set('confirm', '1');
         if (unlock) continueUrl.searchParams.set('unlock', unlock);
         const { verdict, hidden } = interstitial;
