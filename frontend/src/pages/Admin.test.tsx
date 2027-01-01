@@ -2247,7 +2247,8 @@ describe('Admin Page', () => {
             render(<Admin />, { route: '/admin?tab=links' });
             const box = await screen.findByRole('searchbox', { name: 'Search links' });
             fireEvent.change(box, { target: { value: 'abc' } });
-            await waitFor(() => expect(window.location.search).toContain('q=abc'));
+            // The address changes just before the page is drawn again; the request follows the drawing.
+            await waitFor(() => expect(requested(/\/admin\/links\?.*search=abc/)).toBe(true));
             await act(async () => {
                 window.history.pushState({}, '', '/admin?tab=links&user=2');
                 window.dispatchEvent(new PopStateEvent('popstate'));
