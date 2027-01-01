@@ -73,8 +73,8 @@ test('a visitor signs up, is verified, signs in, shortens a link and sees its cl
         expect(body).toMatchObject({ email, email_verified: false, is_admin: false });
         userId = body.user_id;
 
-        await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-        await expect(page.getByText(email)).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Your account is created' })).toBeVisible();
+        await expect(page.getByText('an administrator has to verify your account')).toBeVisible();
     });
 
     await test.step('an unverified account cannot shorten links yet', async () => {
@@ -155,19 +155,20 @@ test('a visitor signs up, is verified, signs in, shortens a link and sees its cl
     });
 
     await test.step('the dashboard counts the click', async () => {
-        // Clicks are buffered and written to the database every few seconds;
-        // wait for the write through the API so the page is loaded only once.
+        // The list counts a click at once. The analytics page of the next step reads
+        // the written rows, which follow every few seconds: wait for those.
         await expect
             .poll(
                 async () => {
-                    const res = await api(request, 'get', '/links', token);
-                    const links: Array<{ id: number; click_count: number }> = await res.json();
-                    return links.find((l) => l.id === link.id)?.click_count;
+                    const res = await api(request, 'get', `/links/${link.id}/stats?days=30`, token);
+                    return (await res.json()).total_clicks;
                 },
-                { message: 'click_count of the new link', timeout: 20_000 },
+                { message: 'clicks written for the new link', timeout: 20_000 },
             )
             .toBe(1);
 
+        // A new address for the reload: see the delete step about the burst limit.
+        await page.setExtraHTTPHeaders({ 'CF-Connecting-IP': freshClientIp() });
         const listed = linkListLoaded();
         await page.reload();
         expect((await listed).status()).toBe(200);

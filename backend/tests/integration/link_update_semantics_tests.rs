@@ -1987,6 +1987,21 @@ async fn a_click_still_in_the_buffer_is_in_every_count_and_only_once() {
 
     let mut wrong = Vec::new();
     for moment in ["before the flush", "after the flush"] {
+        let res = server
+            .get(&format!("/links/sparklines?ids={}", open.id))
+            .authorization_bearer(&user.token)
+            .await;
+        let body: Value = res.json();
+        let figures = &body["sparklines"][0];
+        for figure in [
+            &figures["data"][6],
+            &figures["total"],
+            &figures["last_30_days"],
+        ] {
+            if figure != 1 {
+                wrong.push(format!("sparklines {moment}: {figures}"));
+            }
+        }
         for path in [
             "/links".to_string(),
             format!("/folders/{folder}/links"),

@@ -152,7 +152,7 @@ test.describe('sign-in budget', () => {
 
             expect((await response).status()).toBe(429);
             await expect(page.getByRole('alert')).toHaveText(WINDOW_LIMIT_MESSAGE);
-            await expect(page.getByRole('heading', { name: 'Check your email' })).toBeHidden();
+            await expect(page.getByRole('heading', { name: 'Your account is created' })).toBeHidden();
         });
     });
 
