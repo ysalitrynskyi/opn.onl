@@ -11,7 +11,7 @@ use crate::entity::{api_keys, passkeys, users};
 use crate::handlers::json_error;
 use crate::handlers::links::{CredentialCheckFailed, optional_user_id_from_header};
 use crate::utils::email::{
-    EmailService, PasswordChange, SendError, generate_token, send_in_background,
+    EmailService, PasswordChange, SendError, generate_token, send_in_background, spawn_mail,
 };
 use crate::utils::email_domain_policy::{
     EmailDomainRejection, ensure_email_domain_allowed, ensure_sign_in_domain_allowed,
@@ -378,7 +378,9 @@ pub async fn login(
     };
 
     let email = normalize_email(&payload.email);
-    let domain = ensure_sign_in_domain_allowed(&state.db, &email).await;
+    // Unnamed: an admin let past a blocklist nobody could read would be told
+    // apart from every other address by the answer.
+    let domain = ensure_sign_in_domain_allowed_unnamed(&state.db, &email).await;
     if domain == Err(EmailDomainRejection::Unverified) {
         return unavailable();
     }
@@ -749,14 +751,15 @@ async fn resend_verification_to_owner(
             .into_response();
     }
 
-    let sent = send_link_or_undo(
-        &state.db,
-        email_service,
-        MailKind::Verification,
-        &user,
-        &verification_token,
-    )
-    .await;
+    // In a task of its own: the caller may leave before the mail server has
+    // answered, and a failed send has to be undone all the same.
+    let (db, service) = (state.db.clone(), Arc::clone(email_service));
+    let sent = spawn_mail(async move {
+        let kind = MailKind::Verification;
+        send_link_or_undo(&db, &service, kind, &user, &verification_token).await
+    })
+    .await
+    .unwrap_or_else(|error| Err(SendError::from(error.to_string())));
     match sent {
         Ok(()) => (
             StatusCode::OK,

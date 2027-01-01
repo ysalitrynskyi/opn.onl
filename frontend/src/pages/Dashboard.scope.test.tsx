@@ -538,6 +538,104 @@ describe('Dashboard folder, tag and team filters', () => {
         expect(screen.getByRole('button', { name: 'Delete folder Campaigns' })).toBeInTheDocument();
     });
 
+    /** From now on GET `path` answers `status`; everything else as before. */
+    function failReload(path: string, status = 500, error = 'Database error') {
+        const base = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation(async (input, init) => (
+            new URL(String(input)).pathname === path && (init?.method ?? 'GET') === 'GET'
+                ? json({ error }, status)
+                : base(input, init)
+        ));
+        return () => { vi.mocked(fetch).mockImplementation(base); };
+    }
+
+    it('files the new link as picked when the lists could not be read again after a change in Manage', async () => {
+        const folders = [...FOLDERS, { id: 6, name: 'Old', color: '#2563eb', link_count: 0 }];
+        const tags = [...TAGS, { id: 5, name: 'press', color: '#2563eb', link_count: 0 }];
+        serve([makeLink(1)], { folders, tags });
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await screen.findByRole('checkbox', { name: 'Select link code1' });
+        fireEvent.change(screen.getByLabelText('Destination URL'), { target: { value: 'https://example.com/new' } });
+        await user.click(screen.getByRole('button', { name: 'Password, dates and more' }));
+        await user.selectOptions(screen.getByLabelText('Folder'), '3');
+        await user.click(screen.getByRole('checkbox', { name: 'launch' }));
+
+        await user.click(screen.getByRole('button', { name: 'Manage' }));
+        await waitFor(() => expect(callsTo('/tags')).toHaveLength(2));
+        failReload('/folders');
+        failReload('/tags');
+        await user.click(await screen.findByRole('button', { name: 'Rename folder Campaigns' }));
+        await user.click(screen.getByRole('button', { name: 'Save folder' }));
+        await screen.findByRole('alert');
+        await user.click(screen.getByRole('button', { name: 'Rename tag launch' }));
+        await user.click(screen.getByRole('button', { name: 'Save tag' }));
+        await waitFor(() => expect(callsTo('/tags')).toHaveLength(3));
+
+        // What was deleted is gone all the same.
+        await user.click(await screen.findByRole('button', { name: 'Delete folder Old' }));
+        await user.click(screen.getByRole('button', { name: 'Delete folder' }));
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete folder Old' })).not.toBeInTheDocument());
+        await user.click(screen.getByRole('button', { name: 'Delete tag press' }));
+        await user.click(screen.getByRole('button', { name: 'Delete tag' }));
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete tag press' })).not.toBeInTheDocument());
+
+        await user.click(screen.getByRole('button', { name: /^Shorten$/ }));
+        const created = () => vi.mocked(fetch).mock.calls
+            .filter(([input, init]) => new URL(String(input)).pathname === '/links' && init?.method === 'POST')
+            .map(([, init]) => JSON.parse(String(init?.body)));
+        await waitFor(() => expect(created()).toHaveLength(1));
+        expect(created()[0]).toMatchObject({ folder_id: 3, tag_ids: [4] });
+    });
+
+    it('takes back the error about the folders once they are read', async () => {
+        serve([makeLink(1)], { folders: FOLDERS, tags: TAGS });
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await screen.findByRole('checkbox', { name: 'Select link code1' });
+        const works = failReload('/folders', 500, 'Folders are away');
+        await user.click(screen.getByRole('button', { name: 'Manage' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('Folders are away');
+
+        works();
+        await user.click(screen.getByRole('button', { name: 'Manage' }));
+        await user.click(screen.getByRole('button', { name: 'Manage' }));
+
+        await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    });
+
+    it('keeps the error about the tags when only the folders are read again', async () => {
+        serve([makeLink(1)], { folders: FOLDERS, tags: TAGS });
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await screen.findByRole('checkbox', { name: 'Select link code1' });
+        failReload('/tags');
+        const foldersWork = failReload('/folders');
+        await user.click(screen.getByRole('button', { name: 'Manage' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('Database error');
+        await waitFor(() => expect(callsTo('/folders')).toHaveLength(2));
+
+        foldersWork();
+        await user.click(screen.getByRole('button', { name: 'Rename folder Campaigns' }));
+        await user.click(screen.getByRole('button', { name: 'Save folder' }));
+        await waitFor(() => expect(callsTo('/folders')).toHaveLength(3));
+        await act(async () => {});
+
+        expect(screen.getByRole('alert')).toHaveTextContent('Database error');
+    });
+
+    it('leaves another error alone when the folders are read', async () => {
+        serve([makeLink(1)], { folders: FOLDERS, tags: TAGS });
+        const { user } = render(<Dashboard />, { route: '/dashboard' });
+        await screen.findByRole('checkbox', { name: 'Select link code1' });
+        failReload('/links/export', 500, 'Export failed');
+        await user.click(screen.getByRole('button', { name: /export/i }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('Export failed');
+
+        await user.click(screen.getByRole('button', { name: 'Manage' }));
+        await waitFor(() => expect(callsTo('/folders')).toHaveLength(2));
+        await act(async () => {});
+
+        expect(screen.getByRole('alert')).toHaveTextContent('Export failed');
+    });
+
     it('takes a tag deleted or renamed in Manage off the rows', async () => {
         const link = { ...makeLink(1), tags: [{ id: 4, name: 'launch', color: '#e11d48' }, { id: 5, name: 'press', color: '#2563eb' }] };
         let tags = [...TAGS, { id: 5, name: 'press', color: '#2563eb', link_count: 1 }];

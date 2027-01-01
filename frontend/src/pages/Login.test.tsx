@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '../test/test-utils';
 import Login from './Login';
 import { mockFetchResponse, mockFetchError, mockToken } from '../test/test-utils';
 import { blockSiteStorage } from '../test/helpers';
+import { storedLocally } from '../test/storage';
 
 describe('Login Page', () => {
   beforeEach(() => {
@@ -251,10 +252,10 @@ describe('Login Page', () => {
   });
 
   describe('after an unverified account signs in', () => {
-    async function arrive(settings: object, resendAnswer?: () => unknown) {
+    async function arrive(settings: object, resendAnswer?: () => unknown, account: object = {}) {
       vi.mocked(global.fetch).mockImplementation(((url: string) => {
         if (String(url).includes('/auth/resend-verification')) return resendAnswer?.();
-        if (String(url).includes('/auth/login')) return mockFetchResponse({ token: mockToken, email_verified: false });
+        if (String(url).includes('/auth/login')) return mockFetchResponse({ token: mockToken, email_verified: false, ...account });
         return mockFetchResponse(settings);
       }) as any);
       const { user } = render(<Login />, { route: '/login' });
@@ -272,6 +273,13 @@ describe('Login Page', () => {
       expect(screen.queryByText(/the link we sent/i)).not.toBeInTheDocument();
       expect(screen.queryByText(/spam folder|check your email/i)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /resend/i })).not.toBeInTheDocument();
+    });
+
+    it('tells an administrator where to verify the account, instead of to wait for one', async () => {
+      await arrive({ require_email_verification: true, email_configured: false }, undefined, { is_admin: true });
+
+      expect(screen.getByText(/this site cannot send email/i)).toHaveTextContent(/Admin, under Users.*Mark email as verified/);
+      expect(screen.queryByText(/an administrator has to verify/i)).not.toBeInTheDocument();
     });
 
     it.each([[{ require_email_verification: true, email_configured: true }], [{ require_email_verification: true }]])(
@@ -387,6 +395,44 @@ describe('Login Page', () => {
 
     expect(await screen.findByText('Login failed')).toBeInTheDocument();
     expect(screen.queryByText(/unexpected token/i)).not.toBeInTheDocument();
+  });
+
+  it.each(['start', 'finish'])('says that passkey sign-in is unavailable for now, from %s, and leaves the session alone', async (step) => {
+    Object.defineProperty(window, 'PublicKeyCredential', {
+      configurable: true,
+      value: class PublicKeyCredentialMock {},
+    });
+    const bytes = new Uint8Array([1]).buffer;
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: {
+        get: vi.fn().mockResolvedValue({
+          id: 'credential-id', rawId: bytes, type: 'public-key',
+          response: { authenticatorData: bytes, clientDataJSON: bytes, signature: bytes, userHandle: null },
+        }),
+      },
+    });
+    vi.mocked(global.fetch).mockImplementation(((url: string) => {
+      if (String(url).includes(`/passkey/login/${step}`)) {
+        return mockFetchResponse({ error: 'Temporarily unavailable. Please try again in a moment.' }, 503);
+      }
+      if (String(url).includes('/passkey/login/start')) {
+        return mockFetchResponse({ options: { publicKey: { challenge: 'AQID' } }, login_id: 'attempt-1' });
+      }
+      return mockFetchResponse({});
+    }) as any);
+
+    const { user } = render(<Login />, { route: '/login' });
+    await user.type(screen.getByLabelText(/email address/i), 'test@example.com');
+    // Signed in from another tab meanwhile.
+    localStorage.setItem('token', mockToken);
+    vi.mocked(localStorage.setItem).mockClear();
+    await user.click(await screen.findByRole('button', { name: /sign in with passkey/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Temporarily unavailable. Please try again in a moment.');
+    expect(storedLocally('token')).toBe(mockToken);
+    expect(localStorage.setItem).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/login');
   });
 
   it('says how long to wait when a passkey sign-in is rate limited', async () => {

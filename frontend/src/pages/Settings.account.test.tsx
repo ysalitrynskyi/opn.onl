@@ -137,6 +137,41 @@ describe('Settings account correctness', () => {
             expect(screen.getByRole('link', { name: 'API keys' })).toBeInTheDocument();
         });
 
+        it('takes the error of a failed second try back once a later one works', async () => {
+            let state: 'part' | 'down' | 'up' = 'part';
+            installApi((call) => {
+                if (state === 'part') return failing('/auth/passkeys')(call);
+                return state === 'down' ? Promise.reject(new TypeError('Failed to fetch')) : undefined;
+            });
+            const { user } = render(<Settings />, { route: '/settings?part=security' });
+            await screen.findByRole('button', { name: 'Try again' });
+
+            state = 'down';
+            await user.click(screen.getByRole('button', { name: 'Try again' }));
+            expect(await screen.findByText('Failed to load account settings. Please try again.')).toBeInTheDocument();
+
+            state = 'up';
+            await user.click(screen.getByRole('button', { name: 'Try again' }));
+            expect(await screen.findByText('MacBook Pro')).toBeInTheDocument();
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        });
+
+        it('says one thing at a time when the page cannot be read again after a change', async () => {
+            let changed = false;
+            installApi((call) => {
+                if (call.url.endsWith('/auth/passkey/delete')) {
+                    changed = true;
+                    return reply({});
+                }
+                return changed ? failing('/auth/me')(call) : undefined;
+            });
+            const { user } = render(<Settings />, { route: '/settings?part=security' });
+            await user.click(await screen.findByRole('button', { name: 'Delete passkey' }));
+
+            expect(await screen.findByRole('alert')).toHaveTextContent('Database error');
+            expect(screen.queryByText('Passkey deleted successfully')).not.toBeInTheDocument();
+        });
+
         it('keeps a new key on the page while its list is loaded again', async () => {
             let broken = true;
             const row = { id: 3, name: 'Script', key_prefix: 'opn_new', last_used_at: null, created_at: '2024-01-01T00:00:00Z', scope: 'full', expires_at: null, expired: false };

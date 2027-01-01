@@ -62,6 +62,17 @@ describe('App with site storage blocked by the browser', () => {
     });
 });
 
+describe('a page file that arrives', () => {
+    it('lets the tab reload again for the next release', async () => {
+        window.sessionStorage.setItem('opn.reloadedForPage', '1');
+        // A page no other test here opens: its file is asked for only once.
+        renderAt('/forgot-password');
+
+        expect(await screen.findByRole('heading', { level: 1, name: 'Forgot your password?' }, LAZY_ROUTE_TIMEOUT)).toBeInTheDocument();
+        expect(window.sessionStorage.getItem('opn.reloadedForPage')).toBeNull();
+    });
+});
+
 describe('where a page opens', () => {
     const scrolledTo = vi.fn();
     beforeEach(() => {

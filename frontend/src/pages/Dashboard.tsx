@@ -402,6 +402,9 @@ export default function Dashboard() {
                     return;
                 }
                 const count = totalCount(res) ?? data.length;
+                // A bulk delete can leave some of its links in place. One that
+                // the server still lists must not be held back later.
+                for (const link of data) droppedLinkIds.current.delete(link.id);
                 setLinks(data);
                 setListLoaded(true);
                 setTotal(count);
@@ -922,13 +925,25 @@ export default function Dashboard() {
         }
     }, []);
 
-    // A refresh that fails keeps the list it was to replace.
+    // What each list's last failed load told the page, until that list is read.
+    const listErrors = useRef({ folder: '', tag: '' });
+
+    // A refresh that fails keeps the list it was to replace. A load that works
+    // takes back what the last failure said, and nothing else: the other list
+    // may still be missing, and the alert may be about something different.
     const loadScopedList = useCallback(async (kind: 'folder' | 'tag', org: number | null, refresh = false) => {
         const req = kind === 'folder' ? folderReq : tagReq;
         const requestId = ++req.current;
         const query = org != null ? `?${new URLSearchParams({ org_id: String(org) })}` : '';
         const setItems = kind === 'folder' ? setFolders : setTags;
         const failed = kind === 'folder' ? 'Failed to load folders' : 'Failed to load tags';
+        const report = (message: string) => {
+            const before = listErrors.current[kind];
+            const other = listErrors.current[kind === 'folder' ? 'tag' : 'folder'];
+            listErrors.current[kind] = message;
+            if (message) setError(message);
+            else if (before) setError(shown => (shown === before ? other : shown));
+        };
         try {
             const res = await authFetch(`${kind === 'folder' ? API_ENDPOINTS.folders : API_ENDPOINTS.tags}${query}`);
             const items = res.ok ? catalogItems(await res.json()) : [];
@@ -936,13 +951,13 @@ export default function Dashboard() {
             // Checked after the body is read: a team switch meanwhile owns the list now.
             if (requestId !== req.current) return;
             if (res.ok || !refresh) setItems(items);
-            if (message) setError(message);
+            report(message);
         } catch (error) {
             if (requestId !== req.current) return;
             if (error instanceof SessionExpiredError) return;
             logger.error(failed, error);
             if (!refresh) setItems([]);
-            setError(failed);
+            report(failed);
         }
     }, []);
 
@@ -1201,13 +1216,14 @@ export default function Dashboard() {
                             void loadScopedList('folder', orgId, true);
                             void loadScopedList('tag', orgId, true);
                         }}
-                        onOrganizeChanged={(kind) => { void loadScopedList(kind, orgId); }}
+                        onOrganizeChanged={(kind) => { void loadScopedList(kind, orgId, true); }}
                         onFolderDeleted={(id) => {
                             if (folderId === id) {
                                 replaceParams((next) => { next.delete('folder'); });
                             }
                             setLinks(prev => prev.map(link => (link.folder_id === id ? { ...link, folder_id: null } : link)));
-                            void loadScopedList('folder', orgId);
+                            setFolders(prev => prev.filter(folder => folder.id !== id));
+                            void loadScopedList('folder', orgId, true);
                         }}
                         onTagDeleted={(id) => {
                             if (tagId === id) {
@@ -1216,7 +1232,8 @@ export default function Dashboard() {
                             setLinks(prev => prev.map(link => (
                                 link.tags?.some(tag => tag.id === id) ? { ...link, tags: link.tags.filter(tag => tag.id !== id) } : link
                             )));
-                            void loadScopedList('tag', orgId);
+                            setTags(prev => prev.filter(tag => tag.id !== id));
+                            void loadScopedList('tag', orgId, true);
                         }}
                     />
                 </>

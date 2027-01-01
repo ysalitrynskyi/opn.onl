@@ -21,9 +21,11 @@ use axum_test::{TestResponse, TestServer};
 use chrono::Utc;
 use common::unique_email;
 use opn_onl_backend::entity::users;
+use opn_onl_backend::utils::create_jwt;
 use opn_onl_backend::utils::email::EmailService;
+use opn_onl_backend::utils::email_limits::MailKind;
 use opn_onl_backend::utils::rate_limiter::{RateLimitConfig, RateLimiter, RateLimiters};
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, DatabaseConnection};
+use sea_orm::{ActiveModelTrait, ActiveValue::Set, DatabaseConnection, EntityTrait};
 use serde_json::{Value, json};
 use smtp_stub::smtp_stub;
 
@@ -200,4 +202,69 @@ async fn verifying_an_address_answers_without_waiting_for_the_welcome_mail() {
     let mails = stub.wait_for(&email, 2).await;
     assert_eq!(mails.len(), 2);
     assert!(mails[1].subject().contains("Welcome"));
+}
+
+/// A signed-in resend waits for the mail server so that it can say what
+/// happened. The person may leave first: a mail that then fails must still give
+/// back the link of the earlier mail and the right to ask again.
+#[tokio::test]
+async fn a_resend_whose_caller_left_is_still_undone_when_the_mail_fails() {
+    use tokio::io::AsyncWriteExt;
+
+    let (_, db) = mail_app().await;
+    // Accepts a connection and says nothing until told to refuse it.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    let service = Arc::new(EmailService::configured_for_tests_at(port));
+    let mut state = opn_onl_backend::AppState::for_tests(db.clone()).await;
+    state.email_service = Some(service.clone());
+    let server =
+        TestServer::new(opn_onl_backend::build_router(state)).expect("failed to start test server");
+
+    let mut row: users::ActiveModel = account(&db, false).await.into();
+    row.verification_token = Set(Some("mailed-earlier".into()));
+    row.verification_token_expires = Set(Some(Utc::now().naive_utc() + chrono::Duration::hours(3)));
+    let user = row.update(&db).await.expect("store the earlier link");
+    let session = create_jwt(user.id, &user.email, user.token_version).expect("mint token");
+    let stored = || async {
+        users::Entity::find_by_id(user.id)
+            .one(&db)
+            .await
+            .expect("db")
+            .expect("user")
+            .verification_token
+    };
+
+    let request = server
+        .post("/auth/resend-verification")
+        .authorization_bearer(&session)
+        .json(&json!({ "email": user.email }))
+        .into_future();
+    let (mut socket, _) = tokio::select! {
+        _ = request => panic!("answered before the mail server did"),
+        connection = listener.accept() => connection.expect("accept"),
+    };
+    // The request is gone now. Its new link is in place, the mail is not out.
+    assert_ne!(stored().await.as_deref(), Some("mailed-earlier"));
+    socket.write_all(b"554 no\r\n").await.expect("refuse");
+
+    for _ in 0..100 {
+        if stored().await.as_deref() == Some("mailed-earlier") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(stored().await.as_deref(), Some("mailed-earlier"));
+    // The cooldown is given back right after the link.
+    let mut again = service.reserve(MailKind::Verification, &user.email, "203.0.113.9");
+    for _ in 0..40 {
+        if again.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        again = service.reserve(MailKind::Verification, &user.email, "203.0.113.9");
+    }
+    assert!(again.is_ok(), "{again:?}");
 }

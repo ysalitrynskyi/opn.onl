@@ -272,6 +272,12 @@ export async function verificationSettings(): Promise<{ required: boolean; canSe
     };
 }
 
+// Shown after sign-up and sign-in when the server cannot send mail and the
+// account, usually the first on the instance, is itself the administrator.
+export const ADMIN_VERIFIES_SELF =
+    'This site cannot send email, but this account is an administrator, so you can verify it yourself: '
+    + 'open Admin, under Users find your address, and choose "Mark email as verified". Some features stay limited until then.';
+
 // Helper for API calls with error handling
 export async function apiCall<T>(
     url: string,

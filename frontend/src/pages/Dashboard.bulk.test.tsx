@@ -105,9 +105,10 @@ function serve(
         if (url.pathname === '/links' && method === 'GET') {
             if (listFails()) return json({ error: 'Database error' }, 500);
             const search = url.searchParams.get('search') ?? '';
-            const matching = search
+            const found = search
                 ? links.filter((link) => `${link.original_url} ${link.code} ${link.title}`.includes(search))
                 : links;
+            const matching = url.searchParams.get('sort') === 'created_asc' ? [...found].reverse() : found;
             const limit = Number(url.searchParams.get('limit') ?? 1000);
             const offset = Number(url.searchParams.get('offset') ?? 0);
             return json(matching.slice(offset, offset + limit), 200, {
@@ -384,6 +385,69 @@ describe('Dashboard bulk selection', () => {
         expect(screen.getByRole('checkbox', { name: 'Select link code0002' })).not.toBeChecked();
         expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).not.toBeInTheDocument();
     });
+
+    it('shows the links that are left, and why, after a delete that was only partly done', async () => {
+        serve(makeLinks(3), () => ({
+            status: 500,
+            body: { error: 'Some links could not be deleted. Please try again' },
+            deleted: 1,
+        }));
+        const { user } = renderDashboard();
+
+        await screen.findByRole('checkbox', { name: 'Select link code0001' });
+        await selectCodes(user, ['code0002', 'code0001']);
+        await user.click(screen.getByRole('button', { name: 'Delete' }));
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+
+        await waitFor(() => {
+            expect(screen.queryByRole('checkbox', { name: 'Select link code0002' })).not.toBeInTheDocument();
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent('Some links could not be deleted. Please try again');
+        // The one that is left is still ticked, for another try.
+        expect(screen.getByRole('checkbox', { name: 'Select link code0001' })).toBeChecked();
+        expect(screen.getByRole('checkbox', { name: 'Select link code0003' })).not.toBeChecked();
+    });
+
+    it('shows the rows as they are now, and why, after an update that was only partly done', async () => {
+        const links = [makeLink(2, { expires_at: '2099-01-01T00:00:00Z' }), makeLink(1, { expires_at: '2099-01-01T00:00:00Z' })];
+        serve(links, () => {
+            links[0].title = 'Changed on the server';
+            return { status: 500, body: { error: 'Some links could not be updated. Please try again' } };
+        });
+        const { user } = renderDashboard();
+
+        await screen.findByRole('checkbox', { name: 'Select link code0001' });
+        await selectCodes(user, ['code0002', 'code0001']);
+        await user.click(screen.getByRole('button', { name: 'Remove expiry' }));
+
+        expect(await screen.findByText('Changed on the server')).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Some links could not be updated. Please try again');
+    });
+
+    it('still finds a link further down the list that a failed delete left in place', async () => {
+        serve(makeLinks(101), () => ({
+            status: 500,
+            body: { error: 'Some links could not be deleted. Please try again' },
+            deleted: 0,
+        }));
+        const { user } = renderDashboard();
+
+        await screen.findByRole('checkbox', { name: 'Select link code0101' });
+        await selectCodes(user, ['code0101']);
+        await user.click(screen.getByRole('button', { name: 'Delete' }));
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+        await waitFor(() => expect(listRequestCount()).toBe(2));
+        await screen.findByRole('alert');
+
+        // Oldest first: the link is now the last one, on the page not loaded yet.
+        await user.click(screen.getByRole('button', { name: 'Descending' }));
+        await screen.findByRole('checkbox', { name: 'Select link code0001' });
+        await user.click(screen.getByRole('button', { name: 'Load more' }));
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument());
+        fireEvent.change(screen.getByRole('searchbox', { name: 'Search links' }), { target: { value: 'code0101' } });
+
+        expect(await screen.findByRole('checkbox', { name: 'Select link code0101' })).toBeInTheDocument();
+    }, 15_000);
 
     it('keeps the bulk result when the reload after it fails', async () => {
         let bulkDone = false;

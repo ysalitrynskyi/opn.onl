@@ -262,3 +262,97 @@ async fn two_admins_acting_on_each_other_leave_one_admin() {
         assert_eq!(answers, [200, 403], "{action}");
     }
 }
+
+async fn is_admin(scratch: &ScratchDb, id: i32) -> Option<bool> {
+    users::Entity::find_by_id(id)
+        .one(&scratch.db)
+        .await
+        .expect("db")
+        .map(|user| user.is_admin)
+}
+
+/// Deleting an admin for good first removes the clicks of their links, which
+/// can take long. The other admins are not locked meanwhile, and nobody can
+/// make the leaving account an admin again before it is gone.
+#[tokio::test(flavor = "current_thread")]
+async fn a_long_hard_delete_of_an_admin_does_not_lock_the_other_admins() {
+    let scratch = ScratchDb::migrated().await;
+    let (token_a, a) = account(&scratch, true, false).await;
+    let (_, b) = account(&scratch, true, false).await;
+    let (token_c, c) = account(&scratch, true, false).await;
+
+    // The click purge cannot get past this.
+    let hold = scratch.db.begin().await.expect("begin hold");
+    hold.execute_unprepared("LOCK TABLE click_events IN SHARE MODE")
+        .await
+        .expect("lock clicks");
+    let server = scratch.app().await;
+    let waiting = async |count: i64| {
+        let started = Instant::now();
+        while lock_waiters(&scratch.db).await < count {
+            assert!(
+                started.elapsed() < Duration::from_secs(8),
+                "{count} requests should be waiting"
+            );
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    };
+
+    let mut delete = pin!(
+        server
+            .delete(&format!("/admin/users/{b}/hard"))
+            .authorization_bearer(&token_a)
+            .into_future()
+    );
+    tokio::select! {
+        _ = &mut delete => panic!("the delete did not wait for the clicks"),
+        () = waiting(1) => {}
+    }
+    let others = scratch.db.begin().await.expect("begin");
+    others
+        .execute_unprepared(&format!(
+            "SELECT id FROM users WHERE id IN ({a}, {c}) FOR UPDATE NOWAIT"
+        ))
+        .await
+        .expect("the other admins are not locked");
+    others.rollback().await.expect("rollback");
+
+    let promote = server
+        .post(&format!("/admin/users/{b}/make-admin"))
+        .authorization_bearer(&token_c)
+        .into_future();
+    let mut both = pin!(async { tokio::join!(delete, promote) });
+    tokio::select! {
+        (_, promoted) = &mut both => panic!("made an admin half way: {}", promoted.text()),
+        () = waiting(2) => {}
+    }
+    hold.rollback().await.expect("release clicks");
+    let (deleted, promoted) = both.await;
+    assert_eq!(deleted.status_code(), 200, "{}", deleted.text());
+    assert_eq!(promoted.status_code(), 404, "{}", promoted.text());
+    assert_eq!(is_admin(&scratch, b).await, None);
+    assert_eq!(is_admin(&scratch, a).await, Some(true));
+}
+
+/// A hard delete that fails leaves the admin what they were.
+#[tokio::test]
+async fn a_failed_hard_delete_leaves_the_admin_an_admin() {
+    let scratch = ScratchDb::migrated().await;
+    let (token, _) = account(&scratch, true, false).await;
+    let (_, other) = account(&scratch, true, false).await;
+    scratch
+        .db
+        .execute_unprepared("ALTER TABLE click_events RENAME TO click_events_gone")
+        .await
+        .expect("break the purge");
+
+    let res = scratch
+        .app()
+        .await
+        .delete(&format!("/admin/users/{other}/hard"))
+        .authorization_bearer(&token)
+        .await;
+
+    assert_eq!(res.status_code(), 500, "{}", res.text());
+    assert_eq!(is_admin(&scratch, other).await, Some(true));
+}

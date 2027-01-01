@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Fingerprint } from 'lucide-react';
-import { API_ENDPOINTS, authFetch, responseError, verificationSettings } from '../config/api';
+import { ADMIN_VERIFIES_SELF, API_ENDPOINTS, authFetch, responseError, verificationSettings } from '../config/api';
 import SEO from '../components/SEO';
 import logger from '../utils/logger';
 import { passkeysSupported } from '../utils/passkeys';
@@ -22,6 +22,7 @@ export default function Login() {
     const [error, setError] = useState('');
     const [needsVerification, setNeedsVerification] = useState(false);
     const [canSendEmail, setCanSendEmail] = useState(true);
+    const [isAdmin, setIsAdmin] = useState(false);
     const [resendLoading, setResendLoading] = useState(false);
     const [resendAnswer, setResendAnswer] = useState('');
     const [resendError, setResendError] = useState('');
@@ -56,9 +57,10 @@ export default function Login() {
     }, []);
 
     /** True when this instance wants the address verified, and the screen about it is up. */
-    const askToVerify = async () => {
+    const askToVerify = async (admin: boolean) => {
         const { required, canSendEmail } = await verificationSettings();
         setCanSendEmail(canSendEmail);
+        setIsAdmin(admin);
         setNeedsVerification(required);
         return required;
     };
@@ -84,7 +86,7 @@ export default function Login() {
 
             // The account is unverified. Ask them to verify only when this
             // instance requires it; a settings read that fails still does.
-            if (data.email_verified === false && await askToVerify()) return;
+            if (data.email_verified === false && await askToVerify(data.is_admin === true)) return;
 
             navigate('/dashboard');
         } catch (err: unknown) {
@@ -193,7 +195,7 @@ export default function Login() {
             if (!safeLocalStorage.setItem('token', data.token)) throw new Error(SIGN_IN_NEEDS_STORAGE);
             safeLocalStorage.setItem('is_admin', data.is_admin ? 'true' : 'false');
 
-            if (data.email_verified === false && await askToVerify()) return;
+            if (data.email_verified === false && await askToVerify(data.is_admin === true)) return;
 
             navigate('/dashboard');
         } catch (err: unknown) {
@@ -220,7 +222,7 @@ export default function Login() {
                 <p className="mt-4 max-w-[34em] text-lg lg:text-xl">
                     {canSendEmail
                         ? 'Open the link we sent to your inbox. Some features stay limited until you do.'
-                        : 'This site cannot send email, so an administrator has to verify your account. Some features stay limited until then.'}
+                        : isAdmin ? ADMIN_VERIFIES_SELF : 'This site cannot send email, so an administrator has to verify your account. Some features stay limited until then.'}
                 </p>
                 <button type="button" onClick={() => navigate('/dashboard')} className="button-main mt-8">
                     Continue to dashboard

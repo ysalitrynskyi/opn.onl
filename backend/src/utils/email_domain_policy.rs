@@ -226,7 +226,9 @@ pub async fn ensure_email_domain_allowed<C: ConnectionTrait>(
 }
 
 /// `ensure_email_domain_allowed` for the paths that let an existing account
-/// back in: login, password reset and passkey login.
+/// back in. Login and the other endpoints anyone may ask about any address use
+/// [`ensure_sign_in_domain_allowed_unnamed`]; this one is for a caller who holds
+/// a password-reset token.
 ///
 /// Blocking a domain disables its non-admin accounts and leaves admins alone
 /// (`disable_users_for_email_domain` in `handlers/admin.rs`), because an admin
@@ -246,8 +248,8 @@ pub async fn ensure_sign_in_domain_allowed<C: ConnectionTrait>(
 }
 
 /// [`ensure_sign_in_domain_allowed`] for the endpoints that anyone may ask
-/// about any address and that must not say whether it has an account (password
-/// reset, passkey sign-in). A blocklist nobody could read is not waived for an
+/// about any address and that must not say whether it has an account (login,
+/// password reset, passkey sign-in). A blocklist nobody could read is not waived for an
 /// admin here: every other address is told to try again then, so the exception
 /// would name the admins.
 pub async fn ensure_sign_in_domain_allowed_unnamed<C: ConnectionTrait>(

@@ -29,6 +29,9 @@ npx playwright install chromium
 npm run test:e2e:ci
 ```
 
+`cargo run` also reads a `.env` in this checkout. If that file names a real mail server or backup bucket,
+run the built binary from a folder outside the checkout instead, so the suite cannot reach them.
+
 Re-running against the same database works: globalSetup signs the admin back in. To run a second
 stack side by side, point the suite at it with `E2E_API_URL` (backend origin) and `E2E_WEB_PORT` (the
 Vite port it starts); the backend's `FRONTEND_URL` must match that port for CORS.

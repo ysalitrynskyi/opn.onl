@@ -368,6 +368,59 @@ async fn sign_in_during_a_database_failure_does_not_blame_the_password() {
     assert_eq!(known.text(), unknown.text(), "neither reveals the account");
 }
 
+/// An unreadable blocklist is not a block: the admin would look for one that
+/// does not exist instead of trying again.
+#[tokio::test]
+async fn enabling_a_user_while_the_blocklist_is_unreadable_is_503_not_a_block() {
+    let scratch = Scratch::new().await;
+    let admin = person(&scratch.db).await;
+    let user = person(&scratch.db).await;
+    scratch
+        .exec(&format!(
+            "UPDATE users SET is_admin = TRUE WHERE id = {}",
+            admin.id
+        ))
+        .await;
+    scratch
+        .exec(&format!(
+            "UPDATE users SET disabled_at = now() WHERE id = {}",
+            user.id
+        ))
+        .await;
+    let enable = || async {
+        scratch
+            .app()
+            .await
+            .post(&format!("/admin/users/{}/enable", user.id))
+            .authorization_bearer(&admin.token)
+            .await
+    };
+
+    scratch
+        .exec("ALTER TABLE blocked_email_domains RENAME TO blocked_email_domains_gone")
+        .await;
+    let res = enable().await;
+    assert_eq!(res.status_code(), 503, "{}", res.text());
+    let message = res.json::<Value>()["message"].to_string();
+    assert!(message.contains("try again"), "{message}");
+    assert!(!message.contains("blocked"), "{message}");
+    scratch
+        .exec("ALTER TABLE blocked_email_domains_gone RENAME TO blocked_email_domains")
+        .await;
+
+    // A domain that is blocked is still refused as one.
+    scratch
+        .exec(&format!(
+            "INSERT INTO blocked_email_domains (domain, blocked_by, created_at) \
+             SELECT split_part(email, '@', 2), {}, now() FROM users WHERE id = {}",
+            admin.id, user.id
+        ))
+        .await;
+    assert_eq!(enable().await.status_code(), 409);
+    scratch.exec("DELETE FROM blocked_email_domains").await;
+    assert_eq!(enable().await.status_code(), 200);
+}
+
 /// Each of the two reads in the handler can fail by itself.
 #[tokio::test]
 async fn sign_in_is_503_when_only_one_of_its_reads_fails() {
@@ -848,7 +901,7 @@ async fn a_list_or_membership_that_cannot_be_read_is_an_error() {
     assert!(row(&scratch.db, link.id).await.deleted_at.is_none());
 }
 
-/// Password reset, the anonymous resend and passkey sign-in say the same for
+/// Login, password reset, the anonymous resend and passkey sign-in say the same for
 /// every address. In an outage that is "try again", and it must be the same
 /// "try again" for an address with an account, for an admin's, and for one
 /// nobody has.
@@ -869,6 +922,7 @@ async fn an_address_that_cannot_be_looked_up_is_503_and_reveals_nothing() {
         addresses.push(row.email);
     }
     let endpoints = [
+        ("/auth/login", "email"),
         ("/auth/forgot-password", "email"),
         ("/auth/resend-verification", "email"),
         ("/auth/passkey/login/start", "username"),
@@ -892,7 +946,7 @@ async fn an_address_that_cannot_be_looked_up_is_503_and_reveals_nothing() {
             "passkeys",
             "ALTER TABLE passkeys RENAME TO passkeys_gone",
             "ALTER TABLE passkeys_gone RENAME TO passkeys",
-            &endpoints[2..],
+            &endpoints[3..],
         ),
     ] {
         scratch.exec(breakage).await;
@@ -903,7 +957,7 @@ async fn an_address_that_cannot_be_looked_up_is_503_and_reveals_nothing() {
                     .app()
                     .await
                     .post(path)
-                    .json(&json!({ *field: address }))
+                    .json(&json!({ *field: address, "password": "not-the-password" }))
                     .await;
                 let text: String = res.text().chars().take(90).collect();
                 answers.insert((res.status_code().as_u16(), text));

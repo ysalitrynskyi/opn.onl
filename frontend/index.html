@@ -27,7 +27,13 @@
     <script>
       window.loadAnalytics = function() {
         var gaId = window.GA_ID || '';
-        if (!gaId.startsWith('G-') || window.__gaLoaded) return;
+        if (!gaId.startsWith('G-')) return;
+        // An Accept takes back a Decline made earlier on this page.
+        window['ga-disable-' + gaId] = false;
+        if (window.__gaLoaded) {
+          window.gtag('consent', 'update', { analytics_storage: 'granted' });
+          return;
+        }
         window.__gaLoaded = true;
         window.dataLayer = window.dataLayer || [];
         function gtag(){dataLayer.push(arguments);}

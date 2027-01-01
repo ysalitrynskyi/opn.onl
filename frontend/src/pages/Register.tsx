@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Check, Circle } from 'lucide-react';
-import { API_ENDPOINTS, authFetch, responseError, verificationSettings } from '../config/api';
+import { ADMIN_VERIFIES_SELF, API_ENDPOINTS, authFetch, responseError, verificationSettings } from '../config/api';
 import SEO from '../components/SEO';
 import { peekPendingUrl } from '../utils/pendingUrl';
 import { SIGN_IN_NEEDS_STORAGE, safeLocalStorage } from '../utils/storage';
@@ -20,6 +20,7 @@ export default function Register() {
     const [error, setError] = useState('');
     const [registrationComplete, setRegistrationComplete] = useState(false);
     const [canSendEmail, setCanSendEmail] = useState(true);
+    const [isAdmin, setIsAdmin] = useState(false);
     const [resendLoading, setResendLoading] = useState(false);
     const [resendAnswer, setResendAnswer] = useState('');
     const [resendError, setResendError] = useState('');
@@ -58,6 +59,7 @@ export default function Register() {
             const verification = data.email_verified === false ? await verificationSettings() : null;
             if (verification?.required) {
                 setCanSendEmail(verification.canSendEmail);
+                setIsAdmin(data.is_admin === true);
                 setRegistrationComplete(true);
             } else {
                 navigate('/dashboard');
@@ -118,6 +120,8 @@ export default function Register() {
                             <strong className="[overflow-wrap:anywhere]">{email}</strong>.{' '}
                             Open it to confirm that the address is yours. No email? Look in the spam folder.
                         </>
+                    ) : isAdmin ? (
+                        ADMIN_VERIFIES_SELF
                     ) : (
                         'This site cannot send email, so an administrator has to verify your account. Some features stay limited until then.'
                     )}

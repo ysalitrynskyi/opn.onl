@@ -21,8 +21,8 @@ use crate::entity::{
 use crate::utils::backup::is_automatic_backup;
 use crate::utils::decode_jwt;
 use crate::utils::email_domain_policy::{
-    blocked_email_domain, count_email_case_collisions, email_domain, is_reserved_email_domain,
-    normalize_email,
+    EmailDomainRejection, blocked_email_domain, count_email_case_collisions, email_domain,
+    is_reserved_email_domain, normalize_email,
 };
 use crate::utils::time::utc_rfc3339;
 use crate::utils::url_policy::{
@@ -933,42 +933,118 @@ pub async fn hard_delete_user(
             .into_response();
     }
 
-    let txn = match state.db.begin().await {
-        Ok(txn) => txn,
-        Err(_) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(AdminResponse {
-                    success: false,
-                    message: "Failed to delete user".to_string(),
-                }),
-            )
-                .into_response();
-        }
+    let demoted = match demote_for_hard_delete(&state.db, admin_id, user_id).await {
+        Ok(demoted) => demoted,
+        Err(refused) => return *refused,
     };
+    let response = hard_delete_ordinary_user(&state.db, user_id).await;
+    if demoted && !response.status().is_success() {
+        // The account is still there, so it is what it was before.
+        let restored = users::Entity::update_many()
+            .col_expr(users::Column::IsAdmin, Expr::value(true))
+            .filter(users::Column::Id.eq(user_id))
+            .exec(&state.db)
+            .await;
+        if let Err(error) = restored {
+            tracing::error!("Failed to make user {user_id} an admin again: {error}");
+        }
+    }
+    response
+}
 
+/// First step of the hard delete of an admin: decide it under the admin locks
+/// and leave an ordinary account. Removing a long click history can take
+/// minutes, and holding the locks for that would stall every other admin.
+/// `false` when the target is not a live admin and nothing changed.
+///
+/// If the server stops before the delete is done, the account stays as an
+/// ordinary one, and the next attempt finishes it.
+async fn demote_for_hard_delete(
+    db: &DatabaseConnection,
+    admin_id: i32,
+    user_id: i32,
+) -> Result<bool, Box<Response>> {
+    let failed = |_: DbErr| Box::new(hard_delete_failed());
     let live_admin = users::Entity::find_by_id(user_id)
         .filter(users::Column::IsAdmin.eq(true))
         .filter(users::Column::DeletedAt.is_null())
-        .one(&txn)
-        .await;
-    let refused = match live_admin {
-        Ok(Some(_)) => lock_admins_as(&txn, admin_id)
-            .await
-            .err()
-            .map(IntoResponse::into_response),
-        Ok(None) => None,
-        Err(_) => Some(admin_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to delete user",
-        )),
-    };
-    if let Some(refused) = refused {
-        let _ = txn.rollback().await;
-        return refused;
+        .one(db)
+        .await
+        .map_err(failed)?;
+    if live_admin.is_none() {
+        return Ok(false);
     }
 
-    match hard_delete_user_in(&state.db, &txn, user_id).await {
+    // Every early return drops `txn`, which rolls it back.
+    let txn = db.begin().await.map_err(failed)?;
+    let admins = lock_admins_as(&txn, admin_id)
+        .await
+        .map_err(|refused| Box::new(refused.into_response()))?;
+    if !admins.iter().any(|admin| admin.id == user_id) {
+        return Ok(false);
+    }
+    let split = crate::handlers::organizations::split_owned_orgs(&txn, user_id)
+        .await
+        .map_err(failed)?;
+    if !split.blocking.is_empty() {
+        return Err(Box::new(still_owns_organizations(user_id, &split.blocking)));
+    }
+    users::Entity::update_many()
+        .col_expr(users::Column::IsAdmin, Expr::value(false))
+        .filter(users::Column::Id.eq(user_id))
+        .exec(&txn)
+        .await
+        .map_err(failed)?;
+    txn.commit().await.map_err(failed)?;
+    Ok(true)
+}
+
+fn hard_delete_failed() -> Response {
+    admin_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to delete user")
+}
+
+fn still_owns_organizations(user_id: i32, blocking: &[organizations::Model]) -> Response {
+    let slugs: Vec<&str> = blocking.iter().map(|o| o.slug.as_str()).collect();
+    admin_error(
+        StatusCode::CONFLICT,
+        format!(
+            "User {} still owns organizations with other members: {}. Transfer ownership or delete them first.",
+            user_id,
+            slugs.join(", ")
+        ),
+    )
+}
+
+/// Second step: the delete itself, of an account that is not a live admin.
+async fn hard_delete_ordinary_user(db: &DatabaseConnection, user_id: i32) -> Response {
+    let txn = match db.begin().await {
+        Ok(txn) => txn,
+        Err(_) => return hard_delete_failed(),
+    };
+
+    // The row stays locked until the end, so nobody can make the account an
+    // admin while it is being removed: it could then remove the other admins
+    // and disappear as the last one.
+    match users::Entity::find_by_id(user_id)
+        .lock_exclusive()
+        .one(&txn)
+        .await
+    {
+        Ok(Some(user)) if user.is_admin && user.deleted_at.is_none() => {
+            let _ = txn.rollback().await;
+            return admin_error(
+                StatusCode::CONFLICT,
+                "This user was just made an admin. Please try again",
+            );
+        }
+        Ok(_) => {}
+        Err(_) => {
+            let _ = txn.rollback().await;
+            return hard_delete_failed();
+        }
+    }
+
+    match hard_delete_user_in(db, &txn, user_id).await {
         Ok(()) => {
             if txn.commit().await.is_err() {
                 return (
@@ -1005,15 +1081,7 @@ pub async fn hard_delete_user(
         }
         Err(HardDeleteError::OwnsOrganizations(blocking)) => {
             let _ = txn.rollback().await;
-            let slugs: Vec<&str> = blocking.iter().map(|o| o.slug.as_str()).collect();
-            (StatusCode::CONFLICT, Json(AdminResponse {
-                success: false,
-                message: format!(
-                    "User {} still owns organizations with other members: {}. Transfer ownership or delete them first.",
-                    user_id,
-                    slugs.join(", ")
-                ),
-            })).into_response()
+            still_owns_organizations(user_id, &blocking)
         }
         Err(HardDeleteError::Db(_)) => {
             let _ = txn.rollback().await;
@@ -1319,6 +1387,7 @@ pub async fn restore_user(
         (status = 403, description = "Admin access required"),
         (status = 404, description = "User not found"),
         (status = 409, description = "User email domain remains blocked"),
+        (status = 503, description = "The email domain could not be checked; try again", body = AdminResponse),
     ),
     tag = "Admin",
     security(("bearer_auth" = []))
@@ -1378,10 +1447,13 @@ pub async fn enable_user(
             .into_response();
     }
 
-    if crate::utils::email_domain_policy::ensure_email_domain_allowed(&state.db, &user.email)
-        .await
-        .is_err()
-    {
+    let domain =
+        crate::utils::email_domain_policy::ensure_email_domain_allowed(&state.db, &user.email)
+            .await;
+    if let Err(unverified @ EmailDomainRejection::Unverified) = &domain {
+        return admin_error(unverified.status(), unverified.public_message());
+    }
+    if domain.is_err() {
         return (
             StatusCode::CONFLICT,
             Json(AdminResponse {

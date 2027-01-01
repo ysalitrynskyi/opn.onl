@@ -3363,34 +3363,53 @@ pub async fn redirect_link(
             }
         };
 
+        let to_interstitial = link.safe_link_interstitial
+            && interstitial_feature_enabled()
+            && !redirect_confirmed(query.confirm.as_deref());
         let routed_destination = if !routing_rules.is_empty() {
             let (ua_info, geo, accept_language) = routing_signals(&headers);
 
-            let destination = crate::utils::routing::resolve_destination(
-                &routing_rules,
-                &ua_info,
-                &geo,
-                accept_language,
-                &link.original_url,
-            );
+            // An A/B split is drawn once, on the request that is sent on. For
+            // the warning page it is enough that one variant can be served.
+            let candidates = if to_interstitial {
+                crate::utils::routing::possible_destinations(
+                    &routing_rules,
+                    &ua_info,
+                    &geo,
+                    accept_language,
+                    &link.original_url,
+                )
+            } else {
+                vec![crate::utils::routing::resolve_destination(
+                    &routing_rules,
+                    &ua_info,
+                    &geo,
+                    accept_language,
+                    &link.original_url,
+                )]
+            };
 
             // A routing rule must not be able to bypass the blocklist.
-            match destination_is_refused(&state.db, &destination).await {
-                Ok(false) => {}
-                Ok(true) => {
-                    return dead_link(&headers, StatusCode::GONE, "This link has been disabled");
+            let mut allowed = None;
+            for destination in candidates {
+                match destination_is_refused(&state.db, &destination).await {
+                    Ok(false) => {
+                        allowed = Some(destination);
+                        break;
+                    }
+                    Ok(true) => {}
+                    Err(_) => return link_state_unavailable().into_response(),
                 }
-                Err(_) => return link_state_unavailable().into_response(),
             }
-            Some(destination)
+            if allowed.is_none() {
+                return dead_link(&headers, StatusCode::GONE, "This link has been disabled");
+            }
+            allowed
         } else {
             None
         };
 
-        if link.safe_link_interstitial
-            && interstitial_feature_enabled()
-            && !redirect_confirmed(query.confirm.as_deref())
-        {
+        if to_interstitial {
             return frontend_interstitial_redirect(&code, active_unlock.as_deref());
         }
 

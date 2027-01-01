@@ -41,6 +41,11 @@ impl Default for EmailService {
     }
 }
 
+/// How long to try each address of the mail server. A signed-in resend waits
+/// for the outcome, and lettre's default is a minute. It limits connecting only,
+/// not the conversation that follows.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 impl EmailService {
     pub fn new() -> Self {
         // Compose passes SMTP_HOST/USER/PASS as empty strings when they are not
@@ -78,8 +83,7 @@ impl EmailService {
                             AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&host)
                                 .port(smtp_port)
                                 .tls(lettre::transport::smtp::client::Tls::Wrapper(tls_params))
-                                .credentials(creds)
-                                .build(),
+                                .credentials(creds),
                         ),
                         Err(e) => {
                             error!("Failed to create TLS parameters: {}", e);
@@ -95,8 +99,7 @@ impl EmailService {
                             AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&host)
                                 .port(smtp_port)
                                 .tls(lettre::transport::smtp::client::Tls::Required(tls_params))
-                                .credentials(creds)
-                                .build(),
+                                .credentials(creds),
                         ),
                         Err(e) => {
                             error!("Failed to create STARTTLS parameters: {}", e);
@@ -111,8 +114,7 @@ impl EmailService {
                         AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&host)
                             .port(smtp_port)
                             .tls(lettre::transport::smtp::client::Tls::None)
-                            .credentials(creds)
-                            .build(),
+                            .credentials(creds),
                     )
                 }
                 // Auto-detect based on port
@@ -124,8 +126,7 @@ impl EmailService {
                                 AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&host)
                                     .port(smtp_port)
                                     .tls(lettre::transport::smtp::client::Tls::Wrapper(tls_params))
-                                    .credentials(creds)
-                                    .build(),
+                                    .credentials(creds),
                             ),
                             Err(e) => Err(format!("TLS error: {}", e)),
                         }
@@ -136,8 +137,7 @@ impl EmailService {
                                 AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&host)
                                     .port(smtp_port)
                                     .tls(lettre::transport::smtp::client::Tls::Required(tls_params))
-                                    .credentials(creds)
-                                    .build(),
+                                    .credentials(creds),
                             ),
                             Err(e) => Err(format!("STARTTLS error: {}", e)),
                         }
@@ -148,7 +148,7 @@ impl EmailService {
             match transport_result {
                 Ok(transport) => {
                     info!("SMTP email service initialized successfully");
-                    Some(transport)
+                    Some(transport.timeout(Some(CONNECT_TIMEOUT)).build())
                 }
                 Err(e) => {
                     error!("Failed to initialize SMTP: {}", e);
@@ -195,9 +195,14 @@ impl EmailService {
     /// nothing. Integration tests use it so they can set `email_configured`
     /// without writing `SMTP_*` into the shared process environment. Sends fail.
     pub fn configured_for_tests() -> Self {
+        Self::configured_for_tests_at(1)
+    }
+
+    /// The same, aimed at a mail server of the test's own on local `port`.
+    pub fn configured_for_tests_at(port: u16) -> Self {
         let mut service = Self::new();
         let mailer = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
-            .port(1)
+            .port(port)
             .tls(lettre::transport::smtp::client::Tls::None)
             .build();
         service.mailer = Some(mailer);
@@ -729,22 +734,35 @@ impl Drop for InFlight {
 /// Send a mail from a task of its own and return at once. A request that waited
 /// for SMTP would take longer for an address that has an account, which is an
 /// oracle for the endpoints that must answer every address alike, and it would
-/// be only as fast as the mail server (lettre waits up to 60 s per command).
+/// be only as fast as the mail server.
 /// `what` names the mail in the log line for a failed send.
 pub fn send_in_background<F>(what: &'static str, send: F)
 where
     F: std::future::Future<Output = Result<(), SendError>> + Send + 'static,
 {
-    let in_flight = InFlight::begin();
-    tokio::spawn(async move {
-        let _in_flight = in_flight;
+    spawn_mail(async move {
         if let Err(e) = send.await {
             error!("Failed to send {what} email: {e}");
         }
     });
 }
 
-/// Wait until every mail handed to [`send_in_background`] has finished or
+/// The task behind [`send_in_background`], for a request that waits for the
+/// outcome. The server drops a request whose caller has left; the task goes
+/// on, so what it does after a failed send still happens.
+pub fn spawn_mail<F>(send: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    let in_flight = InFlight::begin();
+    tokio::spawn(async move {
+        let _in_flight = in_flight;
+        send.await
+    })
+}
+
+/// Wait until every mail handed to [`spawn_mail`] has finished or
 /// `timeout` has passed; `true` means none is left. The server calls this after
 /// it stops accepting requests, so a deploy does not drop mail that was already
 /// promised; tests call it to see what was really sent.

@@ -47,6 +47,23 @@ describe('ForgotPassword Page', () => {
     expect(screen.queryByRole('heading', { name: /check your email/i })).not.toBeInTheDocument();
   });
 
+  it('passes on that the server is unavailable for a moment, and leaves the session alone', async () => {
+    localStorage.setItem('token', 'signed-in');
+    respond(503, { error: 'Temporarily unavailable. Please try again in a moment.' });
+    await submit();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Temporarily unavailable. Please try again in a moment.');
+    expect(localStorage.getItem('token')).toBe('signed-in');
+    expect(screen.getByRole('button', { name: /send reset link/i })).toBeEnabled();
+  });
+
+  it('shows its own words when the answer is not JSON', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(new Response('<html>502 Bad Gateway</html>', { status: 502 }));
+    await submit();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not process your request. Please try again later.');
+  });
+
   it('shows an error when the server cannot be reached', async () => {
     vi.mocked(global.fetch).mockRejectedValue(new Error('offline'));
     await submit();

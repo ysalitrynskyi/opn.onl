@@ -59,7 +59,7 @@ export default function Settings() {
             ]);
 
             if (!profileRes.ok) {
-                setError(await responseError(profileRes, 'Failed to load account settings. Please try again.'));
+                showError(await responseError(profileRes, 'Failed to load account settings. Please try again.'));
                 return;
             }
 
@@ -76,7 +76,7 @@ export default function Settings() {
             ]);
         } catch (err) {
             logger.error('Failed to fetch settings data', err);
-            setError(failureMessage(err, 'Failed to load account settings. Please try again.'));
+            showError(failureMessage(err, 'Failed to load account settings. Please try again.'));
         } finally {
             setLoading(false);
         }
@@ -150,7 +150,7 @@ export default function Settings() {
                             <p className="text-lg text-danger">
                                 Could not load {notLoaded.join(' and ')}. Until that works, parts of this page are missing.
                             </p>
-                            <button type="button" onClick={fetchData} className={`${quietButton} mt-3`}>Try again</button>
+                            <button type="button" onClick={() => { setError(''); fetchData(); }} className={`${quietButton} mt-3`}>Try again</button>
                         </div>
                     )}
                     {error && <Notice tone="error" text={error} onDismiss={() => setError('')} />}
